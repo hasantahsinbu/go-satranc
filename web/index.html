@@ -48,7 +48,10 @@
    .player-role { font-size:12px; font-weight:800; white-space:nowrap; color:var(--text); min-width:0; overflow:hidden; text-overflow:ellipsis; }
    .captured { display:flex; align-items:center; gap:0; min-height:24px; min-width:0; flex-wrap:nowrap; overflow:hidden; text-overflow:ellipsis; }
    .cap-icon { width:18px; height:18px; flex:none; }
-   .mat-adv { color:var(--accent); font-weight:800; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .mat-adv { color:var(--accent); font-weight:800; font-size:13px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .check-pips { display:inline-flex; gap:3px; align-items:center; flex:none; }
+    .check-pips i { width:8px; height:8px; border-radius:50%; border:1px solid var(--muted); display:inline-block; }
+    .check-pips i.on { background:var(--accent); border-color:var(--accent); }
    .clock { flex:none; text-align:right; font-variant-numeric:tabular-nums; font-size:24px; font-weight:800; letter-spacing:1px;
             background:transparent; border:0; padding:0; margin:0; color:var(--text);
             transition:color .15s, box-shadow .15s; }
@@ -120,7 +123,13 @@
    .float-layer { position:fixed; inset:0; z-index:55; pointer-events:none; overflow:hidden; }
    .float-item { position:absolute; font-size:34px; font-weight:800; text-shadow:0 3px 10px #000a;
                  animation:floatUp 2.2s ease-out forwards; white-space:nowrap; }
-   .float-chat { font-size:14px; background:#171b23ee; border:1px solid var(--line); padding:7px 12px; border-radius:99px; }
+    .float-chat { font-size:14px; background:#171b23ee; border:1px solid var(--line); padding:7px 12px; border-radius:99px; }
+    .chat-box { margin-top:8px; padding:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+    .chat-log { max-height:110px; overflow-y:auto; font-size:12px; }
+    .chat-msg { padding:3px 4px; border-bottom:1px solid #ffffff0d; }
+    .chat-role { font-weight:800; margin-right:6px; color:var(--accent); }
+    .chat-role.spectator { color:var(--muted); }
+    .chat-role.guest { color:#b6e3ff; }
    @keyframes floatUp { 0%{transform:translateY(0) scale(.8);opacity:0;} 12%{opacity:1;transform:translateY(-8px) scale(1.1);} 100%{transform:translateY(-140px) scale(1);opacity:0;} }
    .history { max-height:170px; min-width:0; overflow-x:hidden; overflow-y:auto; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
    .hrow { display:grid; grid-template-columns:42px 1fr 1fr; padding:3px 6px; border-radius:6px; min-width:0; overflow:hidden; }
@@ -185,6 +194,17 @@
   .board.textured .sq { background-blend-mode:multiply; }
   .sq img.piece-img { width:88%; height:88%; object-fit:contain; pointer-events:none; display:block; }
   .defs { position:absolute; width:0; height:0; overflow:hidden; }
+  .editor-board { display:grid; grid-template-columns:repeat(8,1fr); width:100%; max-width:320px; margin:10px auto; aspect-ratio:1/1; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .editor-sq { display:flex; align-items:center; justify-content:center; aspect-ratio:1/1; min-width:0; cursor:pointer; user-select:none; }
+  .editor-sq.light { background:var(--light); }
+  .editor-sq.dark { background:var(--dark); }
+  .editor-sq svg, .editor-sq img { width:88%; height:88%; pointer-events:none; }
+  .editor-palette { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; }
+  .editor-palette button { margin:0; padding:4px 0; min-width:0; }
+  .editor-palette svg { width:100%; height:28px; }
+  .editor-castling { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; color:var(--muted); font-size:12px; }
+  .editor-castling label { display:inline-flex; align-items:center; gap:4px; margin:0; }
+  .editor-castling input { width:auto; }
 </style>
 </head>
 <body>
@@ -263,7 +283,14 @@
         <option value="medium" selected>Medium</option>
         <option value="hard">Hard</option>
       </select>
+      <label for="variant">Variant</label>
+      <select id="variant">
+        <option value="standard" selected>Standard</option>
+        <option value="chess960">Chess960 (Fischer Random)</option>
+        <option value="threecheck">Three-Check</option>
+      </select>
       <button id="startBtn">Start game vs AI</button>
+      <button id="editorBtn" class="secondary">Board Editor</button>
       <button id="puzzleBtn" class="secondary">Tactical Puzzles</button>
 
       <div class="divider"></div>
@@ -298,6 +325,35 @@
       <div id="lobbyList" class="muted">Loading…</div>
       <button id="lobbyRefreshBtn" class="secondary small" style="margin-top:8px">Refresh lobby</button>
     </section>
+    <section id="archivePanel" class="panel">
+      <h2>Recent games <span id="archiveCount" class="muted"></span></h2>
+      <div id="archiveList" class="muted">Loading…</div>
+    </section>
+    <section id="arenaPanel" class="panel">
+      <h2>Mini Arena</h2>
+      <div class="row">
+        <label style="margin:0;flex:1">Name<input id="arenaName" type="text" maxlength="40" placeholder="Friday Blitz"></label>
+        <label style="margin:0;flex:1">Players<select id="arenaMaxPlayers"><option>4</option><option selected>8</option><option>16</option></select></label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label style="margin:0;flex:1">Duration<select id="arenaDuration"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option></select></label>
+        <label style="margin:0;flex:1">Variant<select id="arenaVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option></select></label>
+      </div>
+      <label style="margin-top:6px">Player name<input id="arenaPlayerName" type="text" maxlength="24" placeholder="Nickname"></label>
+      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Create Arena</button>
+      <div class="divider"></div>
+      <label for="arenaCode">Join by code</label>
+      <div class="row">
+        <input id="arenaCode" type="text" maxlength="12" placeholder="Arena code">
+        <button id="arenaJoinBtn" class="secondary small">Join</button>
+      </div>
+      <div id="arenaList" class="muted" style="margin-top:8px">Loading…</div>
+      <div id="arenaLive" hidden style="margin-top:10px">
+        <div class="row"><span id="arenaInfo" class="muted"></span><button id="arenaLeaveBtn" class="secondary small">Leave</button></div>
+        <div id="arenaPairings" class="muted" style="margin-top:6px"></div>
+        <div id="arenaLeaderboard" class="history" style="margin-top:6px"></div>
+      </div>
+    </section>
   </div>
 
   <!-- Active Game View: the ONLY visible view once a game starts. -->
@@ -322,6 +378,7 @@
           <span id="roleTop" class="player-role">Opponent</span>
           <span id="capturedTop" class="captured"></span>
           <span id="advTop" class="mat-adv"></span>
+          <span id="checkPipsTop" class="check-pips" hidden></span>
         </div>
         <div id="clockTop" class="clock">3:00</div>
       </div>
@@ -338,6 +395,7 @@
           <span id="roleBottom" class="player-role">You (White)</span>
           <span id="capturedBottom" class="captured"></span>
           <span id="advBottom" class="mat-adv"></span>
+          <span id="checkPipsBottom" class="check-pips" hidden></span>
         </div>
         <div id="clockBottom" class="clock">3:00</div>
       </div>
@@ -352,11 +410,15 @@
           <button id="drawBtn" class="secondary">Offer Draw</button>
           <button id="flipBtn" class="secondary">Flip</button>
           <button id="arrowModeBtn" class="secondary" aria-pressed="false" title="Draw arrows on the board">Arrows: Off</button>
+          <button id="giftTimeBtn" class="secondary" hidden title="Give your opponent 15 seconds">+15s</button>
+          <button id="arenaBackBtn" class="secondary" hidden>Back to Arena</button>
           <button id="leaveTableBtn" class="secondary">Leave Table</button>
           <button id="newGameBtn" class="secondary">Menu</button>
         </div>
         <div id="postGameControls" class="action-row">
           <button id="rematchBtn" class="primary-action">Rematch</button>
+          <button id="copyPgnPostBtn" class="secondary">Copy PGN</button>
+          <button id="downloadPgnBtn" class="secondary">Download .pgn</button>
           <button id="newGamePostBtn" class="secondary">New Game</button>
           <button id="flipPostBtn" class="secondary">Flip</button>
         </div>
@@ -389,6 +451,15 @@
       <button data-chat="Nice move!">Nice move!</button>
       <button data-chat="Good game">Good game</button>
       <button data-chat="Rematch?">Rematch?</button>
+      <button data-chat="👏">👏</button>
+      <button data-chat="😅">😅</button>
+    </div>
+    <div id="chatBox" class="chat-box" hidden>
+      <div id="chatLog" class="chat-log"></div>
+      <div class="row" style="margin-top:6px">
+        <input id="chatInput" type="text" maxlength="240" placeholder="Say something…">
+        <button id="chatSendBtn" class="small">Send</button>
+      </div>
     </div>
     <div id="floatLayer" class="float-layer"></div>
     <section class="panel" style="margin-top:12px">
@@ -428,6 +499,34 @@
   </div>
 </div>
 
+<div id="editorModal" class="modal" hidden>
+  <div class="card" style="max-width:460px;max-height:92vh;overflow-y:auto;text-align:left" role="dialog" aria-modal="true" aria-label="Board editor">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h2 style="margin:0">Board Editor</h2>
+      <button id="editorCloseBtn" class="secondary small">Close</button>
+    </div>
+    <div id="editorBoard" class="editor-board"></div>
+    <label for="editorPiece">Piece</label>
+    <div id="editorPalette" class="editor-palette"></div>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0;flex:1">Side to move<select id="editorSide"><option value="w">White</option><option value="b">Black</option></select></label>
+      <label style="margin:0;flex:1">Variant<select id="editorVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option></select></label>
+    </div>
+    <div id="editorCastling" class="editor-castling"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="editorClearBtn" class="secondary small">Clear</button>
+      <button id="editorStartBtn" class="secondary small">Start position</button>
+    </div>
+    <label for="editorFen">FEN</label>
+    <textarea id="editorFen" spellcheck="false" placeholder="Paste or edit a FEN"></textarea>
+    <div id="editorStatus" class="muted" style="margin-top:6px">Enter a FEN or place pieces on the board.</div>
+    <div class="row" style="margin-top:10px">
+      <button id="editorPlayBtn" class="small">Play vs AI</button>
+      <button id="editorRoomBtn" class="secondary small">Create Online Room</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
 <div id="themeModal" class="modal theme-modal" hidden>
@@ -459,6 +558,9 @@
       <div class="swatch-row" id="soundPresets"></div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted)">
         <input type="checkbox" id="muteSound" style="width:auto"> Mute all sounds
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted)">
+        <input type="checkbox" id="hapticsToggle" style="width:auto"> Mobile vibration (haptics)
       </label>
       <div id="soundSlots"></div>
     </div>
@@ -687,9 +789,28 @@
     if(mode!=='online'||!transport) return;
     transport.send('reaction',{emoji:emoji,by:seat||'player'});
   }
-  function sendChat(text){
-    if(mode!=='online'||!transport) return;
-    transport.send('chat',{text:text,by:seat||'player'});
+  function escapeHTML(s){
+    return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function appendChatMessage(m){
+    const log=$('chatLog'); if(!log) return;
+    const row=document.createElement('div'); row.className='chat-msg';
+    const role=m.role||'player';
+    row.innerHTML='<span class="chat-role '+escapeHTML(role)+'">'+escapeHTML(role)+'</span>'
+      +(m.emoji?escapeHTML(m.emoji)+' ':'')+escapeHTML(m.text||'');
+    log.appendChild(row);
+    while(log.childElementCount>50) log.removeChild(log.firstChild);
+    log.scrollTop=log.scrollHeight;
+  }
+  async function sendChat(text,emoji){
+    if(mode!=='online'||!roomId) return;
+    const credential=spectatorId||seatToken||clientId;
+    try{
+      const d=await api('/api/rooms/'+encodeURIComponent(roomId)+'/chat',
+        {clientId:credential,text:text||'',emoji:emoji||''});
+      if(d&&d.error){ toast(d.error); return; }
+      if(d&&d.ok) appendChatMessage(d);
+    }catch(e){}
   }
   function fmt(ms){
     if(!isFinite(ms)||ms<0) ms=0;
@@ -712,7 +833,7 @@
     return {timeControl:id,baseSeconds:baseSeconds,incrementSeconds:incrementSeconds};
   }
   function settings(){
-    return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value});
+    return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,variant:$('variant')?$('variant').value:'standard'});
   }
   async function api(path,body){
     const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
@@ -734,6 +855,18 @@
     if(!code&&!name){ badge.hidden=true; return; }
     badge.textContent=(code?code+' • ':'')+name;
     badge.hidden=false;
+  }
+  function renderCheckPips(sv){
+    const top=$('checkPipsTop'), bottom=$('checkPipsBottom');
+    if(!top||!bottom) return;
+    const is3=(sv&&sv.variant)==='threecheck';
+    top.hidden=bottom.hidden=!is3;
+    if(!is3) return;
+    const wc=sv.whiteChecks||0, bc=sv.blackChecks||0;
+    const pips=(n)=>[0,1,2].map(i=>'<i class="'+(i<n?'on':'')+'"></i>').join('');
+    const topIsWhite=orientation==='b';
+    top.innerHTML=pips(topIsWhite?wc:bc);
+    bottom.innerHTML=pips(topIsWhite?bc:wc);
   }
   function setConn(mode,text){
     $('connPill').hidden=false;
@@ -895,13 +1028,13 @@
   function defaultAppearance(){
     return {boardPreset:'classic',boardLight:BOARD_PRESETS.classic.light,boardDark:BOARD_PRESETS.classic.dark,
             boardTexture:null,pieceSet:'staunton',customPieces:{},soundPreset:'classic',muted:false,
-            customSounds:{},bgPreset:'deep',bgColor:'#0e1015',bgImage:null,darkness:55};
+             customSounds:{},bgPreset:'deep',bgColor:'#0e1015',bgImage:null,darkness:55,haptics:false};
   }
   let appearance=defaultAppearance();
   let themeGen=0;
 
   let themeDBPromise=null;
-  const dbFallback={settings:new Map(),assets:new Map()};
+  const dbFallback={settings:new Map(),assets:new Map(),games:new Map()};
   function openThemeDB(){
     if(!window.indexedDB) return Promise.resolve(null);
     if(themeDBPromise) return themeDBPromise;
@@ -914,11 +1047,12 @@
         resolve(db);
       };
       try{
-        const req=indexedDB.open('go-satranc-theme',1);
+        const req=indexedDB.open('go-satranc-theme',2);
         req.onupgradeneeded=()=>{
           const db=req.result;
           if(!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
           if(!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
+          if(!db.objectStoreNames.contains('games')) db.createObjectStore('games',{keyPath:'id'});
         };
         req.onblocked=()=>finish(null);
         req.onsuccess=()=>{
@@ -944,7 +1078,11 @@
   async function dbSet(store,key,value){
     const db=await openThemeDB();
     if(!db){ dbFallback[store].set(key,value); return; }
-    try{ await idbDone(db.transaction(store,'readwrite').objectStore(store).put(value,key)); }
+    try{
+      const os=db.transaction(store,'readwrite').objectStore(store);
+      if(os.keyPath) await idbDone(os.put(value));
+      else await idbDone(os.put(value,key));
+    }
     catch(e){ dbFallback[store].set(key,value); }
   }
   async function dbDelete(store,key){
@@ -1002,8 +1140,10 @@
     try{
       for(const [key,value] of dbFallback.settings) await dbSet('settings',key,value);
       for(const [key,value] of dbFallback.assets) await dbSet('assets',key,value);
+      for(const [key,value] of dbFallback.games) await dbSet('games',key,value);
       dbFallback.settings.clear();
       dbFallback.assets.clear();
+      dbFallback.games.clear();
     }catch(e){}
   }
 
@@ -1144,6 +1284,7 @@
     $('boardDark').value=appearance.boardDark;
     $('bgColor').value=/^#[0-9a-f]{6}$/i.test(appearance.bgColor)?appearance.bgColor:'#0e1015';
     $('muteSound').checked=!!appearance.muted;
+    if($('hapticsToggle')) $('hapticsToggle').checked=!!appearance.haptics;
     $('darkness').value=appearance.darkness;
     $('darknessValue').textContent=appearance.darkness+'%';
     $('boardTextureZone').classList.toggle('filled',!!appearance.boardTexture);
@@ -1349,6 +1490,10 @@
     }
     synth(kind);
   }
+  function haptic(pattern){
+    if(!appearance||!appearance.haptics||appearance.muted) return;
+    try{ if(typeof navigator.vibrate==='function') navigator.vibrate(pattern); }catch(e){}
+  }
   function playMoveSound(san,inCheck){
     let kind='move';
     if(san.includes('O-O')) kind='castle';
@@ -1356,9 +1501,11 @@
     else if(san.includes('x')) kind='capture';
     if(inCheck&&kind==='move') kind='check';
     sound(kind);
+    if(kind==='capture') haptic([30]);
+    else if(kind==='check') haptic([15,10,15]);
   }
 
-  function openThemeModal(){ $('themeModal').hidden=false; applyTheme(); }
+  function openThemeModal(){ $('themeModal').hidden=false; applyTheme(); const b=$('themeCloseBtn'); if(b) b.focus(); }
   function closeThemeModal(){ $('themeModal').hidden=true; }
 
   // Exactly one of the two views is ever displayed.
@@ -1463,7 +1610,14 @@
     }else if(type===6){
       offsets([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
       const home=us==='w'?0:7, rook=us==='w'?4:-4, base=home*8;
-      if(r===home&&f===4){
+      if(state.variant==='chess960'){
+        // King castles onto g/c in Chess960 regardless of rook start file.
+        for(let rf=0;rf<8;rf++){
+          if(board[base+rf]!==rook||rf===f) continue;
+          const clear=(a,b)=>{ for(let x=Math.min(a,b)+1;x<Math.max(a,b);x++) if(board[base+x]!==0) return false; return true; };
+          if(clear(f,rf)) push(rf>f?6:2,home);
+        }
+      }else if(r===home&&f===4){
         if(board[base+7]===rook) push(6,home);
         if(board[base+0]===rook) push(2,home);
       }
@@ -1754,6 +1908,88 @@
     catch(e){ toast('PGN copy unavailable'); }
   }
 
+  // -------------------------------------------------------------------------
+  // Local game archive (IndexedDB, last 20 finished games)
+  // -------------------------------------------------------------------------
+  const ARCHIVE_LIMIT=20;
+  async function saveFinishedGame(){
+    if(!state||!state.moves||!state.moves.length||mode==='puzzle') return;
+    try{
+      const db=await openThemeDB();
+      const rec={
+        id:'game:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
+        pgn:state.pgn||'',fen:state.fen,date:new Date().toISOString().slice(0,10),
+        result:state.status,variant:state.variant||'standard',eco:state.ecoCode||'',
+        moves:state.moves.slice(),
+        snapshots:(reviewSnapshots||[]).map(s=>({
+          ply:s.ply,board:Array.from(s.board||[]),moves:(s.moves||[]).slice(),
+          lastMove:s.lastMove?JSON.parse(JSON.stringify(s.lastMove)):null,
+          inCheck:!!s.inCheck,turn:s.turn,
+          material:JSON.parse(JSON.stringify(s.material||{advantage:0,capturedWhite:[],capturedBlack:[]})),
+          evaluation:JSON.parse(JSON.stringify(s.evaluation||{centipawns:0,mate:0})),
+          fen:s.fen,badge:s.badge||'Best'
+        }))
+      };
+      await dbSet('games',rec.id,rec);
+      if(db){
+        const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+        if(all.length>ARCHIVE_LIMIT){
+          all.sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+          for(const old of all.slice(0,all.length-ARCHIVE_LIMIT)) await dbDelete('games',old.id);
+        }
+      }
+      renderArchive();
+    }catch(e){}
+  }
+  async function renderArchive(){
+    const host=$('archiveList'); if(!host) return;
+    try{
+      const db=await openThemeDB();
+      if(!db){ host.textContent='Archive unavailable'; return; }
+      const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+      all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+      const games=all.slice(0,ARCHIVE_LIMIT);
+      $('archiveCount').textContent='('+games.length+'/'+ARCHIVE_LIMIT+')';
+      if(!games.length){ host.textContent='No finished games yet'; return; }
+      host.innerHTML='';
+      games.forEach(g=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const info=document.createElement('span');
+        info.textContent=(g.date||'')+' · '+(g.variant||'standard')+' · '+(g.result||'')+' · '+((g.moves||[]).length)+' plies';
+        const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Review';
+        btn.onclick=()=>loadArchivedGame(g);
+        row.append(info,btn); host.appendChild(row);
+      });
+    }catch(e){ host.textContent='Archive unavailable'; }
+  }
+  function loadArchivedGame(g){
+    if(!g||!g.snapshots||!g.snapshots.length){ toast('Archive entry has no review data'); return; }
+    APP.game.reset(); APP.review.reset();
+    mode='ai'; gameId=null;
+    showGame(); roomPanel.hidden=true; setDock(true);
+    $('reactionBar').hidden=true; $('chatPills').hidden=true;
+    reviewSnapshots=g.snapshots.map(s=>JSON.parse(JSON.stringify(s)));
+    reviewIndex=reviewSnapshots.length-1;
+    viewState=reviewSnapshots[reviewIndex];
+    state={
+      fen:viewState.fen,board:Array.from(viewState.board||[]),turn:viewState.turn,
+      playerColor:viewState.turn,moves:(viewState.moves||[]).slice(),
+      lastMove:viewState.lastMove,inCheck:!!viewState.inCheck,status:'finished',
+      material:JSON.parse(JSON.stringify(viewState.material||{})),
+      evaluation:JSON.parse(JSON.stringify(viewState.evaluation||{})),
+      pgn:g.pgn||'',variant:g.variant||'standard',ecoCode:g.eco||'',
+      clocks:{white:0,black:0,unlimited:true,active:viewState.turn,running:false}
+    };
+    freezeClocks();
+    ownerDocumentTitle();
+    renderBoard(); renderCaptured(); renderEval(viewState.evaluation);
+    renderHistory(); renderCheckPips(state); renderOpeningBadge(state);
+    setReviewIndex(reviewIndex);
+    toast('Loaded archived game — use review controls');
+  }
+  function ownerDocumentTitle(){}
+
   function updateClocks(){
     if(!state) return;
     const el=clockRef.frozen?0:performance.now()-clockRef.t;
@@ -1774,6 +2010,7 @@
       if(low>0&&low<CONFIG.ui.lowClockMs&&sec!==lastLowSecond){
         lastLowSecond=sec;
         sound('tick');
+        haptic([10]);
       }
       if(low>=CONFIG.ui.lowClockMs) lastLowSecond=-1;
     }
@@ -1806,7 +2043,7 @@
     syncClockRef(); setClockColorText();
     if(viewState){ renderHistory(); } else {
       if(!dragState) renderBoard();
-      renderHistory(); renderEval(); renderCaptured(); renderOpeningBadge(s);
+      renderHistory(); renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s);
     }
     if(state.status!=='playing'){
       queuedPremove=null; premoveFrom=null;
@@ -1823,7 +2060,9 @@
     }
     if(state.status!=='playing'&&lastStatus==='playing'){
       sound('end');
+      haptic([50,50,50]);
       showOutcome();
+      saveFinishedGame();
     }
     lastStatus=state.status;
     if(prevMoves!==state.moves.length) selected=null;
@@ -2200,7 +2439,8 @@
     gameId=data.gameId||gameId;
     orientation=data.state.playerColor==='b'?'b':'w';
     showGame(); roomPanel.hidden=true;
-    $('reactionBar').hidden=true; $('chatPills').hidden=true;
+    $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
+    $('giftTimeBtn').hidden=true; $('arenaBackBtn').hidden=true;
     setDock(false);
     $('resignBtn').hidden=true; $('drawBtn').hidden=true; $('leaveTableBtn').hidden=true;
     APP.game.reset(); APP.review.reset();
@@ -2295,7 +2535,11 @@
         payload=payload.data;
       }
     }
-    if(type==='reaction'||type==='chat'||type==='signal'){ floatEvent(payload,type); return; }
+    if(type==='reaction'||type==='chat'||type==='signal'){
+      floatEvent(payload,type);
+      if(type==='chat') appendChatMessage(payload);
+      return;
+    }
     if(type==='hello') type='state';
     if(type==='state'&&payload&&(payload.host||payload.guest)){
       const view=(seat==='guest'?payload.guest:payload.host)||payload.guest||payload.host;
@@ -2359,7 +2603,261 @@
       state=rs.game;
       applyState(rs.game);
       if(rs.role==='spectator') statusPill.textContent='Spectating · '+rs.roomId;
+      const timed=rs.game.clocks&&!rs.game.clocks.unlimited;
+      $('giftTimeBtn').hidden=!(mode==='online'&&!spectatorId&&rs.matchStarted&&rs.status==='playing'&&timed);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Mini Arena tournaments
+  // -------------------------------------------------------------------------
+  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null;
+  function arenaPlayerId(){
+    let id=safeStorageGet('satranc-arena-id');
+    if(!id){ id='p-'+Math.random().toString(36).slice(2,10); safeStorageSet('satranc-arena-id',id); }
+    return id;
+  }
+  function renderArenaState(st){
+    if(!st) return;
+    arenaState=st;
+    $('arenaInfo').textContent=st.name+' · '+st.status+' · '+(st.durationMinutes||0)+'min · '+(st.variant||'standard');
+    const me=arenaPlayerId();
+    const leading=(st.leaderboard||[]).slice(0,8).map((p,i)=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='24px 1fr auto';
+      const rank=document.createElement('span'); rank.className='num'; rank.textContent=(i+1)+'.';
+      const name=document.createElement('span'); name.textContent=p.name+(p.id===me?' (you)':'');
+      const score=document.createElement('span'); score.textContent=p.score+' pts'+(p.streak>=2?' 🔥'+p.streak:'');
+      row.append(rank,name,score); return row;
+    });
+    const board=$('arenaLeaderboard'); board.innerHTML=''; leading.forEach(r=>board.appendChild(r));
+    const pairs=$('arenaPairings');
+    pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
+      .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
+    $('arenaLive').hidden=false;
+  }
+  async function refreshArenaList(){
+    try{
+      const d=await api('/api/arenas');
+      const host=$('arenaList');
+      if(!d.ok||!d.arenas||!d.arenas.length){ host.textContent='No public arenas yet'; return; }
+      host.innerHTML='';
+      d.arenas.forEach(a=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const info=document.createElement('span');
+        info.textContent=a.code+' · '+a.name+' · '+(a.players||[]).length+' players · '+a.status;
+        const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Join';
+        btn.onclick=()=>joinArena(a.code);
+        row.append(info,btn); host.appendChild(row);
+      });
+    }catch(e){ $('arenaList').textContent='Arena list unavailable'; }
+  }
+  async function createArena(){
+    const tc=timeControl();
+    const d=await api('/api/arena/create',{
+      name:$('arenaName').value.trim()||'Arena',
+      durationMinutes:parseInt($('arenaDuration').value,10)||15,
+      baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
+      variant:$('arenaVariant').value,maxPlayers:parseInt($('arenaMaxPlayers').value,10)||8,
+      isPublic:true,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Could not create arena'); return; }
+    arenaId=d.id; arenaCode=d.code;
+    renderArenaState(d.state);
+    connectArenaStream(d.id);
+    toast('Arena created: '+d.code);
+  }
+  async function joinArena(code){
+    code=(code||$('arenaCode').value).trim();
+    if(!code){ toast('Enter an arena code'); return; }
+    const d=await api('/api/arena/join',{code:code,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()});
+    if(!d.ok||d.error){ toast(d.error||'Could not join arena'); return; }
+    arenaId=d.id; arenaCode=d.code;
+    renderArenaState(d.state);
+    connectArenaStream(d.id);
+    toast('Joined arena '+d.code);
+  }
+  function connectArenaStream(id){
+    if(arenaStream){ arenaStream.close(); arenaStream=null; }
+    if(typeof EventSource==='undefined') return;
+    arenaStream=new EventSource('/api/arena/events?id='+encodeURIComponent(id));
+    arenaStream.addEventListener('arena_leaderboard',e=>{
+      try{ const d=JSON.parse(e.data); if(d&&d.players) renderArenaState(d); }catch(err){}
+    });
+    arenaStream.addEventListener('arena_pairing',e=>{
+      try{
+        const d=JSON.parse(e.data); if(!d||!d.roomId) return;
+        const me=arenaPlayerId();
+        if(d.white!==me&&d.black!==me) return;
+        if(arenaStream){ arenaStream.close(); arenaStream=null; }
+        enterRoom(d.roomId,null,'?room='+encodeURIComponent(d.roomId),null,null,null,false);
+        $('arenaBackBtn').hidden=false;
+        toast('Arena pairing ready');
+      }catch(err){}
+    });
+  }
+  async function leaveArena(){
+    if(arenaId) await api('/api/arenas/'+encodeURIComponent(arenaId)+'/leave',{playerId:arenaPlayerId()});
+    if(arenaStream){ arenaStream.close(); arenaStream=null; }
+    arenaState=null; arenaId=null; arenaCode=null;
+    $('arenaLive').hidden=true;
+    refreshArenaList();
+  }
+
+  // -------------------------------------------------------------------------
+  // Board editor: interactive piece placement + live FEN validation
+  // -------------------------------------------------------------------------
+  const EDITOR_PIECES=[
+    {key:'',label:'Erase'},
+    {key:'wK',label:'K'},{key:'wQ',label:'Q'},{key:'wR',label:'R'},
+    {key:'wB',label:'B'},{key:'wN',label:'N'},{key:'wP',label:'P'},
+    {key:'bK',label:'K'},{key:'bQ',label:'Q'},{key:'bR',label:'R'},
+    {key:'bB',label:'B'},{key:'bN',label:'N'},{key:'bP',label:'P'}
+  ];
+  let editorBoard=Array(64).fill(''), editorSelection='', editorValidateTimer=null;
+  const EDITOR_PIECE_VAL={K:6,Q:5,R:4,B:3,N:2,P:1};
+  function editorFenToBoard(fen){
+    const out=Array(64).fill('');
+    const rows=(fen.split(' ')[0]||'').split('/');
+    for(let r=0;r<8;r++){
+      const row=rows[r]||'8'; let f=0;
+      for(const ch of row){
+        if(ch>='1'&&ch<='8'){ f+=parseInt(ch,10); continue; }
+        if(f<8) out[(7-r)*8+f]=(ch===ch.toUpperCase()?'w':'b')+ch.toUpperCase();
+        f++;
+      }
+    }
+    return out;
+  }
+  function editorBoardToFen(){
+    let fen='';
+    for(let r=7;r>=0;r--){
+      let empty=0;
+      for(let f=0;f<8;f++){
+        const v=editorBoard[r*8+f];
+        if(!v){ empty++; continue; }
+        if(empty){ fen+=empty; empty=0; }
+        fen+=(v[0]==='w'?v[1].toUpperCase():v[1].toLowerCase());
+      }
+      if(empty) fen+=empty;
+      if(r>0) fen+='/';
+    }
+    const side=$('editorSide').value;
+    let castle='';
+    document.querySelectorAll('[data-castle]').forEach(cb=>{ if(cb.checked) castle+=cb.dataset.castle; });
+    if(!castle) castle='-';
+    return fen+' '+side+' '+castle+' - 0 1';
+  }
+  function renderEditorBoard(){
+    const host=$('editorBoard'); if(!host) return;
+    host.innerHTML='';
+    for(let r=7;r>=0;r--){
+      for(let f=0;f<8;f++){
+        const idx=r*8+f;
+        const sq=document.createElement('div');
+        sq.className='editor-sq '+((r+f)%2===0?'dark':'light');
+        const v=editorBoard[idx];
+        if(v){
+          const pc=(v[0]==='w'?1:-1)*EDITOR_PIECE_VAL[v[1]];
+          sq.appendChild(makePieceEl(pc));
+        }
+        sq.onclick=()=>{
+          editorBoard[idx]=editorSelection||'';
+          renderEditorBoard();
+          $('editorFen').value=editorBoardToFen();
+          scheduleEditorValidate();
+        };
+        host.appendChild(sq);
+      }
+    }
+  }
+  function renderEditorPalette(){
+    const host=$('editorPalette'); if(!host) return;
+    host.innerHTML='';
+    EDITOR_PIECES.forEach(p=>{
+      const btn=document.createElement('button');
+      btn.className='secondary small'+(editorSelection===p.key?' active':'');
+      btn.title=p.label||'Erase';
+      if(!p.key){ btn.textContent='×'; }
+      else{
+        const pc=(p.key[0]==='w'?1:-1)*EDITOR_PIECE_VAL[p.key[1]];
+        btn.appendChild(makePieceEl(pc));
+      }
+      btn.onclick=()=>{ editorSelection=p.key; renderEditorPalette(); };
+      host.appendChild(btn);
+    });
+  }
+  function renderEditorCastling(){
+    const host=$('editorCastling'); if(!host) return;
+    host.innerHTML='';
+    [['K','White O-O'],['Q','White O-O-O'],['k','Black O-O'],['q','Black O-O-O']].forEach(([k,label])=>{
+      const lab=document.createElement('label');
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.dataset.castle=k;
+      lab.append(cb,document.createTextNode(label)); host.appendChild(lab);
+    });
+  }
+  function applyEditorFEN(fen){
+    editorBoard=editorFenToBoard(fen);
+    const fields=fen.split(' ');
+    if(fields[1]) $('editorSide').value=fields[1];
+    const castle=fields[2]||'-';
+    document.querySelectorAll('[data-castle]').forEach(cb=>{
+      cb.checked=castle!=='-'&&castle.toLowerCase().includes(cb.dataset.castle.toLowerCase());
+    });
+    renderEditorBoard();
+  }
+  function openEditor(){
+    $('editorModal').hidden=false;
+    if(!$('editorFen').value) $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    applyEditorFEN($('editorFen').value);
+    renderEditorPalette(); renderEditorCastling();
+    applyEditorFEN($('editorFen').value);
+    const b=$('editorCloseBtn'); if(b) b.focus();
+  }
+  function scheduleEditorValidate(){
+    clearTimeout(editorValidateTimer);
+    editorValidateTimer=setTimeout(async()=>{
+      const fen=$('editorFen').value.trim();
+      const status=$('editorStatus');
+      if(!fen){ status.textContent='Enter a FEN or place pieces.'; status.style.color=''; return; }
+      try{
+        const d=await api('/api/editor/validate-fen',{fen:fen});
+        if(d.ok){
+          status.textContent='Valid FEN · '+(d.variant||'standard');
+          status.style.color='var(--good)';
+          if(d.variant&&d.variant!=='standard') $('editorVariant').value=d.variant;
+        }else{
+          status.textContent='Invalid: '+(d.error||'unknown error');
+          status.style.color='var(--bad)';
+        }
+      }catch(e){ status.textContent='Validation unavailable'; }
+    },300);
+  }
+  function editorStart(kind){
+    const fen=$('editorFen').value.trim();
+    if(!fen){ toast('Enter a FEN first'); return; }
+    const variant=$('editorVariant').value;
+    const tc=timeControl();
+    const payload={fen:fen,variant:variant,baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
+      side:$('editorSide').value,difficulty:$('difficulty').value,createRoom:kind==='room'};
+    api('/api/editor/start-from-fen',payload).then(d=>{
+      if(!d.ok){ toast(d.error||'Could not start from FEN'); return; }
+      $('editorModal').hidden=true;
+      if(kind==='room'){
+        const rs=d.room;
+        seatToken=d.seatToken||null;
+        saveSeatSession(d.roomId,d.seatToken||'', 'host');
+        enterRoom(d.roomId,d.clientId,'?room='+encodeURIComponent(d.roomId),rs,d.seatToken||null);
+      }else{
+        gameId=d.gameId;
+        orientation=d.state.playerColor==='b'?'b':'w';
+        showGame(); roomPanel.hidden=true;
+        $('reactionBar').hidden=true; $('chatPills').hidden=true;
+        APP.game.reset(); APP.review.reset();
+        applyState(d.state);
+      }
+    }).catch(e=>toast('Could not start from FEN'));
   }
 
   // -------------------------------------------------------------------------
@@ -2555,7 +3053,8 @@
     showPuzzleUI(false); puzzle=null;
     setDock(false);
     $('resignBtn').hidden=!!spectatorId; $('drawBtn').hidden=!!spectatorId; $('leaveTableBtn').hidden=!!spectatorId;
-    $('reactionBar').hidden=!!spectatorId; $('chatPills').hidden=!!spectatorId;
+    $('reactionBar').hidden=!!spectatorId; $('chatPills').hidden=false; $('chatBox').hidden=false;
+    $('chatLog').innerHTML='';
     if(spectatorId){ statusPill.textContent='Spectating · '+id; }
     APP.game.reset(); APP.review.reset();
     lastDrawOffer=''; bannerShownForRoom=null;
@@ -2594,6 +3093,7 @@
     state=null;
     roomPanel.hidden=true;
     showPuzzleUI(false); puzzle=null;
+    $('arenaBackBtn').hidden=true;
     setDock(false);
     $('outcomeText').textContent='White to move';
     $('outcomeStrip').classList.remove('finished','draw');
@@ -2617,6 +3117,33 @@
       puzzleIndex=0;
       startPuzzle(puzzleList[0]);
     }catch(e){ toast('Puzzles unavailable offline'); }
+  });
+  $('arenaCreateBtn').addEventListener('click',createArena);
+  $('arenaJoinBtn').addEventListener('click',()=>joinArena());
+  $('arenaLeaveBtn').addEventListener('click',leaveArena);
+  $('arenaBackBtn').addEventListener('click',()=>{ returnToMenu(); });
+  $('editorBtn').addEventListener('click',openEditor);
+  $('editorCloseBtn').addEventListener('click',()=>{ $('editorModal').hidden=true; });
+  $('editorFen').addEventListener('input',()=>{
+    applyEditorFEN($('editorFen').value);
+    scheduleEditorValidate();
+  });
+  $('editorClearBtn').addEventListener('click',()=>{
+    editorBoard=Array(64).fill('');
+    $('editorFen').value=editorBoardToFen();
+    renderEditorBoard(); scheduleEditorValidate();
+  });
+  $('editorStartBtn').addEventListener('click',()=>{
+    $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    applyEditorFEN($('editorFen').value);
+    renderEditorCastling();
+    $('editorFen').value=editorBoardToFen();
+    scheduleEditorValidate();
+  });
+  $('editorPlayBtn').addEventListener('click',()=>editorStart('ai'));
+  $('editorRoomBtn').addEventListener('click',()=>editorStart('room'));
+  $('editorSide').addEventListener('change',()=>{
+    $('editorFen').value=editorBoardToFen(); scheduleEditorValidate();
   });
   $('puzzleHintBtn').addEventListener('click',puzzleHint);
   $('puzzleRetryBtn').addEventListener('click',()=>{ if(puzzle) startPuzzle(puzzle); });
@@ -2682,6 +3209,20 @@
     try{ await navigator.clipboard.writeText($('pgn').value); toast('PGN copied'); }
     catch(e){ $('pgn').select(); toast('Select and copy'); }
   });
+  $('copyPgnPostBtn').addEventListener('click',copyPGN);
+  $('downloadPgnBtn').addEventListener('click',()=>{
+    const text=(state&&state.pgn)||$('pgn').value||'';
+    if(!text){ toast('No PGN available'); return; }
+    try{
+      const blob=new Blob([text],{type:'application/x-chess-pgn'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url; a.download='go-satranc-'+(new Date().toISOString().slice(0,10))+'.pgn';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast('PGN downloaded');
+    }catch(e){ toast('Download unavailable'); }
+  });
   $('ablyKey').value=safeStorageGet('satranc-ably-key')||'';
   $('ablyKey').addEventListener('change',()=>safeStorageSet('satranc-ably-key',$('ablyKey').value.trim()));
 
@@ -2696,7 +3237,26 @@
 
   $('leaveTableBtn').addEventListener('click',()=>{ clearSeatSession(); returnToMenu(); });
   document.querySelectorAll('[data-emoji]').forEach(b=>b.addEventListener('click',()=>sendReaction(b.getAttribute('data-emoji'))));
-  document.querySelectorAll('[data-chat]').forEach(b=>b.addEventListener('click',()=>sendChat(b.getAttribute('data-chat'))));
+  document.querySelectorAll('[data-chat]').forEach(b=>b.addEventListener('click',()=>{
+    const v=b.getAttribute('data-chat')||'';
+    if(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(v)) sendChat('',v);
+    else sendChat(v,'');
+  }));
+  $('chatSendBtn').addEventListener('click',()=>{
+    const el=$('chatInput'); const text=el.value.trim();
+    if(!text) return;
+    sendChat(text,''); el.value='';
+  });
+  $('chatInput').addEventListener('keydown',e=>{
+    if(e.key==='Enter'){ e.preventDefault(); $('chatSendBtn').click(); }
+  });
+  $('giftTimeBtn').addEventListener('click',async()=>{
+    if(!roomId) return;
+    const d=await api('/api/rooms/'+encodeURIComponent(roomId)+'/gift-time',
+      {clientId:seatToken||clientId});
+    if(d&&d.error) toast(d.error);
+    else{ toast('Gave +15s to opponent'); refreshState(); }
+  });
 
   // Appearance modal & controls (opening it never touches game clocks).
   $('themeBtn').addEventListener('click',openThemeModal);
@@ -2706,6 +3266,19 @@
   function isTypingTarget(el){
     return !!(el&&el.closest&&el.closest('input,textarea,select,[contenteditable="true"]'));
   }
+  function trapModalFocus(e,modal){
+    if(e.key!=='Tab'||!modal||modal.hidden) return;
+    const focusables=Array.from(modal.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter(el=>el.offsetParent!==null);
+    if(!focusables.length) return;
+    const first=focusables[0], last=focusables[focusables.length-1];
+    if(e.shiftKey&&document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey&&document.activeElement===last){ e.preventDefault(); first.focus(); }
+  }
+  ['editorModal','themeModal'].forEach(id=>{
+    const modal=$(id);
+    if(modal) modal.addEventListener('keydown',e=>trapModalFocus(e,modal));
+  });
   document.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey||isTypingTarget(e.target)) return;
     const key=e.key;
@@ -2749,6 +3322,7 @@
     appearance.boardTexture=key; scheduleSave(); applyTheme();
   });
   $('muteSound').addEventListener('change',()=>{ appearance.muted=$('muteSound').checked; scheduleSave(); applyTheme(); });
+  $('hapticsToggle').addEventListener('change',()=>{ appearance.haptics=$('hapticsToggle').checked; scheduleSave(); applyTheme(); });
   document.querySelectorAll('[data-bg-preset]').forEach(btn=>btn.addEventListener('click',()=>{
     const name=btn.getAttribute('data-bg-preset');
     appearance.bgPreset=name;
@@ -2830,14 +3404,20 @@
     installPieceSymbols();
     await loadAppearance();
     migrateFallback().catch(()=>{});
+    renderArchive();
+    refreshArenaList();
+    setInterval(()=>{ if(!menuView.hidden) refreshArenaList(); },5000);
     await applyTheme();
     try{ config=await api('/api/config'); }catch(e){}
     $('transportLabel').textContent=config.transportMode+(config.ablyKeyConfigured?' (key configured)':'');
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
       navigator.serviceWorker.register('/sw.js').catch(()=>{});
     }
-    const id=new URLSearchParams(location.search).get('room');
+    const params=new URLSearchParams(location.search);
+    const id=params.get('room');
     if(id) await autoJoinRoom(id);
+    const arena=params.get('arena');
+    if(arena) await joinArena(arena);
   }
   init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.

@@ -12,10 +12,10 @@ const (
 	ttLower = 1
 	ttUpper = 2
 
-	ttShards     = 16
-	ttShardBits  = 18
-	ttShardSize  = 1 << ttShardBits
-	ttShardMask  = ttShardSize - 1
+	ttShards    = 16
+	ttShardBits = 18
+	ttShardSize = 1 << ttShardBits
+	ttShardMask = ttShardSize - 1
 )
 
 type ttEntry struct {
@@ -31,11 +31,11 @@ type ttShard struct {
 	entries [ttShardSize]ttEntry
 	gen     uint32
 	fill    uint64
-)
+}
 
 var (
-	tt         [ttShards]ttShard
-	ttGen      uint32
+	tt          [ttShards]ttShard
+	ttGen       uint32
 	ttTotalFill uint64
 )
 
@@ -118,4 +118,10 @@ func TTFill() uint64 {
 
 func TTGeneration() uint32 {
 	return atomic.LoadUint32(&ttGen)
+}
+
+func ttStore(entry ttEntry) { TTStore(entry) }
+
+func ttProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool, bool) {
+	return TTProbe(key, depth, alpha, beta, ply)
 }

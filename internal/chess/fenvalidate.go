@@ -21,7 +21,8 @@ func ValidateFEN(fen string) error {
 		seen := make(map[byte]bool)
 		for i := 0; i < len(fields[2]); i++ {
 			ch := fields[2][i]
-			if ch != 'K' && ch != 'Q' && ch != 'k' && ch != 'q' {
+			if ch != 'K' && ch != 'Q' && ch != 'k' && ch != 'q' &&
+				!(ch >= 'A' && ch <= 'H') && !(ch >= 'a' && ch <= 'h') {
 				return fmt.Errorf("invalid castling field %q", fields[2])
 			}
 			if seen[ch] {
@@ -69,17 +70,39 @@ func ValidateFEN(fen string) error {
 		return fmt.Errorf("a side cannot have more than 8 pawns")
 	}
 
-	if p.Castling&CastleWK != 0 && (p.Board[4] != WK || p.Board[7] != WR) {
-		return fmt.Errorf("castling right K without king and rook on home squares")
-	}
-	if p.Castling&CastleWQ != 0 && (p.Board[4] != WK || p.Board[0] != WR) {
-		return fmt.Errorf("castling right Q without king and rook on home squares")
-	}
-	if p.Castling&CastleBK != 0 && (p.Board[116] != BK || p.Board[119] != BR) {
-		return fmt.Errorf("castling right k without king and rook on home squares")
-	}
-	if p.Castling&CastleBQ != 0 && (p.Board[116] != BK || p.Board[112] != BR) {
-		return fmt.Errorf("castling right q without king and rook on home squares")
+	if p.IsChess960() {
+		for _, color := range []Color{White, Black} {
+			ci := colorIndex(color)
+			kingSideRight, queenSideRight := CastleWK, CastleWQ
+			if color == Black {
+				kingSideRight, queenSideRight = CastleBK, CastleBQ
+			}
+			if p.Castling&kingSideRight != 0 {
+				sq := p.RookFrom[ci][0]
+				if !sq.valid() || p.Board[sq] != makePiece(Rook, color) {
+					return fmt.Errorf("castling right without a rook on its declared file")
+				}
+			}
+			if p.Castling&queenSideRight != 0 {
+				sq := p.RookFrom[ci][1]
+				if !sq.valid() || p.Board[sq] != makePiece(Rook, color) {
+					return fmt.Errorf("castling right without a rook on its declared file")
+				}
+			}
+		}
+	} else {
+		if p.Castling&CastleWK != 0 && (p.Board[4] != WK || p.Board[7] != WR) {
+			return fmt.Errorf("castling right K without king and rook on home squares")
+		}
+		if p.Castling&CastleWQ != 0 && (p.Board[4] != WK || p.Board[0] != WR) {
+			return fmt.Errorf("castling right Q without king and rook on home squares")
+		}
+		if p.Castling&CastleBK != 0 && (p.Board[116] != BK || p.Board[119] != BR) {
+			return fmt.Errorf("castling right k without king and rook on home squares")
+		}
+		if p.Castling&CastleBQ != 0 && (p.Board[116] != BK || p.Board[112] != BR) {
+			return fmt.Errorf("castling right q without king and rook on home squares")
+		}
 	}
 
 	if p.EP.valid() {

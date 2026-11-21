@@ -25,7 +25,7 @@ func TestEmbeddedManifest(t *testing.T) {
 }
 
 func TestEmbeddedServiceWorker(t *testing.T) {
-	for _, token := range []string{"install", "activate", "fetch", "/api/", "go-satranc-v2"} {
+	for _, token := range []string{"install", "activate", "fetch", "/api/", "go-satranc-v3"} {
 		if !strings.Contains(serviceWorkerJS, token) {
 			t.Fatalf("service worker missing %q", token)
 		}

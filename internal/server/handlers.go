@@ -98,6 +98,9 @@ func normalize(s *Settings) {
 	if _, ok := map[string]bool{"easy": true, "medium": true, "hard": true}[s.Difficulty]; !ok {
 		s.Difficulty = "medium"
 	}
+	if !chess.IsVariantValid(s.Variant) {
+		s.Variant = string(chess.VariantStandard)
+	}
 }
 
 // APIHandler returns the JSON API multiplexer.
@@ -122,6 +125,22 @@ func APIHandler(mgr *Manager) http.Handler {
 			handlePuzzleMove(w, r)
 		case r.URL.Path == "/api/puzzle/hint" && r.Method == http.MethodPost:
 			handlePuzzleHint(w, r)
+		case r.URL.Path == "/api/arenas" && r.Method == http.MethodGet:
+			handleArenaList(w, r, mgr)
+		case r.URL.Path == "/api/arena/create" && r.Method == http.MethodPost:
+			handleArenaCreate(w, r, mgr)
+		case r.URL.Path == "/api/arena/join" && r.Method == http.MethodPost:
+			handleArenaJoin(w, r, mgr)
+		case r.URL.Path == "/api/arena/state" && r.Method == http.MethodGet:
+			handleArenaState(w, r, mgr)
+		case r.URL.Path == "/api/arena/events" && r.Method == http.MethodGet:
+			handleArenaEvents(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/arenas/") && strings.HasSuffix(r.URL.Path, "/leave") && r.Method == http.MethodPost:
+			handleArenaLeave(w, r, mgr)
+		case r.URL.Path == "/api/editor/validate-fen" && r.Method == http.MethodPost:
+			handleValidateFEN(w, r)
+		case r.URL.Path == "/api/editor/start-from-fen" && r.Method == http.MethodPost:
+			handleStartFromFEN(w, r, mgr)
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
 			handleConfig(w, mgr)
 		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:
@@ -150,6 +169,10 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleLobbyList(w, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/spectate") && r.Method == http.MethodPost:
 			handleSpectate(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/chat") && r.Method == http.MethodPost:
+			handleChat(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/gift-time") && r.Method == http.MethodPost:
+			handleGiftTime(w, r, mgr)
 		case r.URL.Path == "/api/room/events" && r.Method == http.MethodGet:
 			handleRoomEvents(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/stream") && r.Method == http.MethodGet:
@@ -166,7 +189,7 @@ func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
 		return
 	}
-	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN)}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	normalize(&s)
 	if s.FEN != "" {
 		if err := chess.ValidateFEN(s.FEN); err != nil {
@@ -329,7 +352,7 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	g.mu.Lock()
-	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN)}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	if s.FEN == "" {
 		s.FEN = g.Settings.FEN
 	}

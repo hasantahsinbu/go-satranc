@@ -36,6 +36,7 @@ func (m *RoomManager) PublicRooms() []LobbyRoom {
 			Status:           status,
 			MoveCount:        len(room.Game.san),
 			SpectatorCount:   len(room.Spectators),
+			Variant:          room.Settings.Variant,
 		}
 		room.Game.mu.Unlock()
 		room.mu.Unlock()

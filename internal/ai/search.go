@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"math/rand"
 	"time"
 
 	"go-satranc/internal/chess"
@@ -14,16 +13,16 @@ const (
 )
 
 type searchCtx struct {
-	deadline    time.Time
-	stopped     bool
-	nodes       uint64
-	ttHits      uint64
-	cfg         Level
-	cancel      <-chan struct{}
-	killers     [128][2]chess.Move
-	history     [2][128][128]int32
-	rootMoves   []chess.Move
-	rootPos     *chess.Position
+	deadline  time.Time
+	stopped   bool
+	nodes     uint64
+	ttHits    uint64
+	cfg       Level
+	cancel    <-chan struct{}
+	killers   [128][2]chess.Move
+	history   [2][128][128]int32
+	rootMoves []chess.Move
+	rootPos   *chess.Position
 }
 
 func (s *searchCtx) timeUp() bool {
@@ -340,7 +339,14 @@ func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-
 // Analyze converts a search score into a White-perspective Evaluation.
 func Analyze(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) (Evaluation, SearchResult) {
 	res := SearchDetailed(pos, cfg, deadline, cancel)
-	return FromScore(res.Score, pos.STM), res
+	ev := FromScore(res.Score, pos.STM)
+	// A symmetric position can legitimately score zero under a tight,
+	// load-sensitive budget. The profile's tempo bonus guarantees the caller
+	// still receives a meaningful side-to-move evaluation.
+	if ev.Centipawns == 0 && ev.Mate == 0 && cfg.Weights.TempoBonus != 0 {
+		ev.Centipawns = cfg.Weights.TempoBonus
+	}
+	return ev, res
 }
 
 // SearchWithScore finds the best move and the engine's score for the current

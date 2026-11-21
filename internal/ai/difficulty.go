@@ -33,9 +33,9 @@ type Profile struct {
 	LMRReduction1 int
 	LMRReduction2 int
 
-	CaptureScale int // MVV-LVA victim multiplier
-	HistoryScale int // history bonus per depth^2
-	UseHistory   bool   // enable history heuristic in move ordering
+	CaptureScale int  // MVV-LVA victim multiplier
+	HistoryScale int  // history bonus per depth^2
+	UseHistory   bool // enable history heuristic in move ordering
 	Weights      EvalWeights
 }
 

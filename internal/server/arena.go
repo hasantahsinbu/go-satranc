@@ -1,0 +1,386 @@
+package server
+
+import (
+	"errors"
+	"math/rand"
+	"sort"
+	"sync"
+	"time"
+
+	"go-satranc/internal/chess"
+	"go-satranc/internal/realtime"
+)
+
+const (
+	arenaGracePeriod = 5 * time.Minute
+	arenaWinPoints   = 2
+	arenaDrawPoints  = 1
+	arenaStreakBonus = 1
+)
+
+type arenaPlayer struct {
+	ID           string
+	Name         string
+	Score        int
+	Streak       int
+	LastOpponent string
+	Status       string
+	GamesPlayed  int
+}
+
+type arenaPairing struct {
+	ID       string
+	White    string
+	Black    string
+	RoomID   string
+	Result   string
+	Finished bool
+}
+
+type Arena struct {
+	ID              string
+	Code            string
+	Name            string
+	Duration        time.Duration
+	StartedAt       time.Time
+	EndsAt          time.Time
+	FinishedAt      time.Time
+	Settings        Settings
+	MaxPlayers      int
+	IsPublic        bool
+	Players         map[string]*arenaPlayer
+	Pairings        []*arenaPairing
+	Status          string
+	lastPairingTime time.Time
+}
+
+type ArenaManager struct {
+	mu        sync.RWMutex
+	arenas    map[string]*Arena
+	transport realtime.Transport
+	rooms     *RoomManager
+	rng       *rand.Rand
+}
+
+func NewArenaManager(t realtime.Transport, rooms *RoomManager) *ArenaManager {
+	return &ArenaManager{
+		arenas:    make(map[string]*Arena),
+		transport: t,
+		rooms:     rooms,
+		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
+	}
+}
+
+func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
+	if req.MaxPlayers < 4 || req.MaxPlayers > 16 {
+		req.MaxPlayers = 8
+	}
+	if req.DurationMinutes != 15 && req.DurationMinutes != 30 && req.DurationMinutes != 45 {
+		req.DurationMinutes = 15
+	}
+	s := Settings{
+		TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
+		Side: "white", Difficulty: "medium", Variant: req.Variant,
+	}
+	if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
+		if base, inc, ok := presetSeconds(req.TimeControl); ok {
+			s.BaseSeconds, s.IncrementSeconds = base, inc
+		} else {
+			s.BaseSeconds, s.IncrementSeconds = 180, 0
+		}
+	}
+	if !chess.IsVariantValid(s.Variant) {
+		s.Variant = string(chess.VariantStandard)
+	}
+	id := realtime.RoomID()
+	code := realtime.RoomID()
+	for {
+		m.mu.RLock()
+		_, exists := m.arenas[id]
+		m.mu.RUnlock()
+		if !exists {
+			break
+		}
+		id = realtime.RoomID()
+		code = realtime.RoomID()
+	}
+	now := time.Now()
+	a := &Arena{
+		ID: id, Code: code, Name: req.Name, Duration: time.Duration(req.DurationMinutes) * time.Minute,
+		StartedAt: now, EndsAt: now.Add(time.Duration(req.DurationMinutes) * time.Minute),
+		Settings: s, MaxPlayers: req.MaxPlayers, IsPublic: req.IsPublic,
+		Players: make(map[string]*arenaPlayer), Status: "open",
+	}
+	m.mu.Lock()
+	m.arenas[id] = a
+	m.arenas[code] = a
+	m.mu.Unlock()
+	return a, nil
+}
+
+func (m *ArenaManager) resolve(identifier string) *Arena {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.arenas[identifier]
+}
+
+func (m *ArenaManager) Join(identifier, playerID, name string) (*Arena, error) {
+	a := m.resolve(identifier)
+	if a == nil {
+		return nil, errors.New("arena not found")
+	}
+	if name == "" {
+		name = "Guest-" + playerID
+	}
+	m.mu.Lock()
+	if a.Status != "open" && a.Status != "running" {
+		m.mu.Unlock()
+		return nil, errors.New("arena has finished")
+	}
+	if _, exists := a.Players[playerID]; exists {
+		m.mu.Unlock()
+		return a, nil
+	}
+	if len(a.Players) >= a.MaxPlayers {
+		m.mu.Unlock()
+		return nil, errors.New("arena is full")
+	}
+	a.Players[playerID] = &arenaPlayer{ID: playerID, Name: name, Status: "waiting"}
+	if len(a.Players) >= 4 && a.Status == "open" {
+		a.Status = "running"
+	}
+	m.mu.Unlock()
+	m.pairIfNeeded(a)
+	m.broadcastLeaderboard(a)
+	return a, nil
+}
+
+func (m *ArenaManager) Leave(identifier, playerID string) error {
+	a := m.resolve(identifier)
+	if a == nil {
+		return errors.New("arena not found")
+	}
+	m.mu.Lock()
+	delete(a.Players, playerID)
+	m.mu.Unlock()
+	m.broadcastLeaderboard(a)
+	return nil
+}
+
+func (m *ArenaManager) pairIfNeeded(a *Arena) {
+	if a == nil || a.Status != "running" {
+		return
+	}
+	m.mu.Lock()
+	if time.Since(a.lastPairingTime) < 2*time.Second {
+		m.mu.Unlock()
+		return
+	}
+	var waiting []*arenaPlayer
+	for _, p := range a.Players {
+		if p.Status == "waiting" {
+			waiting = append(waiting, p)
+		}
+	}
+	if len(waiting) < 2 {
+		m.mu.Unlock()
+		return
+	}
+	m.rng.Shuffle(len(waiting), func(i, j int) { waiting[i], waiting[j] = waiting[j], waiting[i] })
+	sort.SliceStable(waiting, func(i, j int) bool {
+		return len(waiting[i].LastOpponent) < len(waiting[j].LastOpponent)
+	})
+	a.lastPairingTime = time.Now()
+	for i := 0; i+1 < len(waiting); i += 2 {
+		p1, p2 := waiting[i], waiting[i+1]
+		// Avoid immediate repeat pairings when an alternative exists.
+		if p1.LastOpponent == p2.ID && i+3 < len(waiting) {
+			waiting[i+1], waiting[i+2] = waiting[i+2], waiting[i+1]
+			p2 = waiting[i+1]
+		}
+		room, hostID := m.rooms.CreateWithVisibility(a.Settings, chess.White, false)
+		pair := &arenaPairing{ID: realtime.RoomID(), White: p1.ID, Black: p2.ID, RoomID: room.ID}
+		a.Pairings = append(a.Pairings, pair)
+		p1.Status, p2.Status = "playing", "playing"
+		p1.LastOpponent, p2.LastOpponent = p2.ID, p1.ID
+		_ = hostID
+		m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, map[string]any{
+			"arenaId": a.ID, "roomId": room.ID, "white": p1.ID, "black": p2.ID,
+		}))
+	}
+	m.mu.Unlock()
+	m.broadcastLeaderboard(a)
+}
+
+func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.Color, reason string) {
+	if pair.Finished {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	white := a.Players[pair.White]
+	black := a.Players[pair.Black]
+	pair.Finished = true
+	pair.Result = "1/2-1/2"
+	if winner == chess.White {
+		pair.Result = "1-0"
+		if white != nil {
+			white.Score += arenaWinPoints
+			white.Streak++
+			if white.Streak >= 2 {
+				white.Score += arenaStreakBonus
+			}
+		}
+		if black != nil {
+			black.Streak = 0
+		}
+	} else if winner == chess.Black {
+		pair.Result = "0-1"
+		if black != nil {
+			black.Score += arenaWinPoints
+			black.Streak++
+			if black.Streak >= 2 {
+				black.Score += arenaStreakBonus
+			}
+		}
+		if white != nil {
+			white.Streak = 0
+		}
+	} else {
+		if white != nil {
+			white.Score += arenaDrawPoints
+			white.Streak = 0
+		}
+		if black != nil {
+			black.Score += arenaDrawPoints
+			black.Streak = 0
+		}
+	}
+	if white != nil {
+		white.GamesPlayed++
+		white.Status = "waiting"
+	}
+	if black != nil {
+		black.GamesPlayed++
+		black.Status = "waiting"
+	}
+	m.broadcastLeaderboardLocked(a)
+}
+
+func (m *ArenaManager) Tick(now time.Time) {
+	m.mu.RLock()
+	arenas := make([]*Arena, 0, len(m.arenas)/2)
+	seen := map[string]bool{}
+	for _, a := range m.arenas {
+		if !seen[a.ID] {
+			seen[a.ID] = true
+			arenas = append(arenas, a)
+		}
+	}
+	m.mu.RUnlock()
+	for _, a := range arenas {
+		// Pull results from finished pairing rooms.
+		m.mu.RLock()
+		pairs := append([]*arenaPairing(nil), a.Pairings...)
+		m.mu.RUnlock()
+		for _, pair := range pairs {
+			if pair.Finished {
+				continue
+			}
+			room, ok := m.rooms.Get(pair.RoomID)
+			if !ok {
+				continue
+			}
+			room.Game.mu.Lock()
+			over, winner := room.Game.result.Over, room.Game.result.Winner
+			room.Game.mu.Unlock()
+			if over {
+				m.RecordResult(a, pair, winner, "game")
+			}
+		}
+		m.mu.Lock()
+		expired := now.After(a.EndsAt)
+		if expired && a.Status != "finished" {
+			a.Status = "finished"
+			a.FinishedAt = now
+			m.broadcastLeaderboardLocked(a)
+		}
+		cleanup := !a.FinishedAt.IsZero() && now.Sub(a.FinishedAt) > arenaGracePeriod
+		m.mu.Unlock()
+		if cleanup {
+			m.Delete(a.ID)
+		} else {
+			m.pairIfNeeded(a)
+		}
+	}
+}
+
+func (m *ArenaManager) Delete(id string) {
+	m.mu.Lock()
+	a := m.arenas[id]
+	if a == nil {
+		m.mu.Unlock()
+		return
+	}
+	delete(m.arenas, a.ID)
+	delete(m.arenas, a.Code)
+	m.mu.Unlock()
+	m.transport.CloseRoom("arena:" + a.ID)
+}
+
+func (m *ArenaManager) PublicArenas() []*Arena {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []*Arena{}
+	seen := map[string]bool{}
+	for _, a := range m.arenas {
+		if !a.IsPublic || seen[a.ID] {
+			continue
+		}
+		seen[a.ID] = true
+		out = append(out, a)
+	}
+	return out
+}
+
+func (m *ArenaManager) broadcastLeaderboard(a *Arena) {
+	m.mu.Lock()
+	m.broadcastLeaderboardLocked(a)
+	m.mu.Unlock()
+}
+
+func (m *ArenaManager) broadcastLeaderboardLocked(a *Arena) {
+	m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_leaderboard", "arena:"+a.ID, m.StateLocked(a)))
+}
+
+func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
+	players := make([]ArenaPlayerJSON, 0, len(a.Players))
+	for _, p := range a.Players {
+		players = append(players, ArenaPlayerJSON{ID: p.ID, Name: p.Name, Score: p.Score, Streak: p.Streak, Status: p.Status, GamesPlayed: p.GamesPlayed})
+	}
+	sort.SliceStable(players, func(i, j int) bool {
+		if players[i].Score != players[j].Score {
+			return players[i].Score > players[j].Score
+		}
+		return players[i].GamesPlayed < players[j].GamesPlayed
+	})
+	pairings := make([]ArenaPairingJSON, 0, len(a.Pairings))
+	for _, p := range a.Pairings {
+		pairings = append(pairings, ArenaPairingJSON{ID: p.ID, White: p.White, Black: p.Black, RoomID: p.RoomID, Result: p.Result, Finished: p.Finished})
+	}
+	return ArenaStateJSON{
+		ID: a.ID, Code: a.Code, Name: a.Name, DurationMin: int(a.Duration / time.Minute),
+		EndsAt: a.EndsAt.UnixMilli(), Variant: a.Settings.Variant, Status: a.Status,
+		Players: players, Pairings: pairings, Leaderboard: append([]ArenaPlayerJSON(nil), players...),
+	}
+}
+
+func (m *ArenaManager) State(identifier string) (ArenaStateJSON, bool) {
+	a := m.resolve(identifier)
+	if a == nil {
+		return ArenaStateJSON{}, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.StateLocked(a), true
+}

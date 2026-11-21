@@ -1,0 +1,133 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+func handleArenaCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req ArenaRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	a, err := mgr.Arenas().Create(req)
+	if err != nil {
+		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+		return
+	}
+	state, _ := mgr.Arenas().State(a.ID)
+	state.InviteURL = "/?arena=" + a.Code
+	if req.PlayerID != "" {
+		if _, err := mgr.Arenas().Join(a.ID, req.PlayerID, req.PlayerName); err != nil {
+			writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+			return
+		}
+		state, _ = mgr.Arenas().State(a.ID)
+		state.InviteURL = "/?arena=" + a.Code
+	}
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+}
+
+func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req ArenaRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	a, err := mgr.Arenas().Join(req.Code, req.PlayerID, req.PlayerName)
+	if err != nil {
+		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+		return
+	}
+	state, _ := mgr.Arenas().State(a.ID)
+	state.InviteURL = "/?arena=" + a.Code
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+}
+
+func handleArenaState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		id = r.URL.Query().Get("code")
+	}
+	state, ok := mgr.Arenas().State(id)
+	if !ok {
+		writeJSON(w, http.StatusOK, ArenaResponse{Error: "arena not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, State: &state})
+}
+
+func handleArenaList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	arenas := mgr.Arenas().PublicArenas()
+	out := make([]ArenaStateJSON, 0, len(arenas))
+	for _, a := range arenas {
+		st, ok := mgr.Arenas().State(a.ID)
+		if ok {
+			out = append(out, st)
+		}
+	}
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, Arenas: out})
+}
+
+func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := r.URL.Query().Get("id")
+	if _, ok := mgr.Arenas().State(id); !ok {
+		http.Error(w, "arena not found", http.StatusNotFound)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	_, _ = w.Write([]byte(": connected\n\n"))
+	flusher.Flush()
+
+	events, cancel := mgr.Arenas().transport.Subscribe("arena:" + id)
+	defer cancel()
+	send := func(name string, payload any) {
+		raw, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
+		flusher.Flush()
+	}
+	st, _ := mgr.Arenas().State(id)
+	send("arena_leaderboard", st)
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case ev, open := <-events:
+			if !open {
+				return
+			}
+			send(ev.Type, ev)
+		case <-ticker.C:
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func handleArenaLeave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/arenas/"), "/leave")
+	var req ArenaRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Arenas().Leave(id, req.PlayerID); err != nil {
+		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true})
+}

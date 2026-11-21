@@ -6,11 +6,13 @@ package chess
 // producing exactly the same key as computeHash.
 func MakeMove(p *Position, m Move) Undo {
 	u := Undo{
-		Captured:     Empty,
-		PrevEP:       p.EP,
-		PrevCastling: p.Castling,
-		PrevHalfmove: p.Halfmove,
-		PrevHash:     p.Hash,
+		Captured:        Empty,
+		PrevEP:          p.EP,
+		PrevCastling:    p.Castling,
+		PrevHalfmove:    p.Halfmove,
+		PrevHash:        p.Hash,
+		PrevWhiteChecks: p.WhiteChecks,
+		PrevBlackChecks: p.BlackChecks,
 	}
 	h := p.Hash
 	us := p.STM
@@ -42,21 +44,25 @@ func MakeMove(p *Position, m Move) Undo {
 	h ^= zPiece[ci][pieceType(placed)][m.To]
 
 	if m.Flags.Has(FlagCastleK) {
-		var from, to Square
-		if us == White {
-			from, to = 7, 5
-		} else {
+		from, to := Square(7), Square(5)
+		if us == Black {
 			from, to = 119, 117
+		}
+		if p.IsChess960() && p.RookFrom[ci][0].valid() {
+			from = p.RookFrom[ci][0]
+			to = squareAt(5, rankOf(from))
 		}
 		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
 		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
 	}
 	if m.Flags.Has(FlagCastleQ) {
-		var from, to Square
-		if us == White {
-			from, to = 0, 3
-		} else {
+		from, to := Square(0), Square(3)
+		if us == Black {
 			from, to = 112, 115
+		}
+		if p.IsChess960() && p.RookFrom[ci][1].valid() {
+			from = p.RookFrom[ci][1]
+			to = squareAt(3, rankOf(from))
 		}
 		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
 		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
@@ -118,6 +124,20 @@ func MakeMove(p *Position, m Move) Undo {
 	p.STM = us.Opponent()
 	h ^= zSide
 	p.Hash = h
+
+	if p.IsThreeCheck() {
+		opponentKing := p.KingSq[colorIndex(us.Opponent())]
+		if opponentKing.valid() && IsSquareAttacked(p, opponentKing, us) {
+			if us == White {
+				p.WhiteChecks++
+			} else {
+				p.BlackChecks++
+			}
+		}
+	}
+	if p.Variant != "" {
+		p.Hash = computeHash(p)
+	}
 	return u
 }
 
@@ -158,18 +178,26 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 	p.STM = mover
 
 	if m.Flags.Has(FlagCastleK) {
-		if mover == White {
-			p.Board[5], p.Board[7] = Empty, WR
-		} else {
-			p.Board[117], p.Board[119] = Empty, BR
+		from, to := Square(7), Square(5)
+		if mover == Black {
+			from, to = 119, 117
 		}
+		if p.IsChess960() && p.RookFrom[colorIndex(mover)][0].valid() {
+			from = p.RookFrom[colorIndex(mover)][0]
+			to = squareAt(5, rankOf(from))
+		}
+		p.Board[to], p.Board[from] = Empty, makePiece(Rook, mover)
 	}
 	if m.Flags.Has(FlagCastleQ) {
-		if mover == White {
-			p.Board[3], p.Board[0] = Empty, WR
-		} else {
-			p.Board[115], p.Board[112] = Empty, BR
+		from, to := Square(0), Square(3)
+		if mover == Black {
+			from, to = 112, 115
 		}
+		if p.IsChess960() && p.RookFrom[colorIndex(mover)][1].valid() {
+			from = p.RookFrom[colorIndex(mover)][1]
+			to = squareAt(3, rankOf(from))
+		}
+		p.Board[to], p.Board[from] = Empty, makePiece(Rook, mover)
 	}
 
 	if m.Flags.Has(FlagPromotion) {
@@ -200,6 +228,8 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 	p.Castling = u.PrevCastling
 	p.EP = u.PrevEP
 	p.Halfmove = u.PrevHalfmove
+	p.WhiteChecks = u.PrevWhiteChecks
+	p.BlackChecks = u.PrevBlackChecks
 	if mover == Black {
 		p.Fullmove--
 	}

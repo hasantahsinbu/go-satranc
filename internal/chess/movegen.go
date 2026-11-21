@@ -139,6 +139,10 @@ func addCastles(p *Position, moves *[]Move, us Color) {
 	if InCheck(p) {
 		return
 	}
+	if p.IsChess960() {
+		addCastles960(p, moves, us)
+		return
+	}
 	them := us.Opponent()
 	if us == White {
 		e, f, g, h := squareAt(4, 0), squareAt(5, 0), squareAt(6, 0), squareAt(7, 0)

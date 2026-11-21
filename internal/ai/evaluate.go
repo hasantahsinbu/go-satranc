@@ -535,3 +535,30 @@ func evaluate(p *chess.Position, full bool) int {
 	}
 	return score
 }
+
+const threeCheckCheckBonus = 60
+
+// evaluateWithVariant applies variant-specific scoring on top of the standard
+// tapered evaluation. In Three-Check, delivering checks is progress toward the
+// win condition, so positions with more checking moves are rewarded for the
+// side to move.
+func evaluateWithVariant(p *chess.Position, full bool, variant string) int {
+	score := evaluate(p, full)
+	if variant != "threecheck" || !full {
+		return score
+	}
+	checks := 0
+	for _, m := range chess.GenerateLegalMoves(p) {
+		if givesCheck(p, m) {
+			checks++
+		}
+	}
+	if checks > 0 {
+		bonus := checks * threeCheckCheckBonus / 4
+		if p.STM == chess.Black {
+			bonus = -bonus
+		}
+		score += bonus
+	}
+	return score
+}

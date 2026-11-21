@@ -49,7 +49,7 @@ func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
-	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: "white", Difficulty: "medium"}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: "white", Difficulty: "medium", Variant: req.Variant}
 	normalize(&s)
 	hostColor := chess.White
 	if req.Side == "black" {

@@ -2,6 +2,7 @@ package chess
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,15 @@ type Position struct {
 	Fullmove int
 	KingSq   [2]Square
 	Hash     uint64
+
+	// Variant and variant-specific state. Standard games leave these at their
+	// zero values, which preserves all existing behaviour.
+	Variant     string
+	WhiteChecks int
+	BlackChecks int
+	// RookFrom[color][0/1] records the original rook files for Chess960
+	// castling, where 0 is the kingside rook and 1 the queenside rook.
+	RookFrom [2][2]Square
 }
 
 // NewGame returns the standard starting position.
@@ -84,6 +94,20 @@ func (p *Position) FEN() string {
 	b.WriteByte(' ')
 	if p.Castling == 0 {
 		b.WriteByte('-')
+	} else if p.Variant == string(VariantChess960) {
+		// Shredder-FEN: castling rights are the file letters of the rooks.
+		if p.Castling&CastleWK != 0 && p.RookFrom[colorIndex(White)][0].valid() {
+			b.WriteByte(byte('A' + fileOf(p.RookFrom[colorIndex(White)][0])))
+		}
+		if p.Castling&CastleWQ != 0 && p.RookFrom[colorIndex(White)][1].valid() {
+			b.WriteByte(byte('A' + fileOf(p.RookFrom[colorIndex(White)][1])))
+		}
+		if p.Castling&CastleBK != 0 && p.RookFrom[colorIndex(Black)][0].valid() {
+			b.WriteByte(byte('a' + fileOf(p.RookFrom[colorIndex(Black)][0])))
+		}
+		if p.Castling&CastleBQ != 0 && p.RookFrom[colorIndex(Black)][1].valid() {
+			b.WriteByte(byte('a' + fileOf(p.RookFrom[colorIndex(Black)][1])))
+		}
 	} else {
 		if p.Castling&CastleWK != 0 {
 			b.WriteByte('K')
@@ -108,6 +132,12 @@ func (p *Position) FEN() string {
 	b.WriteString(strconv.Itoa(p.Halfmove))
 	b.WriteByte(' ')
 	b.WriteString(strconv.Itoa(p.Fullmove))
+	if p.Variant == string(VariantThreeCheck) {
+		b.WriteString(" +")
+		b.WriteString(strconv.Itoa(p.WhiteChecks))
+		b.WriteByte('+')
+		b.WriteString(strconv.Itoa(p.BlackChecks))
+	}
 	return b.String()
 }
 
@@ -137,8 +167,8 @@ func pieceFEN(pc Piece) string {
 func FromFEN(fen string) (Position, error) {
 	var p Position
 	fields := strings.Fields(fen)
-	if len(fields) != 6 {
-		return p, fmt.Errorf("FEN must have 6 fields, got %d", len(fields))
+	if len(fields) != 6 && len(fields) != 7 {
+		return p, fmt.Errorf("FEN must have 6 or 7 fields, got %d", len(fields))
 	}
 	for sq := Square(0); sq < 128; sq++ {
 		p.Board[sq] = Empty
@@ -200,6 +230,8 @@ func FromFEN(fen string) (Position, error) {
 	if fields[2] == "-" {
 		seenCastle['-'] = true // the only legal way to spell "no castling"
 	}
+	whiteRooks := []int{}
+	blackRooks := []int{}
 	for _, ch := range fields[2] {
 		if ch == '-' {
 			if fields[2] != "-" {
@@ -221,8 +253,57 @@ func FromFEN(fen string) (Position, error) {
 		case 'q':
 			p.Castling |= CastleBQ
 		default:
-			return p, fmt.Errorf("invalid castling field %q", fields[2])
+			// Shredder-FEN uses A-H (white) / a-h (black) to name the file of
+			// the castling rook.
+			if ch >= 'A' && ch <= 'H' {
+				whiteRooks = append(whiteRooks, int(ch-'A'))
+			} else if ch >= 'a' && ch <= 'h' {
+				blackRooks = append(blackRooks, int(ch-'a'))
+			} else {
+				return p, fmt.Errorf("invalid castling field %q", fields[2])
+			}
 		}
+	}
+	if len(whiteRooks) > 0 || len(blackRooks) > 0 {
+		// With the king between the rooks, the lower file is the queenside
+		// rook and the higher file the kingside rook.
+		if len(whiteRooks) > 0 {
+			sort.Ints(whiteRooks)
+			p.Castling |= CastleWQ
+			p.RookFrom[colorIndex(White)][1] = squareAt(whiteRooks[0], 0)
+			if len(whiteRooks) > 1 {
+				p.Castling |= CastleWK
+				p.RookFrom[colorIndex(White)][0] = squareAt(whiteRooks[1], 0)
+			}
+		}
+		if len(blackRooks) > 0 {
+			sort.Ints(blackRooks)
+			p.Castling |= CastleBQ
+			p.RookFrom[colorIndex(Black)][1] = squareAt(blackRooks[0], 7)
+			if len(blackRooks) > 1 {
+				p.Castling |= CastleBK
+				p.RookFrom[colorIndex(Black)][0] = squareAt(blackRooks[1], 7)
+			}
+		}
+		p.Variant = string(VariantChess960)
+	}
+	// Three-Check appends a " +w+b" field recording checks delivered.
+	if len(fields) == 7 {
+		c := fields[6]
+		if len(c) < 3 || c[0] != '+' {
+			return p, fmt.Errorf("invalid three-check counters %q", c)
+		}
+		parts := strings.Split(c[1:], "+")
+		if len(parts) != 2 {
+			return p, fmt.Errorf("invalid three-check counters %q", c)
+		}
+		w, err1 := strconv.Atoi(parts[0])
+		b, err2 := strconv.Atoi(parts[1])
+		if err1 != nil || err2 != nil || w < 0 || b < 0 {
+			return p, fmt.Errorf("invalid three-check counters %q", c)
+		}
+		p.WhiteChecks, p.BlackChecks = w, b
+		p.Variant = string(VariantThreeCheck)
 	}
 	if fields[3] == "-" {
 		p.EP = NoSquare

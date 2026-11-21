@@ -412,6 +412,11 @@ func LookupOpening(fen string) (EcoOpening, bool) {
 // OpeningMove returns a weighted main-line reply and its opening metadata.
 // It is intended for instant replies during the first 8-10 plies.
 func OpeningMove(pos chess.Position, ply int) (chess.Move, EcoOpening, bool) {
+	// The book describes standard chess openings only. Chess960 start
+	// positions and Three-Check have different move semantics.
+	if pos.Variant != "" && pos.Variant != string(chess.VariantStandard) {
+		return chess.Move{}, EcoOpening{}, false
+	}
 	if ply > 10 {
 		return chess.Move{}, EcoOpening{}, false
 	}

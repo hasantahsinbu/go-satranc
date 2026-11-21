@@ -37,7 +37,7 @@ const manifestJSON = `{
   }]
 }`
 
-const serviceWorkerJS = `const CACHE='go-satranc-v2';
+const serviceWorkerJS = `const CACHE='go-satranc-v3';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['/','/manifest.json','/sw.js','/puzzles.json'])).catch(()=>{}));});
 self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});
 self.addEventListener('fetch',e=>{

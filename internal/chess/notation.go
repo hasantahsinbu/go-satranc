@@ -87,6 +87,9 @@ type PGNInfo struct {
 	Moves      []string
 	StartMove  int
 	StartBlack bool
+	Variant    string // non-empty for chess960 / threecheck
+	FEN        string // starting FEN (Shredder-FEN for chess960)
+	ECO        string // opening code
 }
 
 // ExportPGN renders a seven-tag PGN with wrapped movetext.
@@ -118,6 +121,15 @@ func ExportPGN(info PGNInfo) string {
 	write("White", info.White)
 	write("Black", info.Black)
 	write("Result", info.Result)
+	if info.ECO != "" {
+		write("ECO", info.ECO)
+	}
+	if info.Variant != "" && info.Variant != string(VariantStandard) {
+		write("Variant", info.Variant)
+		if info.FEN != "" {
+			write("FEN", info.FEN)
+		}
+	}
 	b.WriteByte('\n')
 
 	start := info.StartMove

@@ -13,6 +13,7 @@ type NewGameRequest struct {
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
 	FEN              string `json:"fen"`
+	Variant          string `json:"variant"`
 }
 
 type MoveRequest struct {
@@ -30,6 +31,7 @@ type RematchRequest struct {
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
 	FEN              string `json:"fen"`
+	Variant          string `json:"variant"`
 }
 
 type MoveJSON struct {
@@ -70,6 +72,9 @@ type MaterialJSON struct {
 
 type GameState struct {
 	FEN          string         `json:"fen"`
+	Variant      string         `json:"variant,omitempty"`
+	WhiteChecks  int            `json:"whiteChecks,omitempty"`
+	BlackChecks  int            `json:"blackChecks,omitempty"`
 	Board        [64]int8       `json:"board"`
 	Turn         string         `json:"turn"`
 	Status       string         `json:"status"`
@@ -95,6 +100,7 @@ type RoomRequest struct {
 	BaseSeconds      int             `json:"baseSeconds"`
 	IncrementSeconds int             `json:"incrementSeconds"`
 	IsPublic         bool            `json:"isPublic"`
+	Variant          string          `json:"variant"`
 	From             string          `json:"from"`
 	To               string          `json:"to"`
 	Promo            string          `json:"promo"`
@@ -121,6 +127,7 @@ type LobbyRoom struct {
 	Status           string `json:"status"`
 	MoveCount        int    `json:"moveCount"`
 	SpectatorCount   int    `json:"spectatorCount"`
+	Variant          string `json:"variant,omitempty"`
 }
 
 type LobbyResponse struct {
@@ -152,6 +159,115 @@ type PuzzleMoveResponse struct {
 	AutoMove *MoveJSON `json:"autoMove,omitempty"`
 	AutoFEN  string    `json:"autoFen,omitempty"`
 	HintFrom string    `json:"hintFrom,omitempty"`
+}
+
+type ArenaRequest struct {
+	Name             string `json:"name"`
+	Code             string `json:"code"`
+	DurationMinutes  int    `json:"durationMinutes"`
+	TimeControl      string `json:"timeControl"`
+	BaseSeconds      int    `json:"baseSeconds"`
+	IncrementSeconds int    `json:"incrementSeconds"`
+	Variant          string `json:"variant"`
+	MaxPlayers       int    `json:"maxPlayers"`
+	IsPublic         bool   `json:"isPublic"`
+	PlayerID         string `json:"playerId"`
+	PlayerName       string `json:"playerName"`
+}
+
+type ArenaPlayerJSON struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Score       int    `json:"score"`
+	Streak      int    `json:"streak"`
+	Status      string `json:"status"`
+	GamesPlayed int    `json:"gamesPlayed"`
+}
+
+type ArenaPairingJSON struct {
+	ID       string `json:"id"`
+	White    string `json:"white"`
+	Black    string `json:"black"`
+	RoomID   string `json:"roomId"`
+	Result   string `json:"result,omitempty"`
+	Finished bool   `json:"finished"`
+}
+
+type ArenaStateJSON struct {
+	ID          string             `json:"id"`
+	Code        string             `json:"code"`
+	Name        string             `json:"name"`
+	DurationMin int                `json:"durationMinutes"`
+	EndsAt      int64              `json:"endsAt"`
+	Variant     string             `json:"variant"`
+	Status      string             `json:"status"`
+	Players     []ArenaPlayerJSON  `json:"players"`
+	Pairings    []ArenaPairingJSON `json:"pairings"`
+	Leaderboard []ArenaPlayerJSON  `json:"leaderboard"`
+	InviteURL   string             `json:"inviteUrl,omitempty"`
+}
+
+type ArenaResponse struct {
+	OK     bool             `json:"ok"`
+	Error  string           `json:"error,omitempty"`
+	ID     string           `json:"id,omitempty"`
+	Code   string           `json:"code,omitempty"`
+	State  *ArenaStateJSON  `json:"state,omitempty"`
+	Arenas []ArenaStateJSON `json:"arenas,omitempty"`
+}
+
+type ChatRequest struct {
+	RoomID   string `json:"roomId"`
+	ClientID string `json:"clientId"`
+	Text     string `json:"text"`
+	Emoji    string `json:"emoji"`
+}
+
+type ChatBroadcast struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+	From  string `json:"from"`
+	Role  string `json:"role"`
+	Text  string `json:"text"`
+	Emoji string `json:"emoji,omitempty"`
+	At    int64  `json:"at"`
+}
+
+type GiftTimeRequest struct {
+	RoomID   string `json:"roomId"`
+	ClientID string `json:"clientId"`
+}
+
+type ValidateFENRequest struct {
+	FEN string `json:"fen"`
+}
+
+type ValidateFENResponse struct {
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Variant string `json:"variant,omitempty"`
+}
+
+type StartFromFENRequest struct {
+	FEN              string `json:"fen"`
+	Variant          string `json:"variant"`
+	Side             string `json:"side"`
+	Difficulty       string `json:"difficulty"`
+	BaseSeconds      int    `json:"baseSeconds"`
+	IncrementSeconds int    `json:"incrementSeconds"`
+	IsPublic         bool   `json:"isPublic"`
+	CreateRoom       bool   `json:"createRoom"`
+}
+
+type StartFromFENResponse struct {
+	OK        bool       `json:"ok"`
+	Error     string     `json:"error,omitempty"`
+	GameID    string     `json:"gameId,omitempty"`
+	RoomID    string     `json:"roomId,omitempty"`
+	ClientID  string     `json:"clientId,omitempty"`
+	SeatToken string     `json:"seatToken,omitempty"`
+	State     *GameState `json:"state,omitempty"`
+	Room      *RoomState `json:"room,omitempty"`
 }
 
 type ConfigResponse struct {

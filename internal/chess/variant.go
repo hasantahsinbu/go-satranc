@@ -1,0 +1,180 @@
+package chess
+
+// Variant identifies the ruleset of a position or game.
+type Variant string
+
+const (
+	VariantStandard   Variant = "standard"
+	VariantChess960   Variant = "chess960"
+	VariantThreeCheck Variant = "threecheck"
+)
+
+const (
+	ThreeCheckLimit = 3
+)
+
+// IsVariantValid reports whether v is a supported variant name.
+func IsVariantValid(v string) bool {
+	switch Variant(v) {
+	case VariantStandard, VariantChess960, VariantThreeCheck:
+		return true
+	}
+	return false
+}
+
+// NormalizeVariant returns the canonical variant string, treating empty as
+// standard.
+func NormalizeVariant(v string) string {
+	if v == "" {
+		return string(VariantStandard)
+	}
+	if IsVariantValid(v) {
+		return v
+	}
+	return string(VariantStandard)
+}
+
+// Chess960BackRank returns the eight back-rank pieces for Fischer Random
+// SP-ID n (0..959) in files a..h. Bishops land on opposite colours, the king
+// sits between the two rooks, and knights/queen fill the remaining files.
+func Chess960BackRank(n int) [8]Piece {
+	var back [8]Piece
+	if n < 0 {
+		n = 0
+	}
+	if n > 959 {
+		n = 959
+	}
+	n = n % 960
+	avail := []int{0, 1, 2, 3, 4, 5, 6, 7}
+	place := func(pool []int) int {
+		idx := n % len(pool)
+		v := pool[idx]
+		n /= len(pool)
+		for i, a := range avail {
+			if a == v {
+				avail = append(avail[:i], avail[i+1:]...)
+				break
+			}
+		}
+		return v
+	}
+	dark := []int{1, 3, 5, 7}
+	light := []int{0, 2, 4, 6}
+	back[place(dark)] = WB
+	back[place(light)] = WB
+	back[place(append([]int(nil), avail...))] = WQ
+	knightPair := n % 10
+	n /= 10
+	pairs := [][2]int{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 2}, {1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}}
+	pr := pairs[knightPair]
+	hi, lo := pr[1], pr[0]
+	back[avail[hi]] = WN
+	back[avail[lo]] = WN
+	avail = append(avail[:lo], avail[lo+1:]...)
+	hi--
+	avail = append(avail[:hi], avail[hi+1:]...)
+	// Remaining squares (in file order) hold rook, king, rook.
+	back[avail[0]] = WR
+	back[avail[1]] = WK
+	back[avail[2]] = WR
+	return back
+}
+
+// Chess960StartPosition builds the standard starting position for SP-ID n.
+func Chess960StartPosition(n int) Position {
+	p := NewGame()
+	back := Chess960BackRank(n)
+	for f, pc := range back {
+		p.Board[squareAt(f, 0)] = pc
+		bpc := pc
+		if pc > 0 {
+			bpc = -pc
+		}
+		p.Board[squareAt(f, 7)] = bpc
+	}
+	p.STM = White
+	p.Castling = CastleWK | CastleWQ | CastleBK | CastleBQ
+	p.EP = NoSquare
+	p.Halfmove = 0
+	p.Fullmove = 1
+	p.KingSq[colorIndex(White)] = NoSquare
+	p.KingSq[colorIndex(Black)] = NoSquare
+	for sq := Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 {
+			continue
+		}
+		switch p.Board[sq] {
+		case WK:
+			p.KingSq[colorIndex(White)] = sq
+		case BK:
+			p.KingSq[colorIndex(Black)] = sq
+		}
+	}
+	p.Variant = string(VariantChess960)
+	p.RookFrom = [2][2]Square{}
+	for _, c := range []Color{White, Black} {
+		rank := 0
+		if c == Black {
+			rank = 7
+		}
+		rooks := []Square{}
+		for f := 0; f < 8; f++ {
+			pc := p.Board[squareAt(f, rank)]
+			if pieceType(pc) == Rook && pieceColor(pc) == c {
+				rooks = append(rooks, squareAt(f, rank))
+			}
+		}
+		if len(rooks) == 2 {
+			// rooks are collected in file order: lower file = queenside.
+			p.RookFrom[colorIndex(c)][1] = rooks[0]
+			p.RookFrom[colorIndex(c)][0] = rooks[1]
+		}
+	}
+	p.Hash = computeHash(&p)
+	return p
+}
+
+// SPIDFromBackRank computes the SP-ID for a given back rank, or -1 if the
+// arrangement is not a valid Chess960 position.
+func SPIDFromBackRank(back [8]Piece) int {
+	for id := 0; id < 960; id++ {
+		candidate := Chess960BackRank(id)
+		same := true
+		for i := 0; i < 8; i++ {
+			if candidate[i] != back[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return id
+		}
+	}
+	return -1
+}
+
+// IsChess960 reports whether the position uses Fischer Random rules.
+func (p *Position) IsChess960() bool { return p.Variant == string(VariantChess960) }
+
+// IsThreeCheck reports whether the position uses Three-Check rules.
+func (p *Position) IsThreeCheck() bool { return p.Variant == string(VariantThreeCheck) }
+
+// CheckCount returns the number of checks delivered by c.
+func (p *Position) CheckCount(c Color) int {
+	if c == White {
+		return p.WhiteChecks
+	}
+	return p.BlackChecks
+}
+
+// ThreeCheckWinner reports the winner if a side has delivered three checks.
+func (p *Position) ThreeCheckWinner() Color {
+	if p.WhiteChecks >= ThreeCheckLimit {
+		return White
+	}
+	if p.BlackChecks >= ThreeCheckLimit {
+		return Black
+	}
+	return 0
+}

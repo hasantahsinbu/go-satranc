@@ -129,11 +129,13 @@ const (
 
 // Undo captures everything MakeMove mutates so UnmakeMove can restore it.
 type Undo struct {
-	Captured     Piece
-	PrevEP       Square
-	PrevCastling uint8
-	PrevHalfmove int
-	PrevHash     uint64
+	Captured        Piece
+	PrevEP          Square
+	PrevCastling    uint8
+	PrevHalfmove    int
+	PrevHash        uint64
+	PrevWhiteChecks int
+	PrevBlackChecks int
 }
 
 // The eight 0x88 offsets for knight and king moves.

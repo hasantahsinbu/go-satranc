@@ -15,6 +15,7 @@ type Manager struct {
 	mu        sync.RWMutex
 	games     map[string]*Game
 	rooms     *RoomManager
+	arenas    *ArenaManager
 	transport realtime.Transport
 	mode      string
 	ablyKey   string
@@ -40,6 +41,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		ablyKey:   ablyKey,
 	}
 	m.rooms = NewRoomManager(t)
+	m.arenas = NewArenaManager(t, m.rooms)
 	return m
 }
 
@@ -91,6 +93,7 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 			case <-ticker.C:
 				now := time.Now()
 				m.rooms.CleanupExpired(now)
+				m.arenas.Tick(now)
 				m.CleanupGames(now, 30*time.Minute)
 			case <-done:
 				return
@@ -136,6 +139,7 @@ func (m *Manager) TickClocks(now time.Time) {
 }
 
 func (m *Manager) Rooms() *RoomManager           { return m.rooms }
+func (m *Manager) Arenas() *ArenaManager         { return m.arenas }
 func (m *Manager) Transport() realtime.Transport { return m.transport }
 func (m *Manager) Mode() string                  { return m.mode }
 func (m *Manager) AblyKeyConfigured() bool       { return m.ablyKey != "" }

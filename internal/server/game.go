@@ -18,6 +18,7 @@ type Settings struct {
 	Side             string
 	Difficulty       string
 	FEN              string
+	Variant          string
 }
 
 // Game holds all state for one session. All fields are protected by mu.
@@ -54,6 +55,9 @@ func positionFromSettings(s Settings) chess.Position {
 		if pos, err := chess.FromFEN(s.FEN); err == nil {
 			return pos
 		}
+	}
+	if s.Variant == string(chess.VariantChess960) {
+		return chess.Chess960StartPosition(int(time.Now().UnixNano() % 960))
 	}
 	return chess.NewGame()
 }
@@ -160,6 +164,9 @@ func (g *Game) reset(s Settings) {
 	if s.FEN == "" {
 		s.FEN = g.Settings.FEN
 	}
+	if s.Variant == "" {
+		s.Variant = g.Settings.Variant
+	}
 	g.gen++
 	if g.aiCancel != nil {
 		g.aiCancel()
@@ -191,6 +198,10 @@ func (g *Game) reset(s Settings) {
 
 func (g *Game) checkGameEnd() {
 	if g.result.Over {
+		return
+	}
+	if winner := chess.ThreeCheckResult(&g.pos); winner != 0 {
+		g.finish(chess.Win(winner, "three checks"))
 		return
 	}
 	if g.hashes[g.pos.Hash] >= 3 {
@@ -301,6 +312,9 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	g.syncClock(now)
 	st := GameState{
 		FEN:         g.pos.FEN(),
+		Variant:     g.pos.Variant,
+		WhiteChecks: g.pos.WhiteChecks,
+		BlackChecks: g.pos.BlackChecks,
 		Turn:        colorName(g.pos.STM),
 		PlayerColor: colorName(viewer),
 		InCheck:     chess.InCheck(&g.pos),
@@ -309,11 +323,13 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	if st.Moves == nil {
 		st.Moves = []string{}
 	}
-	opening := g.opening
-	if found, ok := ai.LookupOpening(st.FEN); ok {
-		opening = found
+	if g.pos.Variant == "" || g.pos.Variant == string(chess.VariantStandard) {
+		opening := g.opening
+		if found, ok := ai.LookupOpening(st.FEN); ok {
+			opening = found
+		}
+		st.EcoCode, st.OpeningName = opening.Code, opening.Name
 	}
-	st.EcoCode, st.OpeningName = opening.Code, opening.Name
 	flat := g.pos.FlatBoard()
 	for i, pc := range flat {
 		st.Board[i] = int8(pc)
@@ -407,6 +423,17 @@ func (g *Game) pgnLocked() string {
 		start = pos.Fullmove
 		blackFirst = pos.STM == chess.Black
 	}
+	variant := g.pos.Variant
+	fen := ""
+	if variant == string(chess.VariantChess960) {
+		fen = g.initialFEN
+	}
+	eco := g.opening.Code
+	if eco == "" {
+		if found, ok := ai.LookupOpening(g.initialFEN); ok {
+			eco = found.Code
+		}
+	}
 	return chess.ExportPGN(chess.PGNInfo{
 		Date:       time.Now().Format("2006.01.02"),
 		White:      white,
@@ -415,6 +442,9 @@ func (g *Game) pgnLocked() string {
 		Moves:      g.san,
 		StartMove:  start,
 		StartBlack: blackFirst,
+		Variant:    variant,
+		FEN:        fen,
+		ECO:        eco,
 	})
 }
 
