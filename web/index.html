@@ -99,11 +99,11 @@
                      transition:color .25s ease, border-color .25s ease; }
     .outcome-strip.finished { color:var(--accent); border-color:var(--accent); }
     .outcome-strip.draw { color:var(--muted); }
-    .action-dock { position:relative; width:100%; height:42px; margin-top:8px; }
-    .action-row { position:absolute; inset:0; display:flex; gap:8px; align-items:center;
+    .action-dock { position:relative; width:100%; min-height:42px; margin-top:8px; }
+    .action-row { position:absolute; inset:0; display:flex; flex-wrap:wrap; gap:8px; align-content:center;
                   opacity:0; pointer-events:none; transition:opacity .25s ease; }
-    .action-row.active { opacity:1; pointer-events:auto; }
-    .action-row button { flex:1 1 0; min-width:0; height:38px; margin:0; padding:8px 6px; font-size:13px;
+    .action-row.active { opacity:1; pointer-events:auto; position:relative; }
+    .action-row button { flex:1 1 92px; min-width:88px; height:38px; margin:0; padding:8px 6px; font-size:13px;
                          overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .action-row button[hidden] { display:none !important; }
     .action-row .primary-action { background:var(--accent); color:#fff; font-weight:800; }
@@ -1071,7 +1071,7 @@
   }
   async function dbGet(store,key){
     const db=await openThemeDB();
-    if(!db) return dbFallback[store].get(key);
+    if(!db){ if(store==='settings'&&key==='appearance') fallbackLoadedAppearance=true; return dbFallback[store].get(key); }
     try{ return await idbDone(db.transaction(store,'readonly').objectStore(store).get(key)); }
     catch(e){ return dbFallback[store].get(key); }
   }
@@ -1134,6 +1134,7 @@
     appearance.customSounds=appearance.customSounds||{};
     if(appearance.pieceSet==='classic') appearance.pieceSet='staunton';
   }
+  let fallbackLoadedAppearance=false;
   async function migrateFallback(){
     const db=await openThemeDB();
     if(!db) return;
@@ -1144,6 +1145,12 @@
       dbFallback.settings.clear();
       dbFallback.assets.clear();
       dbFallback.games.clear();
+      if(fallbackLoadedAppearance){
+        fallbackLoadedAppearance=false;
+        const saved=await dbGet('settings','appearance');
+        if(saved&&typeof saved==='object'){ appearance=Object.assign(defaultAppearance(),saved); await applyTheme(); }
+      }
+      renderArchive();
     }catch(e){}
   }
 
@@ -1556,10 +1563,11 @@
       board[capRank*8+(m.to.charCodeAt(0)-97)]=0;
     }
     board[fi]=0;
-    if(Math.abs(pc)===6&&m.from[0]==='e'&&(m.to[0]==='g'||m.to[0]==='c')&&
+    if(Math.abs(pc)===6&&(m.to[0]==='g'||m.to[0]==='c')&&
        (m.from[1]==='1'||m.from[1]==='8')){
       const base=m.from[1]==='1'?0:56;
-      board[base]=0;
+      const rookFile=m.to[0]==='g'?7:0;
+      board[base+rookFile]=0;
       board[base+(m.to[0]==='g'?5:3)]=sign*4;
     }
     let placed=pc;
@@ -1729,7 +1737,10 @@
     const snap=reviewSnapshots[ply];
     if(!snap||!snap.badge||snap.badge==='Best') return null;
     const badge=document.createElement('span');
-    badge.className='move-badge '+snap.badge.toLowerCase().replace(/[^a-z]/g,'');
+    const token=String(snap.badge).toLowerCase().replace(/[^a-z]/g,'');
+    const cls=({'?!':'inaccuracy','?':'mistake','??':'blunder','!?':'inaccuracy','!!':'best',
+      best:'best',good:'good',inaccuracy:'inaccuracy',mistake:'mistake',blunder:'blunder'})[token]||'';
+    badge.className='move-badge '+cls;
     badge.textContent=snap.badge;
     return badge;
   }
@@ -1945,7 +1956,22 @@
     const host=$('archiveList'); if(!host) return;
     try{
       const db=await openThemeDB();
-      if(!db){ host.textContent='Archive unavailable'; return; }
+      if(!db){
+        const local=Array.from(dbFallback.games.values()).sort((a,b)=>String(b.id).localeCompare(String(a.id))).slice(0,ARCHIVE_LIMIT);
+        $('archiveCount').textContent='('+local.length+'/'+ARCHIVE_LIMIT+')';
+        if(!local.length){ host.textContent='No finished games yet'; return; }
+        host.innerHTML='';
+        local.forEach(g=>{
+          const row=document.createElement('div'); row.className='hrow';
+          row.style.gridTemplateColumns='1fr auto';
+          const info=document.createElement('span');
+          info.textContent=(g.date||'')+' · '+(g.variant||'standard')+' · '+(g.result||'')+' · '+((g.moves||[]).length)+' plies';
+          const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Review';
+          btn.onclick=()=>loadArchivedGame(g);
+          row.append(info,btn); host.appendChild(row);
+        });
+        return;
+      }
       const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
       all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
       const games=all.slice(0,ARCHIVE_LIMIT);
@@ -1968,7 +1994,7 @@
     APP.game.reset(); APP.review.reset();
     mode='ai'; gameId=null;
     showGame(); roomPanel.hidden=true; setDock(true);
-    $('reactionBar').hidden=true; $('chatPills').hidden=true;
+    $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
     reviewSnapshots=g.snapshots.map(s=>JSON.parse(JSON.stringify(s)));
     reviewIndex=reviewSnapshots.length-1;
     viewState=reviewSnapshots[reviewIndex];
@@ -2853,7 +2879,7 @@
         gameId=d.gameId;
         orientation=d.state.playerColor==='b'?'b':'w';
         showGame(); roomPanel.hidden=true;
-        $('reactionBar').hidden=true; $('chatPills').hidden=true;
+        $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
         APP.game.reset(); APP.review.reset();
         applyState(d.state);
       }
@@ -2901,7 +2927,8 @@
     $('puzzleBar').hidden=!on;
     if(on){
       $('reviewBar').hidden=true;
-      $('onlineControls').hidden=true;
+      const oc=$('onlineControls')||$('inGameControls');
+      if(oc) oc.hidden=true;
       $('newGameBtn').parentElement.hidden=true;
       $('clockTop').textContent='∞'; $('clockBottom').textContent='∞';
     }else{
@@ -2913,8 +2940,7 @@
     if(!p) return;
     mode='puzzle'; puzzle={id:p.id,fen:p.fen,theme:p.theme,rating:p.rating,solution:p.solution,states:p.states,currentFen:p.fen,solved:false};
     APP.game.reset(); APP.review.reset();
-    showGame(); roomPanel.hidden=true; endModal.hidden=true;
-    showPuzzleUI(false); puzzle=null;
+    showGame(); roomPanel.hidden=true;
     showPuzzleUI(true);
     setPuzzleState(p.fen);
     $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · Find the best move';
@@ -3231,7 +3257,7 @@
   $('reviewFirst').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(0); });
   $('reviewPrev').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
   $('reviewNext').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
-  $('reviewLast').addEventListener('click',()=>{ if(viewState) exitReview(); });
+  $('reviewLast').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('reviewToggle').addEventListener('click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('copyPgnBtn').addEventListener('click',copyPGN);
 
@@ -3275,22 +3301,23 @@
     if(e.shiftKey&&document.activeElement===first){ e.preventDefault(); last.focus(); }
     else if(!e.shiftKey&&document.activeElement===last){ e.preventDefault(); first.focus(); }
   }
-  ['editorModal','themeModal'].forEach(id=>{
-    const modal=$(id);
+  ['editorModal','themeModal','promoModal','drawModal'].forEach(id=>{
+    const modal=$(id)||document.getElementById(id);
     if(modal) modal.addEventListener('keydown',e=>trapModalFocus(e,modal));
   });
   document.addEventListener('keydown',e=>{
-    if(e.ctrlKey||e.metaKey||e.altKey||isTypingTarget(e.target)) return;
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
     const key=e.key;
     if(key==='Escape'){
       if(!$('themeModal').hidden){ closeThemeModal(); return; }
+      if(!$('editorModal').hidden){ $('editorModal').hidden=true; return; }
       if(!promoModal.hidden){ closePromo(); return; }
       if(!drawModal.hidden){ drawModal.hidden=true; return; }
       if(premoveQueue.length||premoveFrom){ clearPremoveQueue(); toast('Premove canceled'); }
       if(APP.annotations.arrows.length||APP.annotations.squares.length) clearAnnotations();
       return;
     }
-    if(!$('themeModal').hidden||!promoModal.hidden||!drawModal.hidden) return;
+    if(!$('themeModal').hidden||!$('editorModal').hidden||!promoModal.hidden||!drawModal.hidden) return;
     if(key==='ArrowLeft'||key==='ArrowRight'||key==='Home'||key==='End'){
       if(!state||state.status==='playing'||!reviewSnapshots.length) return;
       e.preventDefault();
@@ -3421,7 +3448,7 @@
   }
   init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.
-  window.addEventListener('pagehide',()=>{ clearTimeout(saveTimer); dbSet('settings','appearance',appearance).catch(()=>{}); });
+  window.addEventListener('pagehide',()=>{ clearTimeout(saveTimer); if(fallbackLoadedAppearance) return; dbSet('settings','appearance',appearance).catch(()=>{}); });
 })();
 </script>
 </body>
