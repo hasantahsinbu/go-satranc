@@ -27,6 +27,19 @@ func TestCrossFeatureChess960Arena(t *testing.T) {
 	}
 }
 
+func TestCrossFeatureThreeCheckStartsGenuineGame(t *testing.T) {
+	g := newGame("tc", Settings{Variant: "threecheck", BaseSeconds: 60})
+	if !g.pos.IsThreeCheck() {
+		t.Fatal("normal three-check start did not construct a three-check position")
+	}
+	if want := " +0+0"; len(g.pos.FEN()) < len(want) || g.pos.FEN()[len(g.pos.FEN())-len(want):] != want {
+		t.Fatalf("three-check FEN missing counters: %s", g.pos.FEN())
+	}
+	if g.Settings.Variant != "threecheck" {
+		t.Fatal("settings lost variant")
+	}
+}
+
 func TestCrossFeaturePuzzlesRemainStandard(t *testing.T) {
 	for _, p := range ai.Puzzles {
 		pos, err := chess.FromFEN(p.FEN)

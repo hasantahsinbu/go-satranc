@@ -34,6 +34,16 @@ func NormalizeVariant(v string) string {
 	return string(VariantStandard)
 }
 
+// NewThreeCheckGame returns a standard starting position with Three-Check
+// rules and both check counters at zero.
+func NewThreeCheckGame() Position {
+	p := NewGame()
+	p.Variant = string(VariantThreeCheck)
+	p.WhiteChecks, p.BlackChecks = 0, 0
+	p.Hash = computeHash(&p)
+	return p
+}
+
 // Chess960BackRank returns the eight back-rank pieces for Fischer Random
 // SP-ID n (0..959) in files a..h. Bishops land on opposite colours, the king
 // sits between the two rooks, and knights/queen fill the remaining files.
@@ -152,6 +162,20 @@ func SPIDFromBackRank(back [8]Piece) int {
 		}
 	}
 	return -1
+}
+
+// castleRight returns the castling-right bit for color c and side (true=kingside).
+func castleRight(c Color, kingSide bool) uint8 {
+	if c == White {
+		if kingSide {
+			return CastleWK
+		}
+		return CastleWQ
+	}
+	if kingSide {
+		return CastleBK
+	}
+	return CastleBQ
 }
 
 // IsChess960 reports whether the position uses Fischer Random rules.

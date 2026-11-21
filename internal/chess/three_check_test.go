@@ -41,6 +41,33 @@ func TestThreeCheckWin(t *testing.T) {
 	}
 }
 
+func TestThreeCheckFENRejectsTerminalCounters(t *testing.T) {
+	for _, fen := range []string{
+		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1 +4+0",
+		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1 +0+4",
+		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1 +-1+0",
+	} {
+		if _, err := FromFEN(fen); err == nil {
+			t.Fatalf("accepted terminal/out-of-range counter FEN: %s", fen)
+		}
+	}
+	// Mixed encodings must be rejected.
+	mixed := "4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1 +0+0"
+	if _, err := FromFEN(mixed); err == nil {
+		t.Fatal("accepted mixed chess960/three-check FEN")
+	}
+}
+
+func TestThreeCheckConstructor(t *testing.T) {
+	p := NewThreeCheckGame()
+	if !p.IsThreeCheck() || p.WhiteChecks != 0 || p.BlackChecks != 0 {
+		t.Fatalf("bad three-check start: %+v", p)
+	}
+	if want := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 +0+0"; p.FEN() != want {
+		t.Fatalf("unexpected FEN: %s", p.FEN())
+	}
+}
+
 func findMoveByUCI(p *Position, uci string) (Move, bool) {
 	from := ParseSquare(uci[:2])
 	to := ParseSquare(uci[2:4])

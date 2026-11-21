@@ -54,6 +54,111 @@ func TestChess960StartFENRoundTrip(t *testing.T) {
 	}
 }
 
+func TestChess960RookAndKingMoveClearRights(t *testing.T) {
+	// King on g1 (off e1) with rooks on a1 and h1.
+	p, err := FromFEN("4k3/8/8/8/8/8/8/R4K1R w HAha - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Move the king from f1 to f2; both white rights must be cleared.
+	mv, ok := findMoveByUCI(&p, "f1f2")
+	if !ok {
+		t.Fatal("g1g2 not legal")
+	}
+	MakeMove(&p, mv)
+	if p.Castling&(CastleWK|CastleWQ) != 0 {
+		t.Fatalf("king move off e1 did not clear rights: %b", p.Castling)
+	}
+
+	// Rook on h1 ( kingside) moving clears only the kingside right.
+	q, err := FromFEN("4k3/8/8/8/8/8/8/R4K1R w HAha - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm, ok := findMoveByUCI(&q, "h1h2")
+	if !ok {
+		t.Fatal("h1h2 not legal")
+	}
+	MakeMove(&q, rm)
+	if q.Castling&CastleWK != 0 || q.Castling&CastleWQ == 0 {
+		t.Fatalf("rook move cleared wrong rights: %b", q.Castling)
+	}
+}
+
+func TestSingleShredderLetterRoundTrip(t *testing.T) {
+	// Kingside rook on h-file with king on e1: 'H' must mean kingside.
+	p, err := FromFEN("4k3/8/8/8/8/8/8/4K2R w H - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Castling&CastleWK == 0 || p.Castling&CastleWQ != 0 {
+		t.Fatalf("single letter mis-assigned: %b", p.Castling)
+	}
+	if !p.IsChess960() {
+		t.Fatal("not chess960")
+	}
+	q, err := FromFEN(p.FEN())
+	if err != nil {
+		t.Fatalf("round trip failed: %v (%s)", err, p.FEN())
+	}
+	if q.FEN() != p.FEN() || q.Hash != p.Hash {
+		t.Fatalf("round-trip mismatch: %s / %s", p.FEN(), q.FEN())
+	}
+
+	// Queenside only: rook on a-file, king on e1 -> 'A'.
+	r, err := FromFEN("4k3/8/8/8/8/8/8/R3K3 w A - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Castling&CastleWQ == 0 || r.Castling&CastleWK != 0 {
+		t.Fatalf("queenside letter mis-assigned: %b", r.Castling)
+	}
+}
+
+func TestChess960RookOnlyCastleMakeUnmake(t *testing.T) {
+	// King already on g1, rook on f1: kingside castle has king (From==To)
+	// on g1 and rook from f1 to f1 (From==To for the rook).
+	p, err := FromFEN("4k3/8/8/8/8/8/8/5K1R w H - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mv, ok := findMoveByUCI(&p, "g1g1")
+	if !ok {
+		castleFound := false
+		for _, m := range GenerateLegalMoves(&p) {
+			if m.Flags.Has(FlagCastleK) {
+				mv, castleFound = m, true
+			}
+		}
+		if !castleFound {
+			t.Fatal("no kingside castle available")
+		}
+	}
+	before := p.FEN()
+	u := MakeMove(&p, mv)
+	if p.Board[squareAt(6, 0)] != WK {
+		t.Fatal("king was erased by rook-only castle")
+	}
+	UnmakeMove(&p, mv, u)
+	if p.FEN() != before {
+		t.Fatalf("unmake mismatch: %s vs %s", before, p.FEN())
+	}
+}
+
+func TestCastlingHashDistinguishesRookFiles(t *testing.T) {
+	a, err := FromFEN("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := FromFEN("4k3/8/8/8/8/8/8/2R1K2R w CAha - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Hash == b.Hash {
+		t.Fatal("different rook files produced identical hash")
+	}
+}
+
 func TestChess960Castling(t *testing.T) {
 	p, err := FromFEN("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
 	if err != nil {

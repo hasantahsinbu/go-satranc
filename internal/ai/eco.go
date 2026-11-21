@@ -396,8 +396,16 @@ func ensureEco() {
 	ecoOnce.Do(buildEcoIndex)
 }
 
-// LookupOpening returns the ECO code/name for a FEN, if known.
+// LookupOpening returns the ECO code/name for a FEN, if known. The book only
+// describes standard chess, so variant FENs are rejected.
 func LookupOpening(fen string) (EcoOpening, bool) {
+	fields := strings.Fields(fen)
+	if len(fields) >= 7 || (len(fields) > 2 && strings.ContainsAny(fields[2], "ABCDEFGHabcdefgh")) {
+		return EcoOpening{}, false
+	}
+	if p, err := chess.FromFEN(fen); err == nil && p.Variant != "" && p.Variant != string(chess.VariantStandard) {
+		return EcoOpening{}, false
+	}
 	ensureEco()
 	key := openingKey(fen)
 	if key == "" {

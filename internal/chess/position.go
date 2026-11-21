@@ -217,6 +217,16 @@ func FromFEN(fen string) (Position, error) {
 	if kings[0] != 1 || kings[1] != 1 {
 		return p, fmt.Errorf("each side must have exactly one king")
 	}
+	for _, c := range []Color{White, Black} {
+		king := makePiece(King, c)
+		p.KingSq[colorIndex(c)] = NoSquare
+		for sq := Square(0); sq < 128; sq++ {
+			if p.Board[sq] == king {
+				p.KingSq[colorIndex(c)] = sq
+				break
+			}
+		}
+	}
 	switch fields[1] {
 	case "w":
 		p.STM = White
@@ -265,26 +275,40 @@ func FromFEN(fen string) (Position, error) {
 		}
 	}
 	if len(whiteRooks) > 0 || len(blackRooks) > 0 {
-		// With the king between the rooks, the lower file is the queenside
-		// rook and the higher file the kingside rook.
-		if len(whiteRooks) > 0 {
-			sort.Ints(whiteRooks)
-			p.Castling |= CastleWQ
-			p.RookFrom[colorIndex(White)][1] = squareAt(whiteRooks[0], 0)
-			if len(whiteRooks) > 1 {
-				p.Castling |= CastleWK
-				p.RookFrom[colorIndex(White)][0] = squareAt(whiteRooks[1], 0)
+		// A single Shredder letter names the rook's file; its side is decided
+		// by comparing that file to the king's file. With two letters the
+		// lower file is queenside, the higher file kingside.
+		assign := func(files []int, c Color) {
+			if len(files) == 0 {
+				return
 			}
-		}
-		if len(blackRooks) > 0 {
-			sort.Ints(blackRooks)
-			p.Castling |= CastleBQ
-			p.RookFrom[colorIndex(Black)][1] = squareAt(blackRooks[0], 7)
-			if len(blackRooks) > 1 {
-				p.Castling |= CastleBK
-				p.RookFrom[colorIndex(Black)][0] = squareAt(blackRooks[1], 7)
+			rank := 0
+			if c == Black {
+				rank = 7
 			}
+			ci := colorIndex(c)
+			kf := -1
+			if p.KingSq[ci].valid() {
+				kf = fileOf(p.KingSq[ci])
+			}
+			sort.Ints(files)
+			if len(files) == 1 {
+				if kf >= 0 && files[0] > kf {
+					p.Castling |= castleRight(c, true)
+					p.RookFrom[ci][0] = squareAt(files[0], rank)
+				} else {
+					p.Castling |= castleRight(c, false)
+					p.RookFrom[ci][1] = squareAt(files[0], rank)
+				}
+				return
+			}
+			p.Castling |= castleRight(c, false)
+			p.RookFrom[ci][1] = squareAt(files[0], rank)
+			p.Castling |= castleRight(c, true)
+			p.RookFrom[ci][0] = squareAt(files[len(files)-1], rank)
 		}
+		assign(whiteRooks, White)
+		assign(blackRooks, Black)
 		p.Variant = string(VariantChess960)
 	}
 	// Three-Check appends a " +w+b" field recording checks delivered.
@@ -299,8 +323,11 @@ func FromFEN(fen string) (Position, error) {
 		}
 		w, err1 := strconv.Atoi(parts[0])
 		b, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil || w < 0 || b < 0 {
+		if err1 != nil || err2 != nil || w < 0 || b < 0 || w > ThreeCheckLimit || b > ThreeCheckLimit {
 			return p, fmt.Errorf("invalid three-check counters %q", c)
+		}
+		if len(whiteRooks) > 0 || len(blackRooks) > 0 {
+			return p, fmt.Errorf("mixed chess960 and three-check FEN encodings")
 		}
 		p.WhiteChecks, p.BlackChecks = w, b
 		p.Variant = string(VariantThreeCheck)
@@ -322,16 +349,6 @@ func FromFEN(fen string) (Position, error) {
 		return p, fmt.Errorf("invalid fullmove number %q", fields[5])
 	}
 	p.Halfmove, p.Fullmove = half, full
-	for _, c := range []Color{White, Black} {
-		king := makePiece(King, c)
-		p.KingSq[colorIndex(c)] = NoSquare
-		for sq := Square(0); sq < 128; sq++ {
-			if p.Board[sq] == king {
-				p.KingSq[colorIndex(c)] = sq
-				break
-			}
-		}
-	}
 	p.Hash = computeHash(&p)
 	return p, nil
 }

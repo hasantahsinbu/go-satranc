@@ -538,6 +538,23 @@ func evaluate(p *chess.Position, full bool) int {
 
 const threeCheckCheckBonus = 60
 
+// evaluateForSearch is the leaf evaluation used by the search. It folds in
+// variant-specific terms so profiles and callers share the same scoring.
+func evaluateForSearch(p *chess.Position, cfg Profile) int {
+	if p.IsThreeCheck() {
+		score := evaluateWithVariant(p, true, string(chess.VariantThreeCheck))
+		if cfg.Weights.TempoBonus != 0 {
+			score += cfg.Weights.TempoBonus
+		}
+		return score
+	}
+	score := evaluate(p, true)
+	if cfg.Weights.TempoBonus != 0 {
+		score += cfg.Weights.TempoBonus
+	}
+	return score
+}
+
 // evaluateWithVariant applies variant-specific scoring on top of the standard
 // tapered evaluation. In Three-Check, delivering checks is progress toward the
 // win condition, so positions with more checking moves are rewarded for the

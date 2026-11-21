@@ -72,32 +72,49 @@ func MakeMove(p *Position, m Move) Undo {
 		p.KingSq[colorIndex(us)] = m.To
 	}
 
-	h ^= zCastle[p.Castling]
-	switch m.From {
-	case 4:
-		p.Castling &^= CastleWK | CastleWQ
-	case 0:
-		p.Castling &^= CastleWQ
-	case 7:
-		p.Castling &^= CastleWK
-	case 116:
-		p.Castling &^= CastleBK | CastleBQ
-	case 112:
-		p.Castling &^= CastleBQ
-	case 119:
-		p.Castling &^= CastleBK
+	oldCastling := p.Castling
+	if pieceType(moving) == King && p.KingSq[ci] == m.To {
+		// A king move (including castling) forfeits both rights. Rook slots are
+		// identity-based so Chess960 positions off e1/e8 are handled too.
+		if us == White {
+			p.Castling &^= CastleWK | CastleWQ
+		} else {
+			p.Castling &^= CastleBK | CastleBQ
+		}
 	}
-	switch m.To {
-	case 0:
-		p.Castling &^= CastleWQ
-	case 7:
-		p.Castling &^= CastleWK
-	case 112:
-		p.Castling &^= CastleBQ
-	case 119:
-		p.Castling &^= CastleBK
+	clearRookRights := func(sq Square, c Color) {
+		if !sq.valid() {
+			return
+		}
+		if p.IsChess960() {
+			ciR := colorIndex(c)
+			if p.RookFrom[ciR][0] == sq {
+				p.Castling &^= castleRight(c, true)
+			}
+			if p.RookFrom[ciR][1] == sq {
+				p.Castling &^= castleRight(c, false)
+			}
+		} else if c == White {
+			if sq == squareAt(0, 0) {
+				p.Castling &^= CastleWQ
+			}
+			if sq == squareAt(7, 0) {
+				p.Castling &^= CastleWK
+			}
+		} else {
+			if sq == squareAt(0, 7) {
+				p.Castling &^= CastleBQ
+			}
+			if sq == squareAt(7, 7) {
+				p.Castling &^= CastleBK
+			}
+		}
 	}
-	h ^= zCastle[p.Castling]
+	clearRookRights(m.From, us)
+	if u.Captured != Empty {
+		clearRookRights(m.To, us.Opponent())
+	}
+	h ^= castleRightsHash(oldCastling) ^ castleRightsHash(p.Castling)
 
 	if p.EP.valid() {
 		h ^= zEP[fileOf(p.EP)]
@@ -206,10 +223,12 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 		} else {
 			p.Board[m.From] = BP
 		}
-	} else {
+	} else if m.From != m.To {
 		p.Board[m.From] = p.Board[m.To]
 	}
-	p.Board[m.To] = Empty
+	if m.From != m.To || m.Flags.Has(FlagPromotion) {
+		p.Board[m.To] = Empty
+	}
 
 	if m.Flags.Has(FlagEnPassant) {
 		capSq := m.To - 16

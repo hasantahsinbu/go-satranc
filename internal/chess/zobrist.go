@@ -3,12 +3,13 @@ package chess
 import "math/rand"
 
 var (
-	zPiece   [2][7][128]uint64
-	zSide    uint64
-	zCastle  [64]uint64
-	zEP      [8]uint64
-	zVariant [3]uint64
-	zChecks  [2][4]uint64
+	zPiece    [2][7][128]uint64
+	zSide     uint64
+	zCastle   [64]uint64
+	zRookFile [2][2][8]uint64
+	zEP       [8]uint64
+	zVariant  [3]uint64
+	zChecks   [2][4]uint64
 )
 
 func init() {
@@ -24,6 +25,13 @@ func init() {
 	for i := range zCastle {
 		zCastle[i] = r.Uint64()
 	}
+	for c := range zRookFile {
+		for side := range zRookFile[c] {
+			for f := range zRookFile[c][side] {
+				zRookFile[c][side][f] = r.Uint64()
+			}
+		}
+	}
 	for i := range zEP {
 		zEP[i] = r.Uint64()
 	}
@@ -37,22 +45,40 @@ func init() {
 	}
 }
 
-// castleHashIndex maps castling rights plus Chess960 rook files into a bounded
-// 6-bit index so the Zobrist table can cover all Fischer Random rights.
-func castleHashIndex(p *Position) int {
-	base := int(p.Castling) & 0x0f
-	if !p.IsChess960() {
-		return base
-	}
-	idx := base
-	if p.RookFrom[0][0].valid() {
-		idx |= fileOf(p.RookFrom[0][0]) << 4
-	}
-	if idx > 63 {
-		idx = 63
-	}
-	return idx
+// castleRightsHash hashes every live castling right, including the file of the
+// original rook for Chess960 rights, so different rook placements never collide.
+func castleRightsHash(rights uint8) uint64 {
+	return zCastle[rights&0x0f]
 }
+
+// castleHash hashes castling rights together with the rook files they refer to.
+func castleHash(p *Position) uint64 {
+	h := castleRightsHash(p.Castling)
+	if !p.IsChess960() {
+		return h
+	}
+	if p.Castling&(CastleWK|CastleWQ) != 0 {
+		if p.RookFrom[0][0].valid() && p.Castling&CastleWK != 0 {
+			h ^= zRookFile[0][0][fileOf(p.RookFrom[0][0])]
+		}
+		if p.RookFrom[0][1].valid() && p.Castling&CastleWQ != 0 {
+			h ^= zRookFile[0][1][fileOf(p.RookFrom[0][1])]
+		}
+	}
+	if p.Castling&(CastleBK|CastleBQ) != 0 {
+		if p.RookFrom[1][0].valid() && p.Castling&CastleBK != 0 {
+			h ^= zRookFile[1][0][fileOf(p.RookFrom[1][0])]
+		}
+		if p.RookFrom[1][1].valid() && p.Castling&CastleBQ != 0 {
+			h ^= zRookFile[1][1][fileOf(p.RookFrom[1][1])]
+		}
+	}
+	return h
+}
+
+// ComputeHash recomputes the Zobrist key from the full position. It is used by
+// callers that adjust variant state after constructing a position.
+func (p *Position) ComputeHash() uint64 { return computeHash(p) }
 
 // computeHash builds a Zobrist key from the whole position. Recomputing is
 // simpler and less error-prone than incremental XOR, and the boards are tiny.
@@ -71,7 +97,7 @@ func computeHash(p *Position) uint64 {
 	if p.STM == Black {
 		h ^= zSide
 	}
-	h ^= zCastle[castleHashIndex(p)]
+	h ^= castleHash(p)
 	if p.EP.valid() {
 		h ^= zEP[fileOf(p.EP)]
 	}

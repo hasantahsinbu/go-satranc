@@ -95,6 +95,32 @@ func TestTranspositionTableMateDistance(t *testing.T) {
 	}
 }
 
+func TestThreeCheckWinPreferredOverMaterial(t *testing.T) {
+	ClearTT()
+	// White to move has a third-check win (Ra8+) but black is up a queen.
+	p := mustPosition(t, "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1 +2+0")
+	ev, res := Analyze(p, Analysis, time.Now().Add(500*time.Millisecond), nil)
+	if ev.Mate <= 0 {
+		t.Fatalf("engine failed to see 3rd-check win: %+v", ev)
+	}
+	u := chess.MakeMove(&p, res.Move)
+	if p.WhiteChecks != 3 {
+		t.Fatalf("engine did not deliver third check: %v", res.Move)
+	}
+	chess.UnmakeMove(&p, res.Move, u)
+}
+
+func TestLookupOpeningRejectsVariantFEN(t *testing.T) {
+	_, ok := LookupOpening("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
+	if ok {
+		t.Fatal("ECO lookup accepted a Chess960 FEN")
+	}
+	_, ok = LookupOpening("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1 +0+0")
+	if ok {
+		t.Fatal("ECO lookup accepted a Three-Check FEN")
+	}
+}
+
 func TestQuiescenceInCheckHardCap(t *testing.T) {
 	p, err := chess.FromFEN("4k3/8/8/8/8/8/4R3/4K3 b - - 0 1")
 	if err != nil {

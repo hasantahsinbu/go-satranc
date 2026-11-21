@@ -149,10 +149,10 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 		if inCheck {
 			penalty += s.cfg.Weights.CheckPenalty
 		}
-		return evaluateFast(p) - penalty
+		return evaluateForSearch(p, s.cfg) - penalty
 	}
 	if !inCheck {
-		stand := evaluateFast(p)
+		stand := evaluateForSearch(p, s.cfg)
 		if stand >= beta {
 			return stand
 		}
@@ -213,6 +213,12 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 	if s.timeUp() {
 		return 0
 	}
+	if winner := chess.ThreeCheckResult(p); winner != 0 {
+		if winner == p.STM {
+			return MATE - ply
+		}
+		return -MATE + ply
+	}
 	if p.Halfmove >= 100 || chess.InsufficientMaterial(p) {
 		return 0
 	}
@@ -224,7 +230,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 			}
 			return quiescence(s, p, alpha, beta, qd, ply, true, 0)
 		}
-		return Evaluate(p)
+		return evaluateForSearch(p, s.cfg)
 	}
 
 	key := p.Hash

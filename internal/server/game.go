@@ -51,13 +51,21 @@ type Game struct {
 }
 
 func positionFromSettings(s Settings) chess.Position {
+	v := chess.NormalizeVariant(s.Variant)
 	if s.FEN != "" {
 		if pos, err := chess.FromFEN(s.FEN); err == nil {
+			if v != string(chess.VariantStandard) && pos.Variant != v {
+				pos.Variant = v
+				pos.Hash = pos.ComputeHash()
+			}
 			return pos
 		}
 	}
-	if s.Variant == string(chess.VariantChess960) {
+	if v == string(chess.VariantChess960) {
 		return chess.Chess960StartPosition(int(time.Now().UnixNano() % 960))
+	}
+	if v == string(chess.VariantThreeCheck) {
+		return chess.NewThreeCheckGame()
 	}
 	return chess.NewGame()
 }
