@@ -1,0 +1,185 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func decodeRoomResponse(t *testing.T, rec *httptest.ResponseRecorder) RoomResponse {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp RoomResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestRoomAPIEndpoints(t *testing.T) {
+	h := APIHandler(NewManagerWithConfig("internal", ""))
+	created := decodeRoomResponse(t, postJSON(t, h, "/api/room/create", `{"side":"white","timeControl":"unlimited"}`))
+	if !created.OK || !strings.Contains(created.InviteURL, "room="+created.RoomID) {
+		t.Fatalf("bad create response %+v", created)
+	}
+	rid, host := created.RoomID, created.ClientID
+
+	joined := decodeRoomResponse(t, postJSON(t, h, "/api/room/join", `{"roomId":"`+rid+`"}`))
+	if !joined.OK || joined.ClientID == "" || joined.State == nil || joined.State.YourColor != "b" {
+		t.Fatalf("bad join response %+v", joined)
+	}
+	guest := joined.ClientID
+
+	started := decodeRoomResponse(t, postJSON(t, h, "/api/room/start", `{"roomId":"`+rid+`","clientId":"`+host+`"}`))
+	if !started.OK || started.State.Status != "playing" {
+		t.Fatalf("bad start response %+v", started)
+	}
+
+	moved := decodeRoomResponse(t, postJSON(t, h, "/api/room/move", `{"roomId":"`+rid+`","clientId":"`+host+`","from":"e2","to":"e4"}`))
+	if !moved.OK || len(moved.State.Game.Moves) != 1 {
+		t.Fatalf("bad move response %+v", moved)
+	}
+
+	action := decodeRoomResponse(t, postJSON(t, h, "/api/room/action", `{"roomId":"`+rid+`","clientId":"`+guest+`","action":"resign"}`))
+	if !action.OK || action.State.Game.Status != "white_won" || action.State.Game.ResultReason != "resignation" {
+		t.Fatalf("bad action response %+v", action)
+	}
+}
+
+func postJSONAny(t *testing.T, h http.Handler, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestConfigAndTokenEndpoints(t *testing.T) {
+	mgr := NewManagerWithConfig("ably", "app.key:secret")
+	h := APIHandler(mgr)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	var cfg ConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TransportMode != "ably" || !cfg.AblyKeyConfigured {
+		t.Fatalf("unexpected config %+v", cfg)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ably-token?clientId=alice", nil))
+	var tr map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &tr); err != nil {
+		t.Fatal(err)
+	}
+	if tr["keyName"] != "app.key" || tr["clientId"] != "alice" || tr["mac"] == "" {
+		t.Fatalf("unexpected token %+v", tr)
+	}
+
+	noKey := APIHandler(NewManagerWithConfig("ably", ""))
+	rec = httptest.NewRecorder()
+	noKey.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ably-token", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRoomEventsSSE(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	var resp RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/room/events?roomId="+resp.RoomID+"&clientId="+resp.ClientID, nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { h.ServeHTTP(rec, req); close(done) }()
+	time.Sleep(80 * time.Millisecond)
+	room, _ := mgr.Rooms().Get(resp.RoomID)
+	_, _ = mgr.Rooms().Join(resp.RoomID, "")
+	mgr.Rooms().Broadcast(room, "friend_joined")
+	time.Sleep(80 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSE handler did not stop on context cancel")
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: hello") || !strings.Contains(body, "event: state") {
+		t.Fatalf("unexpected SSE stream: %q", body)
+	}
+	if !strings.Contains(body, "friend_joined") {
+		t.Fatalf("broadcast payload missing: %q", body)
+	}
+}
+
+func TestRoomStreamEndpoint(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white"}`)
+	var resp RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/rooms/"+resp.RoomID+"/stream?clientId="+resp.ClientID, nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { h.ServeHTTP(rec, req); close(done) }()
+	time.Sleep(80 * time.Millisecond)
+	room, _ := mgr.Rooms().Get(resp.RoomID)
+	_, _ = mgr.Rooms().Join(resp.RoomID, "")
+	mgr.Rooms().Broadcast(room, "friend_joined")
+	time.Sleep(80 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("room stream did not stop on context cancel")
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, ": connected") {
+		t.Fatalf("stream did not send the immediate connected comment: %q", body)
+	}
+	if !strings.Contains(body, "event: hello") || !strings.Contains(body, "event: state") {
+		t.Fatalf("unexpected room stream: %q", body)
+	}
+	if rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("wrong content type %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestRoomMoveResponseIncludesMoveCount(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white"}`)
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = mgr.Rooms().Join(room.RoomID, "")
+	_ = mgr.Rooms().Start(room.RoomID, room.ClientID)
+	moved := postJSON(t, h, "/api/room/move", `{"roomId":"`+room.RoomID+`","clientId":"`+room.ClientID+`","from":"e2","to":"e4"}`)
+	var resp RoomResponse
+	if err := json.Unmarshal(moved.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || resp.MoveCount != 1 || resp.State == nil || resp.State.MoveCount != 1 {
+		t.Fatalf("unexpected move response %+v", resp)
+	}
+}

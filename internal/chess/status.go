@@ -1,0 +1,58 @@
+package chess
+
+// Result describes a finished game. Winner==0 means a draw.
+type Result struct {
+	Winner Color
+	Reason string
+	Over   bool
+}
+
+func Draw(reason string) Result         { return Result{Reason: reason, Over: true} }
+func Win(c Color, reason string) Result { return Result{Winner: c, Reason: reason, Over: true} }
+
+// InsufficientMaterial reports whether neither side can force a mate.
+// InsufficientMaterial reports whether neither side can mate. Material is
+// counted per colour: a K+B against a K+N is live, for example, while two
+// bishops of the same colour square on opposite sides is a dead position.
+func InsufficientMaterial(p *Position) bool {
+	var knights, bishops [2]int
+	var bishopSquares [2][2]bool
+	for sq := Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 || p.Board[sq] == Empty {
+			continue
+		}
+		ci := colorIndex(pieceColor(p.Board[sq]))
+		switch pieceType(p.Board[sq]) {
+		case Pawn, Rook, Queen:
+			return false
+		case Knight:
+			knights[ci]++
+		case Bishop:
+			bishops[ci]++
+			bishopSquares[ci][(rankOf(sq)+fileOf(sq))%2] = true
+		}
+	}
+	for c := 0; c < 2; c++ {
+		if knights[c] > 1 || bishops[c] > 1 {
+			return false
+		}
+	}
+	// K+N vs K+N and K+B vs K+N both retain mating possibilities.
+	if knights[0] > 0 && knights[1] > 0 {
+		return false
+	}
+	if (bishops[0] > 0 && knights[1] > 0) || (bishops[1] > 0 && knights[0] > 0) {
+		return false
+	}
+	if bishops[0] > 0 && bishops[1] > 0 {
+		for color := 0; color < 2; color++ {
+			if bishopSquares[0][color] && bishopSquares[1][1-color] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// NoLegalMoves reports whether the side to move has no legal moves.
+func (p *Position) NoLegalMoves() bool { return len(GenerateLegalMoves(p)) == 0 }

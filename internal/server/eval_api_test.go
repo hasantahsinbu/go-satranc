@@ -1,0 +1,94 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+)
+
+func getJSON(t *testing.T, h http.Handler, path string, out any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: status %d: %s", path, rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEvalEndpointReturnsDeepEvaluation(t *testing.T) {
+	h := APIHandler(NewManager())
+	created := postJSON(t, h, "/api/newgame", `{"timeControl":"unlimited","side":"white","difficulty":"hard"}`)
+	var game GameResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	var result EvalResponse
+	for time.Now().Before(deadline) {
+		getJSON(t, h, "/api/eval?gameId="+game.ID, &result)
+		if result.Deep && !result.Evaluation.Pending {
+			break
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	if !result.OK || !result.Deep || result.FEN == "" || result.Evaluation.Depth == 0 {
+		t.Fatalf("deep evaluation never arrived: %+v", result)
+	}
+}
+
+func TestMoveIsNotBlockedByDeepEvaluation(t *testing.T) {
+	h := APIHandler(NewManager())
+	created := postJSON(t, h, "/api/newgame", `{"timeControl":"unlimited","side":"white","difficulty":"hard"}`)
+	var game GameResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	rec := postJSON(t, h, "/api/move", `{"gameId":"`+game.ID+`","from":"e2","to":"e4"}`)
+	if rec.Code != http.StatusOK || time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("move blocked by evaluation: status=%d elapsed=%v", rec.Code, time.Since(start))
+	}
+}
+
+func TestRoomEvalEndpoint(t *testing.T) {
+	h := APIHandler(NewManagerWithConfig("internal", ""))
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white"}`)
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
+		t.Fatal(err)
+	}
+	var ev EvalResponse
+	getJSON(t, h, "/api/eval?roomId="+room.RoomID+"&clientId="+room.ClientID, &ev)
+	if !ev.OK || ev.FEN == "" {
+		t.Fatalf("room eval missing: %+v", ev)
+	}
+}
+
+func TestEvalFENEndpointReturnsBestMove(t *testing.T) {
+	h := APIHandler(NewManagerWithConfig("internal", ""))
+	fen := "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+	var ev EvalResponse
+	getJSON(t, h, "/api/eval?fen="+url.QueryEscape(fen), &ev)
+	if !ev.OK || ev.FEN != fen || ev.Evaluation.BestMove == nil {
+		t.Fatalf("missing best move for FEN eval: %+v", ev)
+	}
+	if ev.Evaluation.BestMove.From == "" || ev.Evaluation.BestMove.To == "" {
+		t.Fatalf("empty best move: %+v", ev.Evaluation.BestMove)
+	}
+}
+
+func TestEvalFENEndpointRejectsBadFEN(t *testing.T) {
+	h := APIHandler(NewManagerWithConfig("internal", ""))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/eval?fen=bogus", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

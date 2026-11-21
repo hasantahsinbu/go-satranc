@@ -1,0 +1,111 @@
+package ai
+
+import (
+	"testing"
+	"time"
+
+	"go-satranc/internal/chess"
+)
+
+func mustPosition(t *testing.T, fen string) chess.Position {
+	t.Helper()
+	p, err := chess.FromFEN(fen)
+	if err != nil {
+		t.Fatalf("bad FEN %q: %v", fen, err)
+	}
+	return p
+}
+
+func TestAnalysisBudgetAndDepth(t *testing.T) {
+	ClearTT()
+	p := mustPosition(t, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+	start := time.Now()
+	ev, res := Analyze(p, Analysis, time.Now().Add(Analysis.TimeBudget), nil)
+	elapsed := time.Since(start)
+	if elapsed > 800*time.Millisecond {
+		t.Fatalf("analysis ignored its budget: %v", elapsed)
+	}
+	if res.Depth < 4 {
+		t.Fatalf("expected iterative deepening to pass depth 4, got %d", res.Depth)
+	}
+	if res.Nodes == 0 || res.Move == (chess.Move{}) {
+		t.Fatalf("empty search result %+v", res)
+	}
+	if ev.Centipawns == 0 && ev.Mate == 0 {
+		t.Fatalf("no evaluation returned: %+v", ev)
+	}
+}
+
+func TestAnalysisCancellation(t *testing.T) {
+	ClearTT()
+	p := mustPosition(t, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+	cancel := make(chan struct{})
+	close(cancel)
+	start := time.Now()
+	res := SearchDetailed(p, Analysis, time.Now().Add(5*time.Second), cancel)
+	if time.Since(start) > 150*time.Millisecond {
+		t.Fatalf("cancelled search did not stop promptly")
+	}
+	if res.Nodes > 100 {
+		t.Fatalf("cancelled search kept searching: %d nodes", res.Nodes)
+	}
+}
+
+func TestDeepMateDetection(t *testing.T) {
+	ClearTT()
+	p := mustPosition(t, "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+	ev, res := Analyze(p, Analysis, time.Now().Add(400*time.Millisecond), nil)
+	if ev.Mate != 1 {
+		t.Fatalf("expected mate in 1, got %+v", ev)
+	}
+	u := chess.MakeMove(&p, res.Move)
+	if !chess.InCheck(&p) || !p.NoLegalMoves() {
+		t.Fatalf("returned move is not mate: %v", res.Move)
+	}
+	chess.UnmakeMove(&p, res.Move, u)
+}
+
+func TestQuiescenceExtendsCaptureHorizon(t *testing.T) {
+	ClearTT()
+	p := mustPosition(t, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1")
+	s := &searchCtx{cfg: Analysis, deadline: time.Now().Add(time.Second)}
+	stand := Evaluate(&p)
+	qscore := quiescence(s, &p, -INF, INF, 2, 0, false, 0)
+	if qscore <= stand {
+		t.Fatalf("quiescence failed to see the hanging queen: stand=%d q=%d", stand, qscore)
+	}
+}
+
+func TestTranspositionTableMateDistance(t *testing.T) {
+	ClearTT()
+	key := uint64(0xDEADBEEF1234)
+	stored := MATE - 3
+	toStore := stored
+	if toStore >= mateThreshold {
+		toStore += 4
+	}
+	ttStore(ttEntry{key: key, depth: 6, score: int32(toStore), flag: ttExact})
+	_, score, ok, found := ttProbe(key, 6, -INF, INF, 4)
+	if !found || !ok || score != stored {
+		t.Fatalf("TT mate probe: score=%d ok=%v found=%v want %d", score, ok, found, stored)
+	}
+	_, score5, ok5, _ := ttProbe(key, 6, -INF, INF, 5)
+	if !ok5 || score5 != MATE-4 {
+		t.Fatalf("mate distance not rebased: got %d want %d", score5, MATE-4)
+	}
+}
+
+func TestQuiescenceInCheckHardCap(t *testing.T) {
+	p, err := chess.FromFEN("4k3/8/8/8/8/8/4R3/4K3 b - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &searchCtx{cfg: Analysis, deadline: time.Now().Add(time.Second)}
+	score := quiescence(s, &p, -INF, INF, -20, 0, false, 4)
+	if s.nodes > 2 {
+		t.Fatalf("in-check quiescence ignored its hard cap: %d nodes", s.nodes)
+	}
+	if score == 0 {
+		t.Fatal("expected a static score from the capped quiescence")
+	}
+}

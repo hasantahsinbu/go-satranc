@@ -1,0 +1,456 @@
+package server
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	"go-satranc/internal/ai"
+	"go-satranc/internal/chess"
+)
+
+// Settings captures the choices made on the new-game form.
+type Settings struct {
+	TimeControl      string
+	BaseSeconds      int
+	IncrementSeconds int
+	Side             string
+	Difficulty       string
+	FEN              string
+}
+
+// Game holds all state for one session. All fields are protected by mu.
+type Game struct {
+	mu             sync.Mutex
+	ID             string
+	Settings       Settings
+	pos            chess.Position
+	initialFEN     string
+	history        []chess.Move
+	san            []string
+	hashes         map[uint64]int
+	clock          Clock
+	playerColor    chess.Color
+	level          ai.Level
+	opening        ai.EcoOpening
+	result         chess.Result
+	gen            uint64
+	evalCache      map[uint64]ai.Evaluation
+	multiplayer    bool
+	LastActivityAt time.Time
+	aiCancel       context.CancelFunc
+	deepEval       ai.Evaluation
+	deepEvalHash   uint64
+	deepEvalDepth  int
+	deepBestMove   chess.Move
+	evalGen        uint64
+	evalPending    bool
+	evalCancel     context.CancelFunc
+}
+
+func positionFromSettings(s Settings) chess.Position {
+	if s.FEN != "" {
+		if pos, err := chess.FromFEN(s.FEN); err == nil {
+			return pos
+		}
+	}
+	return chess.NewGame()
+}
+
+func resolveTimeSettings(s Settings) Settings {
+	if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
+		if base, inc, ok := presetSeconds(s.TimeControl); ok {
+			s.BaseSeconds, s.IncrementSeconds = base, inc
+		}
+	}
+	return s
+}
+
+func newGame(id string, s Settings) *Game {
+	s = resolveTimeSettings(s)
+	pos := positionFromSettings(s)
+	player := chess.White
+	switch s.Side {
+	case "black":
+		player = chess.Black
+	case "random":
+		if time.Now().UnixNano()&1 == 1 {
+			player = chess.Black
+		}
+	}
+	g := &Game{
+		ID:             id,
+		Settings:       s,
+		pos:            pos,
+		initialFEN:     pos.FEN(),
+		hashes:         map[uint64]int{pos.Hash: 1},
+		clock:          newClockFromSeconds(s.BaseSeconds, s.IncrementSeconds),
+		playerColor:    player,
+		level:          ai.GetLevel(s.Difficulty),
+		evalCache:      make(map[uint64]ai.Evaluation),
+		LastActivityAt: time.Now(),
+	}
+	g.clock.Active = pos.STM
+	return g
+}
+
+// newMultiplayerGame builds a game where both sides are human. The host takes
+// the requested side and the guest automatically receives the opposite colour.
+func newMultiplayerGame(id string, s Settings, hostColor chess.Color) *Game {
+	s = resolveTimeSettings(s)
+	g := newGame(id, s)
+	g.playerColor = hostColor
+	g.multiplayer = true
+	g.clock = newClockFromSeconds(s.BaseSeconds, s.IncrementSeconds)
+	g.clock.Active = g.pos.STM
+	g.clock.Running = false // clocks only start once both players are seated
+	return g
+}
+
+// requestAnalysisLocked starts a fresh deep evaluation of the current
+// position. Any in-flight search is cancelled first so stale results cannot
+// overwrite the evaluation bar. The caller must hold g.mu.
+func (g *Game) requestAnalysisLocked() {
+	g.evalGen++
+	if g.evalCancel != nil {
+		g.evalCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	g.evalCancel = cancel
+	g.evalPending = true
+	gen := g.evalGen
+	pos := g.pos.Clone()
+	fen := g.pos.FEN()
+	// The deep search never runs while the caller holds g.mu.
+	go defaultEvaluator.Submit(evalJob{
+		game:   g,
+		gen:    gen,
+		pos:    pos,
+		fen:    fen,
+		ctx:    ctx,
+		cancel: cancel,
+	})
+}
+
+func (g *Game) pauseClock() {
+	g.freezeClocks()
+}
+
+func (g *Game) resumeClock() {
+	g.clock.LastTick = time.Now()
+	g.clock.Running = g.clock.Base > 0 && !g.result.Over
+}
+
+// reset reinitializes the game, optionally with new settings.
+func (g *Game) reset(s Settings) {
+	s = resolveTimeSettings(s)
+	if s.TimeControl == "" {
+		s.TimeControl = g.Settings.TimeControl
+	}
+	if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
+		s.BaseSeconds, s.IncrementSeconds = g.Settings.BaseSeconds, g.Settings.IncrementSeconds
+	}
+	if s.Difficulty == "" {
+		s.Difficulty = g.Settings.Difficulty
+	}
+	if s.Side == "" {
+		s.Side = g.Settings.Side
+	}
+	if s.FEN == "" {
+		s.FEN = g.Settings.FEN
+	}
+	g.gen++
+	if g.aiCancel != nil {
+		g.aiCancel()
+		g.aiCancel = nil
+	}
+	if g.evalCancel != nil {
+		g.evalCancel()
+		g.evalCancel = nil
+	}
+	g.evalGen++
+	g.evalPending = false
+	g.deepEval = ai.Evaluation{}
+	g.deepEvalHash = 0
+	g.deepEvalDepth = 0
+	ng := newGame(g.ID, s)
+	g.Settings = ng.Settings
+	g.pos = ng.pos
+	g.initialFEN = ng.initialFEN
+	g.history = ng.history
+	g.san = ng.san
+	g.hashes = ng.hashes
+	g.clock = ng.clock
+	g.playerColor = ng.playerColor
+	g.level = ng.level
+	g.opening = ai.EcoOpening{}
+	g.result = ng.result
+	g.evalCache = ng.evalCache
+}
+
+func (g *Game) checkGameEnd() {
+	if g.result.Over {
+		return
+	}
+	if g.hashes[g.pos.Hash] >= 3 {
+		g.finish(chess.Draw("threefold repetition"))
+		return
+	}
+	if g.pos.Halfmove >= 100 {
+		g.finish(chess.Draw("fifty-move rule"))
+		return
+	}
+	if chess.InsufficientMaterial(&g.pos) {
+		g.finish(chess.Draw("insufficient material"))
+		return
+	}
+	if g.pos.NoLegalMoves() {
+		if chess.InCheck(&g.pos) {
+			g.finish(chess.Win(g.pos.STM.Opponent(), "checkmate"))
+		} else {
+			g.finish(chess.Draw("stalemate"))
+		}
+	}
+}
+
+// applyMove commits a move and starts the engine reply if it is its turn.
+// The caller must hold g.mu.
+func (g *Game) applyMove(m chess.Move) bool {
+	if g.result.Over {
+		return false
+	}
+	g.LastActivityAt = time.Now()
+	g.syncClock(time.Now())
+	if g.result.Over {
+		return false
+	}
+
+	san := chess.MoveToSAN(&g.pos, m)
+	chess.MakeMove(&g.pos, m)
+	g.history = append(g.history, m)
+	g.san = append(g.san, san)
+	g.hashes[g.pos.Hash]++
+	g.switchClock()
+	g.checkGameEnd()
+	if !g.multiplayer {
+		g.maybeStartAI()
+	}
+	if !g.result.Over {
+		g.requestAnalysisLocked()
+	}
+	return true
+}
+
+// maybeStartAI plays a book move instantly or spawns the engine search on a
+// cloned position. The caller must hold g.mu.
+func (g *Game) maybeStartAI() {
+	if g.result.Over || g.pos.STM == g.playerColor {
+		return
+	}
+	posCopy := g.pos.Clone()
+	if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
+		g.opening = info
+		g.applyMove(mv)
+		g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+		return
+	}
+	if mv, ok := ai.BookMove(posCopy); ok {
+		g.applyMove(mv)
+		g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+		return
+	}
+	level := g.level
+	gen := g.gen
+	if g.aiCancel != nil {
+		g.aiCancel() // cancel any previous search before starting a new one
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	g.aiCancel = cancel
+	go func() {
+		deadline := time.Now().Add(level.TimeBudget)
+		res := ai.SearchDetailed(posCopy, level, deadline, ctx.Done())
+		if ctx.Err() != nil {
+			return
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.result.Over || g.gen != gen {
+			return
+		}
+		eval := ai.FromScore(res.Score, posCopy.STM)
+		g.evalCache[posCopy.Hash] = eval
+		g.applyMove(res.Move)
+		// applyMove already queues a fresh evaluation for the new position;
+		// storing the pre-move score here would mislabel the eval bar.
+	}()
+}
+
+// stateLocked builds the JSON state for the game's human player.
+// The caller must hold g.mu.
+func (g *Game) stateLocked() GameState {
+	return g.stateForLocked(g.playerColor)
+}
+
+// stateForLocked builds a viewer-specific JSON state. In multiplayer games
+// each player only receives legal moves for their own side.
+// The caller must hold g.mu.
+func (g *Game) stateForLocked(viewer chess.Color) GameState {
+	now := time.Now()
+	g.LastActivityAt = now
+	g.syncClock(now)
+	st := GameState{
+		FEN:         g.pos.FEN(),
+		Turn:        colorName(g.pos.STM),
+		PlayerColor: colorName(viewer),
+		InCheck:     chess.InCheck(&g.pos),
+		Moves:       append([]string(nil), g.san...),
+	}
+	if st.Moves == nil {
+		st.Moves = []string{}
+	}
+	opening := g.opening
+	if found, ok := ai.LookupOpening(st.FEN); ok {
+		opening = found
+	}
+	st.EcoCode, st.OpeningName = opening.Code, opening.Name
+	flat := g.pos.FlatBoard()
+	for i, pc := range flat {
+		st.Board[i] = int8(pc)
+	}
+	if len(g.history) > 0 {
+		last := g.history[len(g.history)-1]
+		st.LastMove = &MoveJSON{From: squareString(last.From), To: squareString(last.To), SAN: g.san[len(g.san)-1]}
+	}
+	switch {
+	case !g.result.Over:
+		st.Status = "playing"
+	case g.result.Winner == chess.White:
+		st.Status = "white_won"
+	case g.result.Winner == chess.Black:
+		st.Status = "black_won"
+	default:
+		st.Status = "draw"
+	}
+	st.ResultReason = g.result.Reason
+	ev, ok := g.evalCache[g.pos.Hash]
+	if !ok {
+		ev = ai.EvaluatePosition(&g.pos)
+		g.evalCache[g.pos.Hash] = ev
+	}
+	depth := 0
+	if g.deepEvalHash == g.pos.Hash {
+		ev = g.deepEval
+		depth = g.deepEvalDepth
+	}
+	st.Evaluation = EvaluationJSON{
+		Centipawns: ev.Centipawns,
+		Mate:       ev.Mate,
+		Depth:      depth,
+		Pending:    g.evalPending,
+	}
+	if g.deepEvalHash == g.pos.Hash && g.deepBestMove != (chess.Move{}) {
+		clone := g.pos.Clone()
+		san := chess.MoveToSAN(&clone, g.deepBestMove)
+		st.Evaluation.BestMove = &MoveJSON{
+			From: squareString(g.deepBestMove.From),
+			To:   squareString(g.deepBestMove.To),
+			SAN:  san,
+		}
+	}
+	if initial, err := chess.FromFEN(g.initialFEN); err == nil {
+		mat := chess.MaterialOf(&g.pos, &initial)
+		st.Material = MaterialJSON{
+			Advantage:     mat.Advantage,
+			CapturedWhite: mat.CapturedWhite,
+			CapturedBlack: mat.CapturedBlack,
+		}
+	}
+	st.Clocks = ClockState{
+		White:     g.clock.Remaining[0].Milliseconds(),
+		Black:     g.clock.Remaining[1].Milliseconds(),
+		Active:    colorName(g.clock.Active),
+		ServerNow: now.UnixNano(),
+		Unlimited: g.clock.Base == 0 && g.clock.Increment == 0,
+		Running:   g.clock.Running,
+	}
+	if !g.result.Over && g.pos.STM == viewer {
+		for _, m := range chess.GenerateLegalMoves(&g.pos) {
+			st.LegalMoves = append(st.LegalMoves, MoveJSON{
+				From: squareString(m.From),
+				To:   squareString(m.To),
+				SAN:  chess.MoveToSAN(&g.pos, m),
+			})
+		}
+	}
+	if st.LegalMoves == nil {
+		st.LegalMoves = []MoveJSON{}
+	}
+	st.PGN = g.pgnLocked()
+	return st
+}
+
+func (g *Game) pgnLocked() string {
+	white, black := "Engine", "Human"
+	if g.multiplayer {
+		white, black = "Host", "Guest"
+		if g.playerColor == chess.Black {
+			white, black = "Guest", "Host"
+		}
+	} else if g.playerColor == chess.White {
+		white, black = "Human", "Engine ("+g.level.Name+")"
+	} else {
+		white = "Engine (" + g.level.Name + ")"
+	}
+	start, blackFirst := 1, false
+	if pos, err := chess.FromFEN(g.initialFEN); err == nil {
+		start = pos.Fullmove
+		blackFirst = pos.STM == chess.Black
+	}
+	return chess.ExportPGN(chess.PGNInfo{
+		Date:       time.Now().Format("2006.01.02"),
+		White:      white,
+		Black:      black,
+		Result:     chess.ResultString(g.result),
+		Moves:      g.san,
+		StartMove:  start,
+		StartBlack: blackFirst,
+	})
+}
+
+func squareString(s chess.Square) string { return chess.SquareName(s) }
+
+// findLegalMove matches a from/to/promotion triple against the legal moves in
+// the current position. It is shared by the AI and multiplayer move handlers
+// so both paths enforce identical, engine-authoritative validation.
+func (g *Game) findLegalMove(from, to chess.Square, promo chess.Piece) *chess.Move {
+	for _, m := range chess.GenerateLegalMoves(&g.pos) {
+		if m.From != from || m.To != to {
+			continue
+		}
+		if m.Flags.Has(chess.FlagPromotion) {
+			if m.Promo == promo {
+				mm := m
+				return &mm
+			}
+		} else if promo == chess.Empty {
+			mm := m
+			return &mm
+		}
+	}
+	return nil
+}
+
+func promotionPiece(name string) chess.Piece {
+	switch strings.ToLower(name) {
+	case "q":
+		return chess.Queen
+	case "r":
+		return chess.Rook
+	case "b":
+		return chess.Bishop
+	case "n":
+		return chess.Knight
+	}
+	return chess.Empty
+}

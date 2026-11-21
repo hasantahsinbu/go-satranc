@@ -1,0 +1,288 @@
+// Package realtime provides a small, dependency-free transport abstraction for
+// pushing multiplayer events to browsers. Two implementations are available:
+// the built-in in-process hub (used by SSE / long-polling) and an Ably-backed
+// transport that mirrors events to Ably's REST API using only net/http.
+package realtime
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Event is one realtime message delivered to every client in a room.
+type Event struct {
+	Type string          `json:"type"`
+	Room string          `json:"room"`
+	Seq  uint64          `json:"seq"`
+	At   int64           `json:"at"`
+	Data json.RawMessage `json:"data"`
+}
+
+// NewEvent builds an event from an arbitrary JSON-serialisable payload.
+func NewEvent(typ, room string, data any) Event {
+	raw, _ := json.Marshal(data)
+	return Event{Type: typ, Room: room, At: time.Now().UnixMilli(), Data: raw}
+}
+
+// Transport is the modular realtime interface shared by the HTTP layer and
+// the multiplayer room manager. Subscribe returns a channel of room events and
+// a cancel function that detaches the subscriber.
+type Transport interface {
+	Mode() string
+	Publish(room string, ev Event)
+	Subscribe(room string) (<-chan Event, func())
+	CloseRoom(room string)
+}
+
+const (
+	ModeInternal = "internal"
+	ModeAbly     = "ably"
+)
+
+// ModeFromEnv resolves TRANSPORT_MODE, defaulting to "ably".
+func ModeFromEnv(value string) string {
+	if strings.EqualFold(value, ModeInternal) {
+		return ModeInternal
+	}
+	return ModeAbly
+}
+
+// ---------------------------------------------------------------------------
+// Built-in transport: an in-process publish/subscribe hub. It also acts as the
+// reliable fallback stream for the Ably transport.
+// ---------------------------------------------------------------------------
+
+type hub struct {
+	mu   sync.RWMutex
+	seq  map[string]uint64
+	subs map[string]map[chan Event]struct{}
+}
+
+// NewHub creates the built-in in-process realtime transport.
+func NewHub() *hub {
+	return &hub{
+		seq:  make(map[string]uint64),
+		subs: make(map[string]map[chan Event]struct{}),
+	}
+}
+
+func (h *hub) Mode() string { return ModeInternal }
+
+func (h *hub) Publish(room string, ev Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.seq[room]++
+	ev.Seq = h.seq[room]
+	for ch := range h.subs[room] {
+		select {
+		case ch <- ev:
+		default: // drop for a stalled consumer instead of blocking the game
+		}
+	}
+}
+
+func (h *hub) Subscribe(room string) (<-chan Event, func()) {
+	ch := make(chan Event, 128)
+	h.mu.Lock()
+	if h.subs[room] == nil {
+		h.subs[room] = make(map[chan Event]struct{})
+	}
+	h.subs[room][ch] = struct{}{}
+	h.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			if subscribers, ok := h.subs[room]; ok {
+				if _, found := subscribers[ch]; found {
+					delete(subscribers, ch)
+					close(ch)
+				}
+			}
+			h.mu.Unlock()
+		})
+	}
+}
+
+// CloseRoom detaches every subscriber of a room. SSE handlers treat a closed
+// channel as a signal to return, so no goroutine is left behind.
+func (h *hub) CloseRoom(room string) {
+	h.mu.Lock()
+	subscribers := h.subs[room]
+	delete(h.subs, room)
+	delete(h.seq, room)
+	h.mu.Unlock()
+	for ch := range subscribers {
+		close(ch)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Ably transport: publishes the same events to an Ably channel over plain
+// HTTPS using the Go standard library. Token authentication is generated here
+// as well so the JS SDK can obtain credentials from /api/ably-token.
+// ---------------------------------------------------------------------------
+
+// ablyHTTPClient is shared by every Ably publish. Keeping one persistent,
+// tuned transport lets Go reuse TLS connections instead of paying for a new
+// handshake on every move.
+var ablyHTTPClient = &http.Client{
+	Timeout: 2 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
+
+type ablyTransport struct {
+	*hub
+	apiKey string
+	client *http.Client
+	restQ  chan Event
+	once   sync.Once
+}
+
+// NewAbly wraps the internal hub and additionally mirrors events to Ably when
+// an API key is configured. An empty key is allowed: the transport still works
+// as a local hub until a key is pasted into the UI.
+func NewAbly(apiKey string) *ablyTransport {
+	return &ablyTransport{
+		hub:    NewHub(),
+		apiKey: apiKey,
+		client: ablyHTTPClient,
+		restQ:  make(chan Event, 512),
+	}
+}
+
+func (t *ablyTransport) Mode() string { return ModeAbly }
+
+func (t *ablyTransport) Publish(room string, ev Event) {
+	t.hub.Publish(room, ev) // assigns ev.Seq
+	if t.apiKey == "" {
+		return
+	}
+	t.once.Do(func() {
+		go func() {
+			for queued := range t.restQ {
+				t.publishREST(queued)
+			}
+		}()
+	})
+	ev.Room = room
+	select {
+	case t.restQ <- ev:
+	default: // never block the game on an external mirror; SSE remains authoritative
+	}
+}
+
+func (t *ablyTransport) publishREST(ev Event) {
+	room := ev.Room
+	endpoint := "https://rest.ably.io/channels/" + url.PathEscape("room:"+room) + "/publish"
+	body, err := json.Marshal(map[string]any{
+		"name": ev.Type,
+		"seq":  ev.Seq,
+		"data": json.RawMessage(ev.Data),
+	})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(body)))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(t.apiKey)))
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return
+	}
+	// Draining before closing returns the connection to the idle pool.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+}
+
+// TokenRequest is the Ably token-request document consumed by the JS SDK when
+// it is pointed at an authUrl.
+type TokenRequest struct {
+	KeyName    string `json:"keyName"`
+	ClientID   string `json:"clientId"`
+	Capability string `json:"capability"`
+	Timestamp  int64  `json:"timestamp"`
+	TTL        int64  `json:"ttl"`
+	Nonce      string `json:"nonce"`
+	MAC        string `json:"mac"`
+}
+
+// CreateTokenRequest signs an Ably token request with HMAC-SHA256 using the
+// secret portion of an "appId.keyId:secret" API key.
+func CreateTokenRequest(apiKey, clientID string) (TokenRequest, error) {
+	if clientID == "" {
+		clientID = "guest-" + randomHex(6)
+	}
+	parts := strings.SplitN(apiKey, ":", 2)
+	if len(parts) != 2 || !strings.Contains(parts[0], ".") || parts[1] == "" {
+		return TokenRequest{}, errors.New("API key must have the form appId.keyId:secret")
+	}
+	nonceBytes := make([]byte, 16)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return TokenRequest{}, err
+	}
+	tr := TokenRequest{
+		KeyName:    parts[0],
+		ClientID:   clientID,
+		Capability: `{"room:*":["subscribe","publish","presence"]}`,
+		Timestamp:  time.Now().UnixMilli(),
+		TTL:        3600_000,
+		Nonce:      hex.EncodeToString(nonceBytes),
+	}
+	signText := fmt.Sprintf("%s\n%s\n%d\n%s\n%s\n%d\n",
+		tr.KeyName, tr.Nonce, tr.Timestamp, tr.Capability, tr.ClientID, tr.TTL)
+	mac := hmac.New(sha256.New, []byte(parts[1]))
+	_, _ = mac.Write([]byte(signText))
+	tr.MAC = base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return tr, nil
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%016x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+// Secret generates a long, URL-safe token used to reclaim a multiplayer seat.
+func Secret() string {
+	b := make([]byte, 18)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%036x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+// RoomID generates a short, URL-safe room identifier.
+func RoomID() string {
+	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%06x", time.Now().UnixNano()&0xffffff)
+	}
+	out := make([]byte, len(b))
+	for i, v := range b {
+		out[i] = alphabet[int(v)%len(alphabet)]
+	}
+	return string(out)
+}

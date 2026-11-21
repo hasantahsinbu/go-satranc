@@ -1,0 +1,322 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"go-satranc/internal/chess"
+	"go-satranc/internal/realtime"
+)
+
+func handleConfig(w http.ResponseWriter, mgr *Manager) {
+	writeJSON(w, http.StatusOK, ConfigResponse{
+		TransportMode:     mgr.Mode(),
+		AblyKeyConfigured: mgr.AblyKeyConfigured(),
+	})
+}
+
+// handleAblyToken produces a signed Ably token request. The key may be
+// supplied by the UI (fallback field) when ABLY_API_KEY is not set server-side.
+func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	key := mgr.ablyKey
+	if pasted := strings.TrimSpace(r.URL.Query().Get("key")); pasted != "" {
+		key = pasted
+	}
+	if key == "" {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "No Ably API key configured. Paste one in the menu."})
+		return
+	}
+	clientID := strings.TrimSpace(r.URL.Query().Get("clientId"))
+	token, err := realtime.CreateTokenRequest(key, clientID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, token)
+}
+
+func roomError(w http.ResponseWriter, err error) {
+	writeJSON(w, http.StatusBadRequest, RoomResponse{Error: err.Error()})
+}
+
+func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: "white", Difficulty: "medium"}
+	normalize(&s)
+	hostColor := chess.White
+	if req.Side == "black" {
+		hostColor = chess.Black
+	}
+	room, hostID := mgr.Rooms().CreateWithVisibility(s, hostColor, req.IsPublic)
+	st, _ := mgr.Rooms().Snapshot(room.ID, hostID)
+	invite := "/?room=" + url.QueryEscape(room.ID)
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		invite = "https://" + r.Host + invite
+	} else {
+		invite = "http://" + r.Host + invite
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{
+		OK: true, RoomID: room.ID, ClientID: hostID, SeatToken: room.Host.Token,
+		InviteURL: invite, State: st,
+	})
+}
+
+func handleRoomJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	seat, err := mgr.Rooms().Join(req.RoomID, req.ClientID)
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	st, err := mgr.Rooms().Snapshot(req.RoomID, seat.ID)
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	room, ok := mgr.Rooms().Get(req.RoomID)
+	if ok {
+		mgr.Rooms().Broadcast(room, "friend_joined")
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{
+		OK: true, RoomID: req.RoomID, ClientID: seat.ID, SeatToken: seat.Token, State: st,
+	})
+}
+
+func handleRoomStart(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Rooms().Start(req.RoomID, req.ClientID); err != nil {
+		roomError(w, err)
+		return
+	}
+	st, _ := mgr.Rooms().Snapshot(req.RoomID, req.ClientID)
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true, State: st})
+}
+
+func handleRoomMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	// Move validates and applies in memory. Ably REST fanout is dispatched by
+	// Transport.Publish in its own goroutine and the 10-ply evaluation is queued
+	// on the evaluator pool by Game.applyMove, so no external I/O is awaited.
+	if err := mgr.Rooms().Move(req.RoomID, req.ClientID, req.From, req.To, req.Promo); err != nil {
+		roomError(w, err)
+		return
+	}
+	st, _ := mgr.Rooms().Snapshot(req.RoomID, req.ClientID)
+	moveCount := 0
+	if st != nil {
+		moveCount = st.MoveCount
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true, MoveCount: moveCount, State: st})
+}
+
+func handleRoomAction(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Rooms().Action(req.RoomID, req.ClientID, req.Action); err != nil {
+		roomError(w, err)
+		return
+	}
+	st, _ := mgr.Rooms().Snapshot(req.RoomID, req.ClientID)
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true, State: st})
+}
+
+func handleRoomPing(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	mgr.Rooms().Ping(req.RoomID, req.ClientID)
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true})
+}
+
+func handleRoomState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	st, err := mgr.Rooms().Snapshot(r.URL.Query().Get("roomId"), r.URL.Query().Get("clientId"))
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true, State: st})
+}
+
+func handleRoomReclaim(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	seat, err := mgr.Rooms().Reclaim(req.RoomID, req.ClientID)
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	st, _ := mgr.Rooms().Snapshot(req.RoomID, seat.ID)
+	writeJSON(w, http.StatusOK, RoomResponse{
+		OK: true, RoomID: req.RoomID, ClientID: seat.ID, SeatToken: seat.Token, State: st,
+	})
+}
+
+func handleRoomSignal(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Rooms().Signal(req.RoomID, req.ClientID, req.Type, req.Data); err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true})
+}
+
+func handleRoomLeave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	roomID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/leave")
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	credential := req.ClientID
+	if credential == "" {
+		credential = r.URL.Query().Get("seatToken")
+	}
+	if err := mgr.Rooms().Leave(roomID, credential); err != nil {
+		writeJSON(w, http.StatusOK, RoomResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true})
+}
+
+// handleRoomStream is the direct, low-latency Server-Sent Events endpoint used
+// by browsers in parallel with Ably. It forwards every hub event (state,
+// rematch, reaction, chat) immediately and adds cheap clock ticks so clients
+// never have to poll for an opponent move.
+func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	roomID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/stream")
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
+		http.Error(w, "room not found", http.StatusNotFound)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	// Commit the headers and a comment immediately: no proxy or browser can
+	// buffer the stream waiting for the first real event.
+	_, _ = w.Write([]byte(": connected\n\n"))
+	flusher.Flush()
+
+	clientID := r.URL.Query().Get("clientId")
+	spectatorID := r.URL.Query().Get("spectatorId")
+	if spectatorID != "" {
+		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
+	}
+	events, cancel := mgr.Transport().Subscribe(roomID)
+	defer cancel()
+
+	send := func(name string, payload any) {
+		raw, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
+		flusher.Flush()
+	}
+	snap, _ := mgr.Rooms().Snapshot(roomID, clientID)
+	send("hello", snap)
+
+	ticker := time.NewTicker(RoomStreamTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case ev, open := <-events:
+			if !open {
+				return
+			}
+			send(ev.Type, ev)
+		case <-ticker.C:
+			mgr.Rooms().TouchSpectator(roomID, spectatorID)
+			send("tick", map[string]any{"serverNow": time.Now().UnixMilli(), "roomId": room.ID})
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// handleRoomEvents streams realtime events to the browser using SSE. It works
+// with the built-in transport and doubles as the fallback stream in Ably mode.
+func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	roomID := r.URL.Query().Get("roomId")
+	if _, ok := mgr.Rooms().Get(roomID); !ok {
+		http.Error(w, "room not found", http.StatusNotFound)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	events, cancel := mgr.Transport().Subscribe(roomID)
+	defer cancel()
+
+	send := func(name string, payload any) {
+		raw, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
+		flusher.Flush()
+	}
+
+	spectatorID := r.URL.Query().Get("spectatorId")
+	if spectatorID != "" {
+		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
+	}
+	snap, _ := mgr.Rooms().Snapshot(roomID, r.URL.Query().Get("clientId"))
+	send("hello", snap)
+	keepalive := time.NewTicker(RoomKeepaliveTick)
+	defer keepalive.Stop()
+	for {
+		select {
+		case ev, open := <-events:
+			if !open {
+				return
+			}
+			send(ev.Type, ev)
+		case <-keepalive.C:
+			mgr.Rooms().TouchSpectator(roomID, spectatorID)
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}

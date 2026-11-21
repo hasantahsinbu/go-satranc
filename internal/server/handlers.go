@@ -1,0 +1,350 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"go-satranc/internal/ai"
+	"go-satranc/internal/chess"
+)
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// IndexHandler serves the embedded single-page application at "/".
+func IndexHandler(fsys fs.FS) http.HandlerFunc {
+	var once sync.Once
+	var page []byte
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		once.Do(func() {
+			page, _ = fs.ReadFile(fsys, "web/index.html")
+		})
+		if len(page) == 0 {
+			http.Error(w, "index.html not embedded", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(page)
+	}
+}
+
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, MaxRequestBodySize)) // 1 MiB cap
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return errors.New("unexpected trailing JSON")
+		}
+		return err
+	}
+	return nil
+}
+
+func normalize(s *Settings) {
+	if s.Side == "" {
+		s.Side = "white"
+	}
+	if s.Difficulty == "" {
+		s.Difficulty = "medium"
+	}
+	// Numeric base/increment win when supplied; otherwise resolve a preset
+	// alias. Legacy names remain valid for old clients.
+	if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
+		name := s.TimeControl
+		if name == "" {
+			name = "rapid10"
+		}
+		if base, inc, ok := presetSeconds(name); ok {
+			s.BaseSeconds, s.IncrementSeconds = base, inc
+		} else {
+			s.BaseSeconds, s.IncrementSeconds = 600, 0
+			name = "rapid10"
+		}
+		s.TimeControl = name
+	}
+	if s.BaseSeconds < 0 || s.BaseSeconds > 86400 {
+		s.BaseSeconds = 600
+	}
+	if s.IncrementSeconds < 0 || s.IncrementSeconds > 600 {
+		s.IncrementSeconds = 0
+	}
+	// Keep a human-readable alias for PGN/logging when the pair matches one.
+	s.TimeControl = "custom"
+	for _, name := range []string{"1+0", "3+0", "3+2", "10+0", "casual"} {
+		if base, inc, ok := presetSeconds(name); ok && base == s.BaseSeconds && inc == s.IncrementSeconds {
+			s.TimeControl = name
+			break
+		}
+	}
+	if s.Side != "white" && s.Side != "black" && s.Side != "random" {
+		s.Side = "white"
+	}
+	if _, ok := map[string]bool{"easy": true, "medium": true, "hard": true}[s.Difficulty]; !ok {
+		s.Difficulty = "medium"
+	}
+}
+
+// APIHandler returns the JSON API multiplexer.
+func APIHandler(mgr *Manager) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:
+			handleNewGame(w, r, mgr)
+		case r.URL.Path == "/api/move" && r.Method == http.MethodPost:
+			handleMove(w, r, mgr)
+		case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
+			handleState(w, r, mgr)
+		case r.URL.Path == "/api/pgn" && r.Method == http.MethodGet:
+			handlePGN(w, r, mgr)
+		case r.URL.Path == "/api/eval" && r.Method == http.MethodGet:
+			handleEval(w, r, mgr)
+		case r.URL.Path == "/api/rematch" && r.Method == http.MethodPost:
+			handleRematch(w, r, mgr)
+		case r.URL.Path == "/api/abort" && r.Method == http.MethodPost:
+			handleAbort(w, r, mgr)
+		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:
+			handlePuzzleMove(w, r)
+		case r.URL.Path == "/api/puzzle/hint" && r.Method == http.MethodPost:
+			handlePuzzleHint(w, r)
+		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
+			handleConfig(w, mgr)
+		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:
+			handleAblyToken(w, r, mgr)
+		case r.URL.Path == "/api/room/create" && r.Method == http.MethodPost:
+			handleRoomCreate(w, r, mgr)
+		case r.URL.Path == "/api/room/join" && r.Method == http.MethodPost:
+			handleRoomJoin(w, r, mgr)
+		case r.URL.Path == "/api/room/start" && r.Method == http.MethodPost:
+			handleRoomStart(w, r, mgr)
+		case r.URL.Path == "/api/room/move" && r.Method == http.MethodPost:
+			handleRoomMove(w, r, mgr)
+		case r.URL.Path == "/api/room/action" && r.Method == http.MethodPost:
+			handleRoomAction(w, r, mgr)
+		case r.URL.Path == "/api/room/ping" && r.Method == http.MethodPost:
+			handleRoomPing(w, r, mgr)
+		case r.URL.Path == "/api/room/reclaim" && r.Method == http.MethodPost:
+			handleRoomReclaim(w, r, mgr)
+		case r.URL.Path == "/api/room/signal" && r.Method == http.MethodPost:
+			handleRoomSignal(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/leave") && r.Method == http.MethodPost:
+			handleRoomLeave(w, r, mgr)
+		case r.URL.Path == "/api/room/state" && r.Method == http.MethodGet:
+			handleRoomState(w, r, mgr)
+		case r.URL.Path == "/api/rooms" && r.Method == http.MethodGet:
+			handleLobbyList(w, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/spectate") && r.Method == http.MethodPost:
+			handleSpectate(w, r, mgr)
+		case r.URL.Path == "/api/room/events" && r.Method == http.MethodGet:
+			handleRoomEvents(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/stream") && r.Method == http.MethodGet:
+			handleRoomStream(w, r, mgr)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req NewGameRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN)}
+	normalize(&s)
+	if s.FEN != "" {
+		if err := chess.ValidateFEN(s.FEN); err != nil {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+	}
+	g, id := mgr.Create(s)
+	g.mu.Lock()
+	g.maybeStartAI()
+	g.requestAnalysisLocked()
+	st := g.stateLocked()
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, GameResponse{OK: true, ID: id, State: &st})
+}
+
+func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req MoveRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	g, ok := mgr.Get(req.GameID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.result.Over {
+		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "game is over", State: statePtr(g)})
+		return
+	}
+	if g.pos.STM != g.playerColor {
+		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "not your turn"})
+		return
+	}
+	from, to := chess.ParseSquare(req.From), chess.ParseSquare(req.To)
+	if !from.Valid() || !to.Valid() {
+		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "invalid squares"})
+		return
+	}
+	chosen := g.findLegalMove(from, to, promotionPiece(req.Promo))
+	if chosen == nil {
+		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "illegal move"})
+		return
+	}
+	g.applyMove(*chosen)
+	st := g.stateLocked()
+	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
+}
+
+func statePtr(g *Game) *GameState {
+	st := g.stateLocked()
+	return &st
+}
+
+func handleState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	g, ok := mgr.Get(r.URL.Query().Get("gameId"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	g.mu.Lock()
+	st := g.stateLocked()
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
+}
+
+func handlePGN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	g, ok := mgr.Get(r.URL.Query().Get("gameId"))
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	g.mu.Lock()
+	g.syncClock(time.Now())
+	pgn := g.pgnLocked()
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, struct {
+		PGN string `json:"pgn"`
+	}{PGN: pgn})
+}
+
+// handleEval exposes the asynchronously computed evaluation without waiting
+// for the deep search. The frontend polls this endpoint and animates the bar
+// when a newer, deeper result arrives.
+func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var ev EvaluationJSON
+	var fen string
+	if customFEN := strings.TrimSpace(r.URL.Query().Get("fen")); customFEN != "" {
+		if err := chess.ValidateFEN(customFEN); err != nil {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		pos, err := chess.FromFEN(customFEN)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		result, search := ai.Analyze(pos, ai.Analysis, time.Now().Add(ai.Analysis.TimeBudget), nil)
+		ev = EvaluationJSON{Centipawns: result.Centipawns, Mate: result.Mate, Depth: search.Depth}
+		if search.Move != (chess.Move{}) {
+			clone := pos.Clone()
+			ev.BestMove = &MoveJSON{
+				From: squareString(search.Move.From),
+				To:   squareString(search.Move.To),
+				SAN:  chess.MoveToSAN(&clone, search.Move),
+			}
+		}
+		fen = customFEN
+		writeJSON(w, http.StatusOK, EvalResponse{OK: true, Evaluation: ev, FEN: fen, Deep: true})
+		return
+	}
+	if roomID := r.URL.Query().Get("roomId"); roomID != "" {
+		st, err := mgr.Rooms().Snapshot(roomID, r.URL.Query().Get("clientId"))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, APIError{Error: err.Error()})
+			return
+		}
+		if st.Game != nil {
+			ev, fen = st.Game.Evaluation, st.Game.FEN
+		}
+	} else {
+		g, ok := mgr.Get(r.URL.Query().Get("gameId"))
+		if !ok {
+			writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+			return
+		}
+		g.mu.Lock()
+		st := g.stateLocked()
+		g.mu.Unlock()
+		ev, fen = st.Evaluation, st.FEN
+	}
+	writeJSON(w, http.StatusOK, EvalResponse{OK: true, Evaluation: ev, FEN: fen, Deep: ev.Depth > 0})
+}
+
+func handleAbort(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req MoveRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	if !mgr.Abort(req.GameID) {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, GameResponse{OK: true})
+}
+
+func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RematchRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	g, ok := mgr.Get(req.GameID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	g.mu.Lock()
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN)}
+	if s.FEN == "" {
+		s.FEN = g.Settings.FEN
+	}
+	normalize(&s)
+	if s.FEN != "" {
+		if err := chess.ValidateFEN(s.FEN); err != nil {
+			g.mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+	}
+	g.reset(s)
+	g.maybeStartAI()
+	g.requestAnalysisLocked()
+	st := g.stateLocked()
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
+}

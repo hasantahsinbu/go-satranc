@@ -1,0 +1,207 @@
+package chess
+
+// MakeMove applies a move to p in place and returns the data needed to undo it.
+// The Zobrist hash is maintained incrementally instead of being recomputed
+// from scratch; this keeps deep search and legal-move generation fast while
+// producing exactly the same key as computeHash.
+func MakeMove(p *Position, m Move) Undo {
+	u := Undo{
+		Captured:     Empty,
+		PrevEP:       p.EP,
+		PrevCastling: p.Castling,
+		PrevHalfmove: p.Halfmove,
+		PrevHash:     p.Hash,
+	}
+	h := p.Hash
+	us := p.STM
+	ci := colorIndex(us)
+	moving := p.Board[m.From]
+	h ^= zPiece[ci][pieceType(moving)][m.From]
+
+	if m.Flags.Has(FlagEnPassant) {
+		capSq := m.To - 16
+		if us == Black {
+			capSq = m.To + 16
+		}
+		u.Captured = p.Board[capSq]
+		if u.Captured != Empty {
+			h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][capSq]
+		}
+		p.Board[capSq] = Empty
+	} else if p.Board[m.To] != Empty {
+		u.Captured = p.Board[m.To]
+		h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][m.To]
+	}
+
+	p.Board[m.From] = Empty
+	placed := moving
+	if m.Flags.Has(FlagPromotion) {
+		placed = makePiece(m.Promo, us)
+	}
+	p.Board[m.To] = placed
+	h ^= zPiece[ci][pieceType(placed)][m.To]
+
+	if m.Flags.Has(FlagCastleK) {
+		var from, to Square
+		if us == White {
+			from, to = 7, 5
+		} else {
+			from, to = 119, 117
+		}
+		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
+		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
+	}
+	if m.Flags.Has(FlagCastleQ) {
+		var from, to Square
+		if us == White {
+			from, to = 0, 3
+		} else {
+			from, to = 112, 115
+		}
+		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
+		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
+	}
+
+	if pieceType(moving) == King {
+		p.KingSq[colorIndex(us)] = m.To
+	}
+
+	h ^= zCastle[p.Castling]
+	switch m.From {
+	case 4:
+		p.Castling &^= CastleWK | CastleWQ
+	case 0:
+		p.Castling &^= CastleWQ
+	case 7:
+		p.Castling &^= CastleWK
+	case 116:
+		p.Castling &^= CastleBK | CastleBQ
+	case 112:
+		p.Castling &^= CastleBQ
+	case 119:
+		p.Castling &^= CastleBK
+	}
+	switch m.To {
+	case 0:
+		p.Castling &^= CastleWQ
+	case 7:
+		p.Castling &^= CastleWK
+	case 112:
+		p.Castling &^= CastleBQ
+	case 119:
+		p.Castling &^= CastleBK
+	}
+	h ^= zCastle[p.Castling]
+
+	if p.EP.valid() {
+		h ^= zEP[fileOf(p.EP)]
+	}
+	p.EP = NoSquare
+	if m.Flags.Has(FlagDoublePush) {
+		if us == White {
+			p.EP = m.To - 16
+		} else {
+			p.EP = m.To + 16
+		}
+		h ^= zEP[fileOf(p.EP)]
+	}
+
+	if pieceType(moving) == Pawn || u.Captured != Empty {
+		p.Halfmove = 0
+	} else {
+		p.Halfmove++
+	}
+	if us == Black {
+		p.Fullmove++
+	}
+
+	p.STM = us.Opponent()
+	h ^= zSide
+	p.Hash = h
+	return u
+}
+
+// NullUndo stores the small amount of state changed by a null move.
+type NullUndo struct {
+	EP       Square
+	Hash     uint64
+	Halfmove int
+	STM      Color
+}
+
+// MakeNullMove passes the turn without moving a piece. It is used by search
+// pruning and keeps the Zobrist key consistent with the normal make/unmake
+// pair.
+func MakeNullMove(p *Position) NullUndo {
+	u := NullUndo{EP: p.EP, Hash: p.Hash, Halfmove: p.Halfmove, STM: p.STM}
+	if p.EP.valid() {
+		p.Hash ^= zEP[fileOf(p.EP)]
+	}
+	p.EP = NoSquare
+	p.STM = p.STM.Opponent()
+	p.Hash ^= zSide
+	p.Halfmove++
+	return u
+}
+
+// UnmakeNullMove restores the position after MakeNullMove.
+func UnmakeNullMove(p *Position, u NullUndo) {
+	p.EP = u.EP
+	p.Hash = u.Hash
+	p.Halfmove = u.Halfmove
+	p.STM = u.STM
+}
+
+// UnmakeMove reverses a move using the Undo returned by MakeMove.
+func UnmakeMove(p *Position, m Move, u Undo) {
+	mover := p.STM.Opponent()
+	p.STM = mover
+
+	if m.Flags.Has(FlagCastleK) {
+		if mover == White {
+			p.Board[5], p.Board[7] = Empty, WR
+		} else {
+			p.Board[117], p.Board[119] = Empty, BR
+		}
+	}
+	if m.Flags.Has(FlagCastleQ) {
+		if mover == White {
+			p.Board[3], p.Board[0] = Empty, WR
+		} else {
+			p.Board[115], p.Board[112] = Empty, BR
+		}
+	}
+
+	if m.Flags.Has(FlagPromotion) {
+		if mover == White {
+			p.Board[m.From] = WP
+		} else {
+			p.Board[m.From] = BP
+		}
+	} else {
+		p.Board[m.From] = p.Board[m.To]
+	}
+	p.Board[m.To] = Empty
+
+	if m.Flags.Has(FlagEnPassant) {
+		capSq := m.To - 16
+		if mover == Black {
+			capSq = m.To + 16
+		}
+		p.Board[capSq] = u.Captured
+	} else if u.Captured != Empty {
+		p.Board[m.To] = u.Captured
+	}
+
+	if pieceType(p.Board[m.From]) == King {
+		p.KingSq[colorIndex(mover)] = m.From
+	}
+
+	p.Castling = u.PrevCastling
+	p.EP = u.PrevEP
+	p.Halfmove = u.PrevHalfmove
+	if mover == Black {
+		p.Fullmove--
+	}
+	p.Hash = u.PrevHash
+}
