@@ -21,8 +21,6 @@ type searchCtx struct {
 	cancel    <-chan struct{}
 	killers   [128][2]chess.Move
 	history   [2][128][128]int32
-	rootMoves []chess.Move
-	rootPos   *chess.Position
 }
 
 func (s *searchCtx) timeUp() bool {
@@ -37,11 +35,7 @@ func (s *searchCtx) timeUp() bool {
 		default:
 		}
 	}
-	checkEvery := uint64(512)
-	if time.Until(s.deadline) < 50*time.Millisecond {
-		checkEvery = 64
-	}
-	if s.nodes%checkEvery == 0 && time.Now().After(s.deadline) {
+	if time.Now().After(s.deadline) {
 		s.stopped = true
 	}
 	return s.stopped
@@ -100,19 +94,20 @@ func (s *searchCtx) recordCutoff(p *chess.Position, m chess.Move, ply, depth int
 	if m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) || m.Flags.Has(chess.FlagPromotion) {
 		return
 	}
-	if !s.cfg.UseKillers || ply >= len(s.killers) {
-		return
+	if s.cfg.UseKillers && ply < len(s.killers) {
+		if s.killers[ply][0] != m {
+			s.killers[ply][1] = s.killers[ply][0]
+			s.killers[ply][0] = m
+		}
 	}
-	if s.killers[ply][0] != m {
-		s.killers[ply][1] = s.killers[ply][0]
-		s.killers[ply][0] = m
+	if s.cfg.UseHistory {
+		ci := colorIndex(p.STM)
+		scale := s.cfg.HistoryScale
+		if scale <= 0 {
+			scale = 1
+		}
+		s.history[ci][m.From][m.To] += int32(depth * depth * scale)
 	}
-	ci := colorIndex(p.STM)
-	scale := s.cfg.HistoryScale
-	if scale <= 0 {
-		scale = 1
-	}
-	s.history[ci][m.From][m.To] += int32(depth * depth * scale)
 }
 
 func hasNonPawnMaterial(p *chess.Position, c chess.Color) bool {
@@ -252,7 +247,13 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 			return 0
 		}
 		if score >= beta {
-			TTStore(ttEntry{key: key, depth: int8(depth), score: int32(beta), flag: ttLower, move: chess.Move{}})
+			toStore := beta
+			if toStore >= mateThreshold {
+				toStore += ply
+			} else if toStore <= -mateThreshold {
+				toStore -= ply
+			}
+			TTStore(ttEntry{key: key, depth: int8(depth), score: int32(toStore), flag: ttLower, move: chess.Move{}})
 			return beta
 		}
 	}

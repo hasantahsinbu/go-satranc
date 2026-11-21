@@ -23,13 +23,13 @@ type ttEntry struct {
 	depth int8
 	score int32
 	flag  uint8
+	gen   uint32
 	move  chess.Move
 }
 
 type ttShard struct {
 	mu      sync.Mutex
 	entries [ttShardSize]ttEntry
-	gen     uint32
 	fill    uint64
 }
 
@@ -45,9 +45,6 @@ func shardFor(key uint64) *ttShard {
 
 func incrementGen() {
 	atomic.AddUint32(&ttGen, 1)
-	for i := range tt {
-		atomic.StoreUint32(&tt[i].gen, ttGen)
-	}
 }
 
 func ClearTT() {
@@ -63,18 +60,28 @@ func ClearTT() {
 	atomic.StoreUint64(&ttTotalFill, 0)
 }
 
+// StartSearch advances the global TT generation so entries from a prior
+// search are rejected on probe, giving profiles independent caches even when
+// the table is not physically cleared.
+func StartSearch() {
+	incrementGen()
+}
+
 func TTStore(entry ttEntry) {
 	shard := shardFor(entry.key)
 	shard.mu.Lock()
 	idx := entry.key & ttShardMask
+	entry.gen = atomic.LoadUint32(&ttGen)
 	old := shard.entries[idx]
-	if old.key == entry.key && int(old.depth) > int(entry.depth) && old.flag == ttExact {
+	if old.key == entry.key && int(old.depth) > int(entry.depth) && old.flag == ttExact && old.gen == entry.gen {
 		shard.mu.Unlock()
 		return
 	}
+	if old.key != entry.key || old.gen != entry.gen {
+		shard.fill++
+		atomic.AddUint64(&ttTotalFill, 1)
+	}
 	shard.entries[idx] = entry
-	shard.fill++
-	atomic.AddUint64(&ttTotalFill, 1)
 	shard.mu.Unlock()
 }
 
@@ -84,7 +91,7 @@ func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool
 	e := shard.entries[key&ttShardMask]
 	shard.mu.Unlock()
 
-	if e.key != key {
+	if e.key != key || e.gen != atomic.LoadUint32(&ttGen) {
 		return chess.Move{}, 0, false, false
 	}
 	move := e.move
@@ -112,16 +119,16 @@ func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool
 	return move, 0, false, true
 }
 
+// TTFill reports the number of occupied slots (one per distinct live key)
+// across all shards.
 func TTFill() uint64 {
-	return atomic.LoadUint64(&ttTotalFill)
+	total := uint64(0)
+	for i := range tt {
+		total += atomic.LoadUint64(&tt[i].fill)
+	}
+	return total
 }
 
 func TTGeneration() uint32 {
 	return atomic.LoadUint32(&ttGen)
-}
-
-func ttStore(entry ttEntry) { TTStore(entry) }
-
-func ttProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool, bool) {
-	return TTProbe(key, depth, alpha, beta, ply)
 }

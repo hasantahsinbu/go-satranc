@@ -9,8 +9,9 @@ import (
 
 // IterativeDeepening runs alpha-beta search one depth at a time, returning the
 // best move from the last fully completed iteration. It checks deadline and
-// cancellation every 512 nodes so bullet (1+0) searches never overrun clocks.
+// cancellation at every node so bullet (1+0) searches never overrun clocks.
 func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
+	StartSearch()
 	root := pos.Clone()
 	moves := chess.GenerateLegalMoves(&root)
 	if len(moves) == 0 {
@@ -29,6 +30,9 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
+	}
+	if s.timeUp() {
+		return SearchResult{Move: moves[0], Depth: 0}
 	}
 
 	best := moves[0]

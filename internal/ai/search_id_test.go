@@ -40,6 +40,21 @@ func TestIterativeDeepeningCancellation(t *testing.T) {
 	_ = res
 }
 
+func TestHistoryAppliedWithoutKillers(t *testing.T) {
+	ClearTT()
+	p, err := chess.FromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &searchCtx{cfg: Profile{UseHistory: true, HistoryScale: 2}, deadline: time.Now().Add(time.Second)}
+	m := chess.Move{From: chess.ParseSquare("e2"), To: chess.ParseSquare("e4")}
+	ci := colorIndex(p.STM)
+	s.recordCutoff(&p, m, 1, 3)
+	if got := s.history[ci][m.From][m.To]; got != int32(3*3*2) {
+		t.Fatalf("history bonus not recorded without killers: %d", got)
+	}
+}
+
 func TestIterativeDeepeningBulletBudget(t *testing.T) {
 	ClearTT()
 	p, err := chess.FromFEN("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3")
@@ -55,7 +70,7 @@ func TestIterativeDeepeningBulletBudget(t *testing.T) {
 	}
 	res := IterativeDeepening(p, cfg, time.Now().Add(40*time.Millisecond), nil)
 	elapsed := time.Since(start)
-	if elapsed > 500*time.Millisecond {
+	if elapsed > 120*time.Millisecond {
 		t.Fatalf("bullet search overran budget: %v", elapsed)
 	}
 	_ = res

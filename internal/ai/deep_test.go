@@ -84,12 +84,12 @@ func TestTranspositionTableMateDistance(t *testing.T) {
 	if toStore >= mateThreshold {
 		toStore += 4
 	}
-	ttStore(ttEntry{key: key, depth: 6, score: int32(toStore), flag: ttExact})
-	_, score, ok, found := ttProbe(key, 6, -INF, INF, 4)
+	TTStore(ttEntry{key: key, depth: 6, score: int32(toStore), flag: ttExact})
+	_, score, ok, found := TTProbe(key, 6, -INF, INF, 4)
 	if !found || !ok || score != stored {
 		t.Fatalf("TT mate probe: score=%d ok=%v found=%v want %d", score, ok, found, stored)
 	}
-	_, score5, ok5, _ := ttProbe(key, 6, -INF, INF, 5)
+	_, score5, ok5, _ := TTProbe(key, 6, -INF, INF, 5)
 	if !ok5 || score5 != MATE-4 {
 		t.Fatalf("mate distance not rebased: got %d want %d", score5, MATE-4)
 	}

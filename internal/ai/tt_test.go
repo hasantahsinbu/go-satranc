@@ -44,8 +44,28 @@ func TestTTBoundedMemory(t *testing.T) {
 	for i := uint64(0); i < 20000; i++ {
 		TTStore(ttEntry{key: i, depth: 1, score: 1, flag: ttExact})
 	}
-	// Each shard is a fixed-size array, so fill cannot exceed shards*shardSize.
+	// Each shard is a fixed-size array; occupancy counts one slot per live key.
+	if TTFill() != 20000 {
+		t.Fatalf("TT occupancy mismatch: got %d want 20000", TTFill())
+	}
 	if TTFill() > ttShards*ttShardSize {
 		t.Fatalf("TT grew beyond bound: %d", TTFill())
+	}
+}
+
+func TestTTGenerationIsolatesSearches(t *testing.T) {
+	ClearTT()
+	key := uint64(0xBEEF1234)
+	TTStore(ttEntry{key: key, depth: 3, score: 99, flag: ttExact})
+	if _, _, ok, found := TTProbe(key, 3, -INF, INF, 0); !found || !ok {
+		t.Fatal("expected hit before new search")
+	}
+	StartSearch()
+	if _, _, _, found := TTProbe(key, 3, -INF, INF, 0); found {
+		t.Fatal("entry from previous generation must not be visible")
+	}
+	TTStore(ttEntry{key: key, depth: 3, score: 7, flag: ttExact})
+	if _, score, ok, found := TTProbe(key, 3, -INF, INF, 0); !found || !ok || score != 7 {
+		t.Fatalf("new-generation entry mismatch: score=%d ok=%v found=%v", score, ok, found)
 	}
 }

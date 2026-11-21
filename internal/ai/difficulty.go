@@ -80,10 +80,6 @@ var Profiles = map[string]Profile{
 	"easy": Easy, "medium": Medium, "hard": Hard, "analysis": Analysis,
 }
 
-var Levels = map[string]Level{
-	"easy": Easy, "medium": Medium, "hard": Hard,
-}
-
 func GetProfile(name string) Profile {
 	if p, ok := Profiles[name]; ok {
 		return p
