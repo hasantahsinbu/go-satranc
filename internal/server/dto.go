@@ -226,11 +226,11 @@ type ChatRequest struct {
 type ChatBroadcast struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
-	From  string `json:"from"`
-	Role  string `json:"role"`
-	Text  string `json:"text"`
+	From  string `json:"from,omitempty"`
+	Role  string `json:"role,omitempty"`
+	Text  string `json:"text,omitempty"`
 	Emoji string `json:"emoji,omitempty"`
-	At    int64  `json:"at"`
+	At    int64  `json:"at,omitempty"`
 }
 
 type GiftTimeRequest struct {
@@ -277,7 +277,11 @@ type ConfigResponse struct {
 
 type APIError struct {
 	OK    bool   `json:"ok"`
-	Error string `json:"error"`
+	Error string `json:"error,omitempty"`
+}
+
+type SuccessResponse struct {
+	OK bool `json:"ok"`
 }
 
 type GameResponse struct {

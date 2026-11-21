@@ -47,6 +47,25 @@ func (l *chatLimiter) allow(key string) bool {
 	return true
 }
 
+// sweep removes empty and expired limiter buckets so long-running servers do
+// not retain a key for every player who ever chatted.
+func (l *chatLimiter) sweep(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := now.Add(-chatRateWindow)
+	for key, times := range l.times {
+		live := 0
+		for _, t := range times {
+			if t.After(cutoff) {
+				live++
+			}
+		}
+		if live == 0 {
+			delete(l.times, key)
+		}
+	}
+}
+
 // Chat broadcasts a rate-limited message from a seated player or spectator.
 func (m *RoomManager) Chat(roomID, clientID, text, emoji string) (ChatBroadcast, error) {
 	room, ok := m.Get(roomID)
@@ -113,12 +132,13 @@ func (m *RoomManager) GiftTime(roomID, clientID string) error {
 		room.mu.Unlock()
 		return errors.New("match is not active")
 	}
-	if room.Settings.BaseSeconds <= 0 || room.Game.clock.Base <= 0 {
+	g := room.Game
+	g.mu.Lock()
+	if room.Settings.BaseSeconds <= 0 || g.clock.Base <= 0 {
+		g.mu.Unlock()
 		room.mu.Unlock()
 		return errors.New("time gift requires a timed game")
 	}
-	g := room.Game
-	g.mu.Lock()
 	if g.result.Over {
 		g.mu.Unlock()
 		room.mu.Unlock()
@@ -143,7 +163,7 @@ func handleChat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	msg, err := mgr.Rooms().Chat(roomID, req.ClientID, req.Text, req.Emoji)
 	if err != nil {
-		writeJSON(w, http.StatusOK, ChatBroadcast{Error: err.Error()})
+		writeJSON(w, http.StatusBadRequest, ChatBroadcast{Error: err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, msg)
@@ -157,8 +177,8 @@ func handleGiftTime(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	if err := mgr.Rooms().GiftTime(roomID, req.ClientID); err != nil {
-		writeJSON(w, http.StatusOK, APIError{Error: err.Error()})
+		writeJSON(w, http.StatusBadRequest, APIError{Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, APIError{OK: true})
+	writeJSON(w, http.StatusOK, SuccessResponse{OK: true})
 }
