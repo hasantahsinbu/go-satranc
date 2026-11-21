@@ -37,6 +37,7 @@ type Room struct {
 	Created        time.Time
 	FinishedAt     time.Time
 	LastActivityAt time.Time
+	deleted        bool
 }
 
 func touchLocked(room *Room) { room.LastActivityAt = time.Now() }
@@ -80,7 +81,16 @@ func (m *RoomManager) Get(id string) (*Room, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.rooms[id]
-	return r, ok
+	if !ok {
+		return nil, false
+	}
+	r.mu.Lock()
+	deleted := r.deleted
+	r.mu.Unlock()
+	if deleted {
+		return nil, false
+	}
+	return r, true
 }
 
 func (m *RoomManager) Create(s Settings, hostColor chess.Color) (*Room, string) {
@@ -547,15 +557,29 @@ type roomBroadcast struct {
 
 // Broadcast publishes a fresh snapshot of both players' views to the room.
 func (m *RoomManager) Broadcast(room *Room, note string) {
-	if m.transport == nil || room == nil || room.Host == nil {
+	if m.transport == nil || room == nil {
+		return
+	}
+	room.mu.Lock()
+	deleted := room.deleted
+	hostID := ""
+	if room.Host != nil {
+		hostID = room.Host.ID
+	}
+	guestID := ""
+	if room.Guest != nil {
+		guestID = room.Guest.ID
+	}
+	room.mu.Unlock()
+	if deleted || hostID == "" {
 		return
 	}
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
-	hostView := snapshotLocked(room, room.Host.ID)
+	hostView := snapshotLocked(room, hostID)
 	var guestView *RoomState
-	if room.Guest != nil {
-		guestView = snapshotLocked(room, room.Guest.ID)
+	if guestID != "" {
+		guestView = snapshotLocked(room, guestID)
 	}
 	payload := roomBroadcast{
 		RoomID:  room.ID,
@@ -601,9 +625,12 @@ func (m *RoomManager) Signal(roomID, clientID, eventType string, data json.RawMe
 // Delete removes a room from the map and detaches all of its SSE subscribers.
 func (m *RoomManager) Delete(roomID string) bool {
 	m.mu.Lock()
-	_, ok := m.rooms[roomID]
+	room, ok := m.rooms[roomID]
 	if ok {
 		delete(m.rooms, roomID)
+		room.mu.Lock()
+		room.deleted = true
+		room.mu.Unlock()
 	}
 	m.mu.Unlock()
 	if !ok {

@@ -40,6 +40,25 @@ func TestCrossFeatureThreeCheckStartsGenuineGame(t *testing.T) {
 	}
 }
 
+func TestCrossFeatureThreeCheckViaAPI(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	rec := postJSON(t, h, "/api/new", `{"variant":"threecheck","baseSeconds":180,"side":"white","difficulty":"easy","timeControl":"3+0"}`)
+	var resp GameResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || resp.State == nil {
+		t.Fatalf("new three-check game failed: %+v", resp)
+	}
+	if resp.State.Variant != "threecheck" || resp.State.WhiteChecks != 0 || resp.State.BlackChecks != 0 {
+		t.Fatalf("bad three-check state: %+v", resp.State)
+	}
+	if len(resp.State.FEN) < 6 || resp.State.FEN[len(resp.State.FEN)-4:] != "+0+0" {
+		t.Fatalf("three-check FEN missing counters: %s", resp.State.FEN)
+	}
+}
+
 func TestCrossFeaturePuzzlesRemainStandard(t *testing.T) {
 	for _, p := range ai.Puzzles {
 		pos, err := chess.FromFEN(p.FEN)
