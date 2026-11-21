@@ -2544,6 +2544,8 @@
       return;
     }
     if(ev.type==='presence'||ev.type==='tick') return;
+    // Transports may nest the seq inside the inner data object.
+    if(!ev.seq&&ev.data&&typeof ev.data==='object'&&ev.data.seq) ev.seq=ev.data.seq;
     // SSE events carry a monotonic seq; use it to drop duplicates and to
     // resync from the server if a queued event was lost.
     if(ev.seq&&(ev.type==='state'||ev.type==='hello')){
@@ -2637,7 +2639,7 @@
   // -------------------------------------------------------------------------
   // Mini Arena tournaments
   // -------------------------------------------------------------------------
-  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null;
+  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null;
   function arenaPlayerId(){
     let id=safeStorageGet('satranc-arena-id');
     if(!id){ id='p-'+Math.random().toString(36).slice(2,10); safeStorageSet('satranc-arena-id',id); }
@@ -2712,15 +2714,22 @@
       try{ const d=JSON.parse(e.data); if(d&&d.players) renderArenaState(d); }catch(err){}
     });
     arenaStream.addEventListener('arena_pairing',e=>{
-      try{
-        const d=JSON.parse(e.data); if(!d||!d.roomId) return;
-        const me=arenaPlayerId();
-        if(d.white!==me&&d.black!==me) return;
-        if(arenaStream){ arenaStream.close(); arenaStream=null; }
-        enterRoom(d.roomId,null,'?room='+encodeURIComponent(d.roomId),null,null,null,false);
-        $('arenaBackBtn').hidden=false;
-        toast('Arena pairing ready');
-      }catch(err){}
+      (async()=>{
+        try{
+          let d=JSON.parse(e.data);
+          if(d&&d.data) d=d.data;
+          if(!d||!d.roomId) return;
+          const me=arenaPlayerId();
+          if(d.white!==me&&d.black!==me) return;
+          const seat=await api('/api/arena/seat',{arenaId:d.arenaId,roomId:d.roomId,playerId:me});
+          if(!seat||!seat.ok){ toast(seat&&seat.error||'Could not join arena seat'); return; }
+          if(arenaStream){ arenaStream.close(); arenaStream=null; }
+          arenaRoomId=d.roomId;
+          enterRoom(d.roomId,seat.clientId,'?room='+encodeURIComponent(d.roomId),null,seat.seatToken,null,false);
+          $('arenaBackBtn').hidden=false;
+          toast('Arena pairing ready');
+        }catch(err){}
+      })();
     });
   }
   async function leaveArena(){
@@ -3147,7 +3156,28 @@
   $('arenaCreateBtn').addEventListener('click',createArena);
   $('arenaJoinBtn').addEventListener('click',()=>joinArena());
   $('arenaLeaveBtn').addEventListener('click',leaveArena);
-  $('arenaBackBtn').addEventListener('click',()=>{ returnToMenu(); });
+  async function backToArena(){
+    if(!arenaId){ returnToMenu(); return; }
+    if(mode==='online'&&roomId){
+      try{ await roomPost('action',{action:'leave'}); }catch(e){}
+    }
+    APP.transport.reset(); APP.session.reset();
+    clearSeatSession(); seatToken=null;
+    if(directStream){ directStream.close(); directStream=null; }
+    if(transport){ transport.close(); }
+    mode='arena'; roomId=null; clientId=null;
+    $('connPill').hidden=true; $('friendBanner').hidden=true;
+    $('arenaBackBtn').hidden=true;
+    state=null; viewState=null; reviewSnapshots=[]; reviewIndex=-1;
+    showMenu();
+    try{
+      const d=await api('/api/arena/state?id='+encodeURIComponent(arenaId));
+      if(d&&d.ok&&d.state) renderArenaState(d.state);
+    }catch(e){}
+    connectArenaStream(arenaId);
+    const ap=$('arenaPanel'); if(ap) ap.hidden=false;
+  }
+  $('arenaBackBtn').addEventListener('click',backToArena);
   $('editorBtn').addEventListener('click',openEditor);
   $('editorCloseBtn').addEventListener('click',()=>{ $('editorModal').hidden=true; });
   $('editorFen').addEventListener('input',()=>{

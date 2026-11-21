@@ -108,7 +108,11 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !open {
 				return
 			}
-			send(ev.Type, ev)
+			payload := any(ev)
+			if len(ev.Data) > 0 {
+				payload = ev.Data
+			}
+			send(ev.Type, payload)
 		case <-ticker.C:
 			_, _ = fmt.Fprint(w, ": keepalive\n\n")
 			flusher.Flush()
@@ -116,6 +120,26 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			return
 		}
 	}
+}
+
+func handleArenaSeat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req struct {
+		ArenaID  string `json:"arenaId"`
+		RoomID   string `json:"roomId"`
+		PlayerID string `json:"playerId"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	clientID, token, color, err := mgr.Arenas().ProvisionSeat(req.ArenaID, req.RoomID, req.PlayerID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, ArenaSeatResponse{
+		OK: true, RoomID: req.RoomID, ClientID: clientID, SeatToken: token, Color: color,
+	})
 }
 
 func handleArenaLeave(w http.ResponseWriter, r *http.Request, mgr *Manager) {

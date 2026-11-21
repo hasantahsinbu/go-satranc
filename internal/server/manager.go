@@ -42,6 +42,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	}
 	m.rooms = NewRoomManager(t)
 	m.arenas = NewArenaManager(t, m.rooms)
+	m.rooms.SetGameOverHook(m.arenas.recordRoomResult)
 	return m
 }
 

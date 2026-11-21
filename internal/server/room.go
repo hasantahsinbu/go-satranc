@@ -50,14 +50,30 @@ func hostColor(room *Room) string {
 
 // RoomManager owns all live rooms.
 type RoomManager struct {
-	mu        sync.RWMutex
-	rooms     map[string]*Room
-	transport realtime.Transport
-	publishMu sync.Mutex // serialises snapshot+publish so seq order matches state order
+	mu         sync.RWMutex
+	rooms      map[string]*Room
+	transport  realtime.Transport
+	publishMu  sync.Mutex // serialises snapshot+publish so seq order matches state order
+	onGameOver func(roomID string, result chess.Result)
 }
 
 func NewRoomManager(t realtime.Transport) *RoomManager {
 	return &RoomManager{rooms: make(map[string]*Room), transport: t}
+}
+
+func (m *RoomManager) SetGameOverHook(fn func(roomID string, result chess.Result)) {
+	m.mu.Lock()
+	m.onGameOver = fn
+	m.mu.Unlock()
+}
+
+func (m *RoomManager) notifyGameOver(roomID string, result chess.Result) {
+	m.mu.RLock()
+	fn := m.onGameOver
+	m.mu.RUnlock()
+	if fn != nil {
+		fn(roomID, result)
+	}
 }
 
 func (m *RoomManager) Get(id string) (*Room, bool) {
@@ -275,7 +291,7 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 	}
 	g.applyMove(*mv)
 	room.DrawOfferedBy = chess.Color(0) // any move implicitly declines an offer
-	over := g.result.Over               // read while g.mu is still held
+	over, result := g.result.Over, g.result // read while g.mu is still held
 	g.mu.Unlock()
 	room.Version++
 	touchLocked(room)
@@ -283,6 +299,9 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 		room.FinishedAt = time.Now()
 	}
 	room.mu.Unlock()
+	if over {
+		m.notifyGameOver(roomID, result)
+	}
 	m.Broadcast(room, "move")
 	return nil
 }
@@ -359,12 +378,15 @@ func (m *RoomManager) Action(roomID, clientID, action string) error {
 		room.mu.Unlock()
 		return errors.New("unknown action")
 	}
-	over := g.result.Over // read while g.mu is still held
+	over, result := g.result.Over, g.result // read while g.mu is still held
 	g.mu.Unlock()
 	room.Version++
 	touchLocked(room)
 	if over && room.FinishedAt.IsZero() {
 		room.FinishedAt = time.Now()
+	}
+	if over && action != "rematch" {
+		m.notifyGameOver(roomID, result)
 	}
 	if action == "rematch" {
 		room.FinishedAt = time.Time{}

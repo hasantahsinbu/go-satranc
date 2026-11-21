@@ -216,6 +216,15 @@ type ArenaResponse struct {
 	Arenas []ArenaStateJSON `json:"arenas,omitempty"`
 }
 
+type ArenaSeatResponse struct {
+	OK        bool   `json:"ok"`
+	Error     string `json:"error,omitempty"`
+	RoomID    string `json:"roomId,omitempty"`
+	ClientID  string `json:"clientId,omitempty"`
+	SeatToken string `json:"seatToken,omitempty"`
+	Color     string `json:"color,omitempty"`
+}
+
 type ChatRequest struct {
 	RoomID   string `json:"roomId"`
 	ClientID string `json:"clientId"`

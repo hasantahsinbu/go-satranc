@@ -29,12 +29,26 @@ type arenaPlayer struct {
 }
 
 type arenaPairing struct {
-	ID       string
-	White    string
-	Black    string
-	RoomID   string
-	Result   string
-	Finished bool
+	ID            string
+	White         string
+	Black         string
+	WhiteClientID string
+	BlackClientID string
+	WhiteToken    string
+	BlackToken    string
+	RoomID        string
+	Result        string
+	Finished      bool
+}
+
+func (p *arenaPairing) seatFor(playerID string) (clientID, token string) {
+	switch playerID {
+	case p.White:
+		return p.WhiteClientID, p.WhiteToken
+	case p.Black:
+		return p.BlackClientID, p.BlackToken
+	}
+	return "", ""
 }
 
 type Arena struct {
@@ -155,6 +169,44 @@ func (m *ArenaManager) Join(identifier, playerID, name string) (*Arena, error) {
 	return a, nil
 }
 
+// ProvisionSeat returns the room credentials for a player seeded into an arena
+// pairing. The white player owns the host seat created with the room; the
+// black player is seated as guest on first request (idempotent thereafter).
+func (m *ArenaManager) ProvisionSeat(arenaID, roomID, playerID string) (clientID, token string, color string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.arenas[arenaID]
+	if a == nil {
+		return "", "", "", errors.New("arena not found")
+	}
+	var pair *arenaPairing
+	for _, p := range a.Pairings {
+		if p.RoomID == roomID {
+			pair = p
+			break
+		}
+	}
+	if pair == nil {
+		return "", "", "", errors.New("pairing not found")
+	}
+	if playerID != pair.White && playerID != pair.Black {
+		return "", "", "", errors.New("not a player in this pairing")
+	}
+	if playerID == pair.White {
+		return pair.WhiteClientID, pair.WhiteToken, "white", nil
+	}
+	if pair.BlackClientID != "" {
+		return pair.BlackClientID, pair.BlackToken, "black", nil
+	}
+	seat, joinErr := m.rooms.Join(roomID, "arena-"+playerID)
+	if joinErr != nil {
+		return "", "", "", joinErr
+	}
+	pair.BlackClientID = seat.ID
+	pair.BlackToken = seat.Token
+	return seat.ID, seat.Token, "black", nil
+}
+
 func (m *ArenaManager) Leave(identifier, playerID string) error {
 	a := m.resolve(identifier)
 	if a == nil {
@@ -199,25 +251,34 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 			p2 = waiting[i+1]
 		}
 		room, hostID := m.rooms.CreateWithVisibility(a.Settings, chess.White, false)
-		pair := &arenaPairing{ID: realtime.RoomID(), White: p1.ID, Black: p2.ID, RoomID: room.ID}
+		room.mu.Lock()
+		hostToken := room.Host.Token
+		room.mu.Unlock()
+		pair := &arenaPairing{
+			ID: realtime.RoomID(), White: p1.ID, Black: p2.ID, RoomID: room.ID,
+			WhiteClientID: hostID, WhiteToken: hostToken,
+		}
 		a.Pairings = append(a.Pairings, pair)
 		p1.Status, p2.Status = "playing", "playing"
 		p1.LastOpponent, p2.LastOpponent = p2.ID, p1.ID
-		_ = hostID
-		m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, map[string]any{
+		payload := map[string]any{
 			"arenaId": a.ID, "roomId": room.ID, "white": p1.ID, "black": p2.ID,
-		}))
+			"clients": map[string]string{p1.ID: hostID, p2.ID: ""},
+			"tokens":  map[string]string{p1.ID: hostToken, p2.ID: ""},
+		}
+		m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, payload))
+		m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_pairing", "arena:"+a.ID, payload))
 	}
 	m.mu.Unlock()
 	m.broadcastLeaderboard(a)
 }
 
 func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.Color, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if pair.Finished {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	white := a.Players[pair.White]
 	black := a.Players[pair.Black]
 	pair.Finished = true
@@ -265,6 +326,37 @@ func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.C
 		black.Status = "waiting"
 	}
 	m.broadcastLeaderboardLocked(a)
+}
+
+// recordRoomResult eagerly credits an arena pairing as soon as a room's game
+// ends, so an immediate Leave/abort cannot lose the points.
+func (m *ArenaManager) recordRoomResult(roomID string, result chess.Result) {
+	m.mu.RLock()
+	var targetArena *Arena
+	var targetPair *arenaPairing
+	for _, a := range m.arenas {
+		if a.ID == "" || a.Status == "finished" {
+			continue
+		}
+		for _, p := range a.Pairings {
+			if p.RoomID == roomID {
+				targetArena, targetPair = a, p
+				break
+			}
+		}
+		if targetArena != nil {
+			break
+		}
+	}
+	m.mu.RUnlock()
+	if targetArena == nil || targetPair == nil {
+		return
+	}
+	winner := chess.Color(0)
+	if result.Over && result.Winner != 0 {
+		winner = result.Winner
+	}
+	m.RecordResult(targetArena, targetPair, winner, "game")
 }
 
 func (m *ArenaManager) Tick(now time.Time) {

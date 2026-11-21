@@ -135,6 +135,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleArenaState(w, r, mgr)
 		case r.URL.Path == "/api/arena/events" && r.Method == http.MethodGet:
 			handleArenaEvents(w, r, mgr)
+		case r.URL.Path == "/api/arena/seat" && r.Method == http.MethodPost:
+			handleArenaSeat(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/arenas/") && strings.HasSuffix(r.URL.Path, "/leave") && r.Method == http.MethodPost:
 			handleArenaLeave(w, r, mgr)
 		case r.URL.Path == "/api/editor/validate-fen" && r.Method == http.MethodPost:
