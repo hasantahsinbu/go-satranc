@@ -67,6 +67,12 @@ func positionFromSettings(s Settings) chess.Position {
 	if v == string(chess.VariantThreeCheck) {
 		return chess.NewThreeCheckGame()
 	}
+	if v == string(chess.VariantKOTH) {
+		return chess.NewKOTHGame()
+	}
+	if v == string(chess.VariantAtomic) {
+		return chess.NewAtomicGame()
+	}
 	return chess.NewGame()
 }
 
@@ -211,6 +217,16 @@ func (g *Game) checkGameEnd() {
 	if winner := chess.ThreeCheckResult(&g.pos); winner != 0 {
 		g.finish(chess.Win(winner, "three checks"))
 		return
+	}
+	if winner := chess.AtomicWinner(&g.pos); winner != 0 {
+		g.finish(chess.Win(winner, "king exploded"))
+		return
+	}
+	if g.pos.IsKOTH() {
+		if winner := g.pos.KOTHWinner(); winner != 0 {
+			g.finish(chess.Win(winner, "king of the hill"))
+			return
+		}
 	}
 	if g.hashes[g.pos.Hash] >= 3 {
 		g.finish(chess.Draw("threefold repetition"))

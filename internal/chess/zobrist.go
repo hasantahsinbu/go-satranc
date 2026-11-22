@@ -8,7 +8,7 @@ var (
 	zCastle   [64]uint64
 	zRookFile [2][2][8]uint64
 	zEP       [8]uint64
-	zVariant  [3]uint64
+	zVariant  [6]uint64
 	zChecks   [2][4]uint64
 )
 
@@ -117,6 +117,10 @@ func computeHash(p *Position) uint64 {
 			bc = 3
 		}
 		h ^= zChecks[0][wc] ^ zChecks[1][bc]
+	case string(VariantKOTH):
+		h ^= zVariant[3]
+	case string(VariantAtomic):
+		h ^= zVariant[4]
 	}
 	return h
 }

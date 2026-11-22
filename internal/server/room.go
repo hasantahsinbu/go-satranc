@@ -300,7 +300,7 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 		return errors.New("illegal move")
 	}
 	g.applyMove(*mv)
-	room.DrawOfferedBy = chess.Color(0) // any move implicitly declines an offer
+	room.DrawOfferedBy = chess.Color(0)     // any move implicitly declines an offer
 	over, result := g.result.Over, g.result // read while g.mu is still held
 	g.mu.Unlock()
 	room.Version++

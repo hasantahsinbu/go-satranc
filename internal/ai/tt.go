@@ -54,7 +54,7 @@ func ClearTT() {
 		for j := range tt[i].entries {
 			tt[i].entries[j] = ttEntry{}
 		}
-		tt[i].fill = 0
+		atomic.StoreUint64(&tt[i].fill, 0)
 		tt[i].mu.Unlock()
 	}
 	atomic.StoreUint64(&ttTotalFill, 0)
@@ -78,7 +78,7 @@ func TTStore(entry ttEntry) {
 		return
 	}
 	if old.key != entry.key || old.gen != entry.gen {
-		shard.fill++
+		atomic.AddUint64(&shard.fill, 1)
 		atomic.AddUint64(&ttTotalFill, 1)
 	}
 	shard.entries[idx] = entry

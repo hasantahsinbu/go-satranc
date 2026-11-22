@@ -117,6 +117,9 @@ func addBookChoice(m map[uint64][]bookChoice, key uint64, mv chess.Move, weight 
 // Book lookups are instantaneous, so the engine never spends search time on
 // known opening positions and still varies its play between games.
 func BookMove(p chess.Position) (chess.Move, bool) {
+	if p.Variant != "" && p.Variant != string(chess.VariantStandard) {
+		return chess.Move{}, false
+	}
 	choices := book[p.Hash]
 	if len(choices) == 0 {
 		return chess.Move{}, false

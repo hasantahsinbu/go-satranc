@@ -13,14 +13,14 @@ const (
 )
 
 type searchCtx struct {
-	deadline  time.Time
-	stopped   bool
-	nodes     uint64
-	ttHits    uint64
-	cfg       Level
-	cancel    <-chan struct{}
-	killers   [128][2]chess.Move
-	history   [2][128][128]int32
+	deadline time.Time
+	stopped  bool
+	nodes    uint64
+	ttHits   uint64
+	cfg      Level
+	cancel   <-chan struct{}
+	killers  [128][2]chess.Move
+	history  [2][128][128]int32
 }
 
 func (s *searchCtx) timeUp() bool {
@@ -134,10 +134,25 @@ func givesCheck(p *chess.Position, m chess.Move) bool {
 	return check
 }
 
+// variantTerminalScore returns a mate score if a variant win condition is met.
+func variantTerminalScore(p *chess.Position, ply int) (int, bool) {
+	winner := chess.VariantWinner(p)
+	if winner == 0 {
+		return 0, false
+	}
+	if winner == p.STM {
+		return MATE - ply, true
+	}
+	return -MATE + ply, true
+}
+
 func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, allowCheck bool, checkPlies int) int {
 	s.nodes++
 	if s.timeUp() {
 		return 0
+	}
+	if score, terminal := variantTerminalScore(p, ply); terminal {
+		return score
 	}
 	inCheck := chess.InCheck(p)
 	maxChecks := s.cfg.MaxCheckPlies
@@ -213,11 +228,8 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 	if s.timeUp() {
 		return 0
 	}
-	if winner := chess.ThreeCheckResult(p); winner != 0 {
-		if winner == p.STM {
-			return MATE - ply
-		}
-		return -MATE + ply
+	if score, terminal := variantTerminalScore(p, ply); terminal {
+		return score
 	}
 	if p.Halfmove >= 100 || chess.InsufficientMaterial(p) {
 		return 0

@@ -87,6 +87,9 @@ func GeneratePseudoMoves(p *Position) []Move {
 				if target == Empty || pieceColor(target) == them {
 					f := FlagNone
 					if target != Empty {
+						if p.IsAtomic() {
+							continue // kings may not make capture moves in Atomic
+						}
 						f = FlagCapture
 					}
 					moves = append(moves, Move{From: sq, To: to, Flags: f})
@@ -179,8 +182,12 @@ func GenerateLegalMoves(p *Position) []Move {
 	legal := make([]Move, 0, len(pseudo))
 	for _, m := range pseudo {
 		u := MakeMove(p, m)
-		king := p.KingSq[colorIndex(p.STM.Opponent())]
-		safe := !IsSquareAttacked(p, king, p.STM)
+		us := p.STM.Opponent()
+		king := p.KingSq[colorIndex(us)]
+		safe := !king.valid() || !IsSquareAttacked(p, king, p.STM)
+		if len(u.exploded) > 0 && !king.valid() {
+			safe = false // a move exploding one's own king is illegal
+		}
 		UnmakeMove(p, m, u)
 		if safe {
 			legal = append(legal, m)

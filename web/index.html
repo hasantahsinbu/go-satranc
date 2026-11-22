@@ -3348,6 +3348,7 @@
       return;
     }
     if(!$('themeModal').hidden||!$('editorModal').hidden||!promoModal.hidden||!drawModal.hidden) return;
+    if(isTypingTarget(e.target)) return;
     if(key==='ArrowLeft'||key==='ArrowRight'||key==='Home'||key==='End'){
       if(!state||state.status==='playing'||!reviewSnapshots.length) return;
       e.preventDefault();

@@ -536,6 +536,50 @@ func evaluate(p *chess.Position, full bool) int {
 	return score
 }
 
+// kothKingCenterBonus rewards kings close to the four central squares.
+func kothKingCenterBonus(p *chess.Position) int {
+	const centerFile, centerRank = 3.5, 3.5
+	bonus := 0
+	for _, c := range []chess.Color{chess.White, chess.Black} {
+		sq := p.KingSq[colorIndex(c)]
+		if !sq.Valid() {
+			continue
+		}
+		df := float64(fileOf(sq)) - centerFile
+		dr := float64(rankOf(sq)) - centerRank
+		dist := df*df + dr*dr
+		v := int(140 - dist*14)
+		if v < 0 {
+			v = 0
+		}
+		if c == chess.White {
+			bonus += v
+		} else {
+			bonus -= v
+		}
+	}
+	return bonus
+}
+
+// atomicEvalBonus favours the side with more (and safer) pieces. In Atomic,
+// losing material is usually far worse than in standard chess because each
+// capture removes additional nearby pieces.
+func atomicEvalBonus(p *chess.Position) int {
+	white, black := 0, 0
+	for sq := chess.Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 || p.Board[sq] == chess.Empty {
+			continue
+		}
+		v := pieceValue(pieceTypeOf(p.Board[sq]))
+		if p.Board[sq] > 0 {
+			white += v
+		} else {
+			black += v
+		}
+	}
+	return (white - black) / 4
+}
+
 const threeCheckCheckBonus = 60
 
 // evaluateForSearch is the leaf evaluation used by the search. It folds in
@@ -549,6 +593,12 @@ func evaluateForSearch(p *chess.Position, cfg Profile) int {
 		return score
 	}
 	score := evaluate(p, true)
+	if p.IsKOTH() {
+		score += kothKingCenterBonus(p)
+	}
+	if p.IsAtomic() {
+		score += atomicEvalBonus(p)
+	}
 	if cfg.Weights.TempoBonus != 0 {
 		score += cfg.Weights.TempoBonus
 	}
@@ -564,6 +614,10 @@ func evaluateWithVariant(p *chess.Position, full bool, variant string) int {
 	if variant != "threecheck" || !full {
 		return score
 	}
+	// evaluate returns a side-to-move score, so both terms below are added
+	// from the mover's perspective without a colour flip.
+	own, opp := p.CheckCount(p.STM), p.CheckCount(p.STM.Opponent())
+	score += (own*own - opp*opp) * threeCheckCheckBonus
 	checks := 0
 	for _, m := range chess.GenerateLegalMoves(p) {
 		if givesCheck(p, m) {
@@ -571,11 +625,7 @@ func evaluateWithVariant(p *chess.Position, full bool, variant string) int {
 		}
 	}
 	if checks > 0 {
-		bonus := checks * threeCheckCheckBonus / 4
-		if p.STM == chess.Black {
-			bonus = -bonus
-		}
-		score += bonus
+		score += checks * threeCheckCheckBonus / 4
 	}
 	return score
 }

@@ -1,5 +1,33 @@
 package chess
 
+// castleRookSquares resolves the rook's origin and destination for a castling
+// move, honouring Chess960 rook files. It returns NoSquare for non-castling
+// moves.
+func castleRookSquares(p *Position, m Move, us Color) (Square, Square) {
+	ci := colorIndex(us)
+	home := 0
+	if us == Black {
+		home = 7
+	}
+	if m.Flags.Has(FlagCastleK) {
+		from, to := squareAt(7, home), squareAt(5, home)
+		if p.IsChess960() && p.RookFrom[ci][0].valid() {
+			from = p.RookFrom[ci][0]
+			to = squareAt(5, rankOf(from))
+		}
+		return from, to
+	}
+	if m.Flags.Has(FlagCastleQ) {
+		from, to := squareAt(0, home), squareAt(3, home)
+		if p.IsChess960() && p.RookFrom[ci][1].valid() {
+			from = p.RookFrom[ci][1]
+			to = squareAt(3, rankOf(from))
+		}
+		return from, to
+	}
+	return NoSquare, NoSquare
+}
+
 // MakeMove applies a move to p in place and returns the data needed to undo it.
 // The Zobrist hash is maintained incrementally instead of being recomputed
 // from scratch; this keeps deep search and legal-move generation fast while
@@ -20,6 +48,9 @@ func MakeMove(p *Position, m Move) Undo {
 	moving := p.Board[m.From]
 	h ^= zPiece[ci][pieceType(moving)][m.From]
 
+	castle := m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ)
+	rookFrom, rookTo := castleRookSquares(p, m, us)
+
 	if m.Flags.Has(FlagEnPassant) {
 		capSq := m.To - 16
 		if us == Black {
@@ -30,42 +61,29 @@ func MakeMove(p *Position, m Move) Undo {
 			h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][capSq]
 		}
 		p.Board[capSq] = Empty
-	} else if p.Board[m.To] != Empty {
+	} else if p.Board[m.To] != Empty && !(castle && m.To == rookFrom) {
+		// In Chess960 the king may land on its own rook's square; that is
+		// not a capture.
 		u.Captured = p.Board[m.To]
 		h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][m.To]
 	}
 
 	p.Board[m.From] = Empty
+	if castle {
+		// Remove the rook before placing the king so overlapping origin and
+		// destination squares (king/rook swapping files) resolve correctly.
+		h ^= zPiece[ci][Rook][rookFrom]
+		p.Board[rookFrom] = Empty
+	}
 	placed := moving
 	if m.Flags.Has(FlagPromotion) {
 		placed = makePiece(m.Promo, us)
 	}
 	p.Board[m.To] = placed
 	h ^= zPiece[ci][pieceType(placed)][m.To]
-
-	if m.Flags.Has(FlagCastleK) {
-		from, to := Square(7), Square(5)
-		if us == Black {
-			from, to = 119, 117
-		}
-		if p.IsChess960() && p.RookFrom[ci][0].valid() {
-			from = p.RookFrom[ci][0]
-			to = squareAt(5, rankOf(from))
-		}
-		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
-		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
-	}
-	if m.Flags.Has(FlagCastleQ) {
-		from, to := Square(0), Square(3)
-		if us == Black {
-			from, to = 112, 115
-		}
-		if p.IsChess960() && p.RookFrom[ci][1].valid() {
-			from = p.RookFrom[ci][1]
-			to = squareAt(3, rankOf(from))
-		}
-		h ^= zPiece[ci][Rook][from] ^ zPiece[ci][Rook][to]
-		p.Board[from], p.Board[to] = Empty, makePiece(Rook, us)
+	if castle {
+		p.Board[rookTo] = makePiece(Rook, us)
+		h ^= zPiece[ci][Rook][rookTo]
 	}
 
 	if pieceType(moving) == King {
@@ -152,6 +170,9 @@ func MakeMove(p *Position, m Move) Undo {
 			}
 		}
 	}
+	if p.IsAtomic() {
+		u.exploded, u.kingExploded = applyAtomic(p, m, us)
+	}
 	if p.Variant != "" {
 		p.Hash = computeHash(p)
 	}
@@ -194,54 +215,57 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 	mover := p.STM.Opponent()
 	p.STM = mover
 
-	if m.Flags.Has(FlagCastleK) {
-		from, to := Square(7), Square(5)
-		if mover == Black {
-			from, to = 119, 117
+	if len(u.exploded) > 0 {
+		restoreAtomic(p, u.exploded)
+		for _, c := range []Color{White, Black} {
+			king := makePiece(King, c)
+			p.KingSq[colorIndex(c)] = NoSquare
+			for sq := Square(0); sq < 128; sq++ {
+				if p.Board[sq] == king {
+					p.KingSq[colorIndex(c)] = sq
+					break
+				}
+			}
 		}
-		if p.IsChess960() && p.RookFrom[colorIndex(mover)][0].valid() {
-			from = p.RookFrom[colorIndex(mover)][0]
-			to = squareAt(5, rankOf(from))
-		}
-		p.Board[to], p.Board[from] = Empty, makePiece(Rook, mover)
-	}
-	if m.Flags.Has(FlagCastleQ) {
-		from, to := Square(0), Square(3)
-		if mover == Black {
-			from, to = 112, 115
-		}
-		if p.IsChess960() && p.RookFrom[colorIndex(mover)][1].valid() {
-			from = p.RookFrom[colorIndex(mover)][1]
-			to = squareAt(3, rankOf(from))
-		}
-		p.Board[to], p.Board[from] = Empty, makePiece(Rook, mover)
 	}
 
-	if m.Flags.Has(FlagPromotion) {
-		if mover == White {
-			p.Board[m.From] = WP
-		} else {
-			p.Board[m.From] = BP
-		}
-	} else if m.From != m.To {
-		p.Board[m.From] = p.Board[m.To]
-	}
-	if m.From != m.To || m.Flags.Has(FlagPromotion) {
+	if m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ) {
+		rookFrom, rookTo := castleRookSquares(p, m, mover)
+		// Clear both destination squares first, then restore king and rook;
+		// this handles every Chess960 overlap (king/rook swapping squares,
+		// king or rook already on its destination).
+		p.Board[rookTo] = Empty
 		p.Board[m.To] = Empty
-	}
-
-	if m.Flags.Has(FlagEnPassant) {
-		capSq := m.To - 16
-		if mover == Black {
-			capSq = m.To + 16
-		}
-		p.Board[capSq] = u.Captured
-	} else if u.Captured != Empty {
-		p.Board[m.To] = u.Captured
-	}
-
-	if pieceType(p.Board[m.From]) == King {
+		p.Board[m.From] = makePiece(King, mover)
+		p.Board[rookFrom] = makePiece(Rook, mover)
 		p.KingSq[colorIndex(mover)] = m.From
+	} else {
+		if m.Flags.Has(FlagPromotion) {
+			if mover == White {
+				p.Board[m.From] = WP
+			} else {
+				p.Board[m.From] = BP
+			}
+		} else if m.From != m.To {
+			p.Board[m.From] = p.Board[m.To]
+		}
+		if m.From != m.To || m.Flags.Has(FlagPromotion) {
+			p.Board[m.To] = Empty
+		}
+
+		if m.Flags.Has(FlagEnPassant) {
+			capSq := m.To - 16
+			if mover == Black {
+				capSq = m.To + 16
+			}
+			p.Board[capSq] = u.Captured
+		} else if u.Captured != Empty {
+			p.Board[m.To] = u.Captured
+		}
+
+		if pieceType(p.Board[m.From]) == King {
+			p.KingSq[colorIndex(mover)] = m.From
+		}
 	}
 
 	p.Castling = u.PrevCastling

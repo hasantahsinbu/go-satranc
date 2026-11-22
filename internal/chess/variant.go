@@ -7,16 +7,23 @@ const (
 	VariantStandard   Variant = "standard"
 	VariantChess960   Variant = "chess960"
 	VariantThreeCheck Variant = "threecheck"
+	VariantKOTH       Variant = "koth"
+	VariantAtomic     Variant = "atomic"
 )
 
 const (
 	ThreeCheckLimit = 3
 )
 
+// KOTHCenterSquares are the four central squares a king may occupy to win.
+var KOTHCenterSquares = [4]Square{
+	squareAt(3, 3), squareAt(4, 3), squareAt(3, 4), squareAt(4, 4),
+}
+
 // IsVariantValid reports whether v is a supported variant name.
 func IsVariantValid(v string) bool {
 	switch Variant(v) {
-	case VariantStandard, VariantChess960, VariantThreeCheck:
+	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic:
 		return true
 	}
 	return false
@@ -164,6 +171,20 @@ func SPIDFromBackRank(back [8]Piece) int {
 	return -1
 }
 
+// VariantWinner reports an immediate variant-specific winner, if any.
+func VariantWinner(p *Position) Color {
+	if w := AtomicWinner(p); w != 0 {
+		return w
+	}
+	if p.IsKOTH() {
+		return p.KOTHWinner()
+	}
+	if w := ThreeCheckResult(p); w != 0 {
+		return w
+	}
+	return 0
+}
+
 // castleRight returns the castling-right bit for color c and side (true=kingside).
 func castleRight(c Color, kingSide bool) uint8 {
 	if c == White {
@@ -183,6 +204,52 @@ func (p *Position) IsChess960() bool { return p.Variant == string(VariantChess96
 
 // IsThreeCheck reports whether the position uses Three-Check rules.
 func (p *Position) IsThreeCheck() bool { return p.Variant == string(VariantThreeCheck) }
+
+// IsKOTH reports whether the position uses King of the Hill rules.
+func (p *Position) IsKOTH() bool { return p.Variant == string(VariantKOTH) }
+
+// IsAtomic reports whether the position uses Atomic chess rules.
+func (p *Position) IsAtomic() bool { return p.Variant == string(VariantAtomic) }
+
+// NewKOTHGame returns a standard start position with King of the Hill rules.
+func NewKOTHGame() Position {
+	p := NewGame()
+	p.Variant = string(VariantKOTH)
+	p.Hash = computeHash(&p)
+	return p
+}
+
+// NewAtomicGame returns a standard start position with Atomic chess rules.
+func NewAtomicGame() Position {
+	p := NewGame()
+	p.Variant = string(VariantAtomic)
+	p.Hash = computeHash(&p)
+	return p
+}
+
+// KOTHWinner reports the side whose king occupies a centre square.
+func (p *Position) KOTHWinner() Color {
+	for _, sq := range KOTHCenterSquares {
+		pc := p.Board[sq]
+		if pc == WK {
+			return White
+		}
+		if pc == BK {
+			return Black
+		}
+	}
+	return 0
+}
+
+// IsKOTHCenter reports whether sq is one of the four centre squares.
+func IsKOTHCenter(sq Square) bool {
+	for _, c := range KOTHCenterSquares {
+		if c == sq {
+			return true
+		}
+	}
+	return false
+}
 
 // CheckCount returns the number of checks delivered by c.
 func (p *Position) CheckCount(c Color) int {

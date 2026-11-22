@@ -132,11 +132,16 @@ func (p *Position) FEN() string {
 	b.WriteString(strconv.Itoa(p.Halfmove))
 	b.WriteByte(' ')
 	b.WriteString(strconv.Itoa(p.Fullmove))
-	if p.Variant == string(VariantThreeCheck) {
+	switch p.Variant {
+	case string(VariantThreeCheck):
 		b.WriteString(" +")
 		b.WriteString(strconv.Itoa(p.WhiteChecks))
 		b.WriteByte('+')
 		b.WriteString(strconv.Itoa(p.BlackChecks))
+	case string(VariantKOTH):
+		b.WriteString(" +koth")
+	case string(VariantAtomic):
+		b.WriteString(" +atomic")
 	}
 	return b.String()
 }
@@ -275,6 +280,12 @@ func FromFEN(fen string) (Position, error) {
 		}
 	}
 	if len(whiteRooks) > 0 || len(blackRooks) > 0 {
+		if seenCastle['K'] || seenCastle['Q'] || seenCastle['k'] || seenCastle['q'] {
+			return p, fmt.Errorf("mixed KQkq and Shredder castling encodings %q", fields[2])
+		}
+		if len(whiteRooks) > 2 || len(blackRooks) > 2 {
+			return p, fmt.Errorf("too many castling rooks in %q", fields[2])
+		}
 		// A single Shredder letter names the rook's file; its side is decided
 		// by comparing that file to the king's file. With two letters the
 		// lower file is queenside, the higher file kingside.
@@ -314,23 +325,29 @@ func FromFEN(fen string) (Position, error) {
 	// Three-Check appends a " +w+b" field recording checks delivered.
 	if len(fields) == 7 {
 		c := fields[6]
-		if len(c) < 3 || c[0] != '+' {
-			return p, fmt.Errorf("invalid three-check counters %q", c)
+		if c == "+koth" {
+			p.Variant = string(VariantKOTH)
+		} else if c == "+atomic" {
+			p.Variant = string(VariantAtomic)
+		} else {
+			if len(c) < 3 || c[0] != '+' {
+				return p, fmt.Errorf("invalid three-check counters %q", c)
+			}
+			parts := strings.Split(c[1:], "+")
+			if len(parts) != 2 {
+				return p, fmt.Errorf("invalid three-check counters %q", c)
+			}
+			w, err1 := strconv.Atoi(parts[0])
+			b, err2 := strconv.Atoi(parts[1])
+			if err1 != nil || err2 != nil || w < 0 || b < 0 || w > ThreeCheckLimit || b > ThreeCheckLimit {
+				return p, fmt.Errorf("invalid three-check counters %q", c)
+			}
+			if len(whiteRooks) > 0 || len(blackRooks) > 0 {
+				return p, fmt.Errorf("mixed chess960 and three-check FEN encodings")
+			}
+			p.WhiteChecks, p.BlackChecks = w, b
+			p.Variant = string(VariantThreeCheck)
 		}
-		parts := strings.Split(c[1:], "+")
-		if len(parts) != 2 {
-			return p, fmt.Errorf("invalid three-check counters %q", c)
-		}
-		w, err1 := strconv.Atoi(parts[0])
-		b, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil || w < 0 || b < 0 || w > ThreeCheckLimit || b > ThreeCheckLimit {
-			return p, fmt.Errorf("invalid three-check counters %q", c)
-		}
-		if len(whiteRooks) > 0 || len(blackRooks) > 0 {
-			return p, fmt.Errorf("mixed chess960 and three-check FEN encodings")
-		}
-		p.WhiteChecks, p.BlackChecks = w, b
-		p.Variant = string(VariantThreeCheck)
 	}
 	if fields[3] == "-" {
 		p.EP = NoSquare

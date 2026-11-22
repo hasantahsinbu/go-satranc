@@ -23,6 +23,9 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		if chess.InCheck(&root) && root.NoLegalMoves() {
 			score = MATE - 1
 		}
+		if w := chess.ThreeCheckResult(&root); w != 0 && w == root.STM.Opponent() {
+			score = MATE - 1
+		}
 		chess.UnmakeMove(&root, moves[0], u)
 		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
 	}

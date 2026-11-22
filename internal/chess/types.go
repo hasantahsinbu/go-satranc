@@ -127,6 +127,12 @@ const (
 	CastleBQ
 )
 
+// explodedCell records one square cleared by an atomic explosion.
+type explodedCell struct {
+	sq    Square
+	piece Piece
+}
+
 // Undo captures everything MakeMove mutates so UnmakeMove can restore it.
 type Undo struct {
 	Captured        Piece
@@ -136,6 +142,8 @@ type Undo struct {
 	PrevHash        uint64
 	PrevWhiteChecks int
 	PrevBlackChecks int
+	exploded        []explodedCell
+	kingExploded    Color
 }
 
 // The eight 0x88 offsets for knight and king moves.
