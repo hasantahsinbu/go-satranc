@@ -25,6 +25,25 @@
   header { display:flex; justify-content:space-between; align-items:center; padding:6px 2px 12px; }
   header > div:last-child { min-width:0; overflow:hidden; }
   .brand { font-weight:800; letter-spacing:.4px; font-size:18px; }
+  .top-nav { display:none; gap:6px; flex-wrap:nowrap; background:var(--panel); border:1px solid var(--line);
+             border-radius:12px; padding:6px; margin:0 0 12px; overflow-x:auto; }
+  .top-nav .nav-item { flex:1 0 auto; width:auto; margin:0; padding:8px 10px; font-size:13px; white-space:nowrap; }
+  .mobile-only { display:none; }
+  .mobile-nav { position:absolute; z-index:40; left:12px; right:12px; top:56px; background:var(--panel);
+                border:1px solid var(--line); border-radius:12px; padding:6px; box-shadow:0 12px 30px #0008; }
+  .mobile-nav .nav-item { display:block; width:100%; margin:2px 0; text-align:left; }
+  .nav-item.active { background:var(--accent); border-color:transparent; color:#fff; }
+  .compact-toolbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
+  .compact-toolbar button { flex:0 0 auto; width:auto; min-width:0; margin:0; padding:7px 10px; font-size:12px; }
+  .compact-toolbar select { flex:0 0 auto; width:auto; min-width:92px; padding:7px 8px; font-size:12px; }
+  @media (min-width:768px){
+    .top-nav { display:flex; }
+    .mobile-nav { display:none !important; }
+  }
+  @media (max-width:767px){
+    .mobile-only { display:inline-flex; }
+    .top-nav { display:none !important; }
+  }
   .brand span { color:var(--accent); }
   .pill { background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:6px 12px; font-size:12px; color:var(--muted);
           min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -60,10 +79,10 @@
     @keyframes lowPulse { 0%,100%{ opacity:1; text-shadow:none; } 50%{ opacity:.55; text-shadow:0 0 12px #ff3b3baa; } }
    /* Fixed geometry: the eval column can never push the board sideways. */
    .board-area { width:100%; max-width:420px; margin:0 auto; display:flex; align-items:stretch; gap:8px; box-sizing:border-box; }
-   .eval-col { flex:0 0 26px; width:26px; min-width:26px; max-width:26px; overflow:hidden; text-align:center; font-variant-numeric:tabular-nums;
+   .eval-col { flex:0 0 26px; width:26px; min-width:26px; max-width:26px; overflow:visible; text-align:center; font-variant-numeric:tabular-nums;
                display:flex; flex-direction:column; gap:4px; align-items:center; box-sizing:border-box; }
-   .eval-text { width:100%; height:16px; font-size:11px; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums;
-                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+   .eval-text { width:38px; margin-left:-6px; height:16px; font-size:10.5px; font-weight:700; color:var(--muted); font-variant-numeric:tabular-nums;
+                letter-spacing:-0.02em; overflow:visible; text-overflow:clip; white-space:nowrap; line-height:16px; }
    .eval-bar { position:relative; width:13px; flex:1; border-radius:7px; background:#292e39; overflow:hidden; box-shadow:inset 0 0 0 1px #ffffff12; }
    .eval-fill { position:absolute; left:0; right:0; bottom:0; background:#f2f4f7; transition:height .35s ease, background .35s ease; }
     .board-wrap { position:relative; display:flex; justify-content:center; flex:1 1 auto; min-width:0; aspect-ratio:1 / 1; }
@@ -249,6 +268,7 @@
   <header>
     <div class="brand">&#9822; go-<span>satranc</span></div>
     <div style="display:flex;gap:6px;align-items:center">
+      <button id="mobileMenuBtn" class="secondary small mobile-only" aria-label="Menü" aria-expanded="false">☰ Menü</button>
       <div id="connPill" class="pill" hidden><span id="connDot" class="dot"></span><span id="connText">Connecting</span></div>
       <div id="openingBadge" class="pill" hidden style="max-width:170px"></div>
       <div id="statusPill" class="pill">New game</div>
@@ -257,6 +277,25 @@
       </button>
     </div>
   </header>
+
+  <nav id="topNav" class="top-nav" aria-label="Ana menü">
+    <button class="nav-item active" data-nav="play">Oyna</button>
+    <button class="nav-item" data-nav="analysis">Analiz</button>
+    <button class="nav-item" data-nav="puzzles">Bulmacalar</button>
+    <button class="nav-item" data-nav="tournaments">Turnuvalar</button>
+    <button class="nav-item" data-nav="editor">Editör</button>
+    <button class="nav-item" data-nav="archive">Arşiv</button>
+    <button class="nav-item" data-nav="settings">Ayarlar</button>
+  </nav>
+  <div id="mobileNav" class="mobile-nav" hidden>
+    <button class="nav-item" data-nav="play">Oyna</button>
+    <button class="nav-item" data-nav="analysis">Analiz</button>
+    <button class="nav-item" data-nav="puzzles">Bulmacalar</button>
+    <button class="nav-item" data-nav="tournaments">Turnuvalar</button>
+    <button class="nav-item" data-nav="editor">Editör</button>
+    <button class="nav-item" data-nav="archive">Arşiv</button>
+    <button class="nav-item" data-nav="settings">Ayarlar</button>
+  </div>
 
   <!-- Main Menu View: the ONLY visible view until a game is started. -->
   <div id="menuView" class="view">
@@ -445,6 +484,9 @@
       </div>
     </div>
 
+    <div id="moveNavCompact" class="compact-toolbar" aria-label="Hamle gezinme"></div>
+    <div id="boardToolsCompact" class="compact-toolbar" aria-label="Tahta araçları"></div>
+
     <div id="puzzlePrompt" class="outcome-strip" hidden><span id="puzzlePromptText">Find the best move</span></div>
     <div class="board-dock">
       <div id="outcomeStrip" class="outcome-strip" aria-live="polite"><span id="outcomeText">White to move</span></div>
@@ -548,6 +590,9 @@
         <button id="analysisNextBtn" class="secondary small" title="İleri">&gt;</button>
         <button id="analysisLastBtn" class="secondary small" title="Sona git">&gt;|</button>
         <button id="analysisResetBtn" class="secondary small">Sıfırla</button>
+        <button id="analysisFlipCompactBtn" class="secondary small">Tahtayı Çevir</button>
+        <button id="analysisArrowsCycleBtn" class="secondary small">Oklar: 3</button>
+        <button id="analysisSoundBtn" class="secondary small">Ses</button>
         <button id="analysisSettingsBtn" class="small">Ayarlar</button>
       </div>
       <div id="analysisSettingsPanel" class="panel" hidden style="margin-top:8px">
@@ -724,6 +769,7 @@
   let config={transportMode:'ably',ablyKeyConfigured:false};
   let lastDrawOffer='', bannerShownForRoom=null, pingTimer=null;
   let gameInitialFen='', finishedGameCapture=null;
+  let lastRenderedMoveCount=-1;
 
   // Centralised application store. Accessors keep the existing functions
   // working while giving every domain a single, explicit reset boundary.
@@ -1883,11 +1929,14 @@
   function renderHistory(opts){
     opts=opts||{};
     const sv=viewState||state, m=sv.moves||[];
+    const currentMoveCount=m.length;
+    // A new move is present only when the count differs from the last render.
+    const movesChanged=currentMoveCount!==lastRenderedMoveCount;
     const prevScroll=historyEl.scrollTop;
     const nearBottom=historyEl.scrollHeight-historyEl.clientHeight-prevScroll<=40;
     const latestPly=!viewState||reviewIndex>=reviewSnapshots.length-1;
     const finished=!!(state&&state.status!=='playing');
-    const autoScroll=!!opts.newMove&&!finished&&nearBottom&&latestPly;
+    const autoScroll=(opts.newMove===undefined?movesChanged:!!opts.newMove)&&!finished&&nearBottom&&latestPly;
     historyEl.innerHTML='';
     for(let i=0;i<m.length;i+=2){
       const row=document.createElement('div'); row.className='hrow';
@@ -1901,6 +1950,7 @@
       row.append(num,w,b); historyEl.appendChild(row);
     }
     historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
+    lastRenderedMoveCount=currentMoveCount;
     const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state&&state.pgn||'';
   }
 
@@ -1928,7 +1978,7 @@
     }
     $('evalText').textContent=label;
     $('evalText').title=title;
-    $('evalMeta').textContent=ev.pending?'analyzing…':(ev.depth?'depth '+ev.depth:'quick');
+    $('evalMeta').textContent=ev.pending?'…':(ev.depth?'d'+ev.depth:'hz');
   }
   function roleText(color,isYou){
     return isYou?('You ('+(color==='w'?'White':'Black')+')'):'Opponent';
@@ -2285,9 +2335,9 @@
       if(ctrl.signal.aborted||!d||!d.ok) return;
       updateAnalysisEval(d.evalCp||0,d.mateIn||0);
       analysisLines=d.lines||[];
-      $('analysisEvalMeta').textContent=analysisArrows?('Motor: '+analysisLines.length+' hat'):'Motor okları kapalı';
+      $('analysisEvalMeta').textContent=analysisArrows?('m'+analysisLines.length):'kapalı';
       renderAnalysisArrows();
-    }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='Motor kullanılamıyor'; }
+    }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='—'; }
   }
   function snapshotFromMove(fen,legalMoves,prev,san){
     return {fen:fen,board:parseFENBoard(fen),legalMoves:legalMoves||[],
@@ -2383,7 +2433,14 @@
   function applyArrowPreference(){
     try{ safeStorageSet('satranc-analysis-arrows',String(analysisArrows)); }catch(e){}
     if($('analysisArrows')) $('analysisArrows').value=String(analysisArrows);
+    const cycle=$('analysisArrowsCycleBtn'); if(cycle) cycle.textContent='Oklar: '+analysisArrows;
     renderAnalysisArrows(); scheduleAnalysis();
+  }
+  function toggleAnalysisSound(){
+    appearance.muted=!appearance.muted;
+    const mute=$('muteSound'); if(mute) mute.checked=!!appearance.muted;
+    syncSoundToggle(); scheduleSave();
+    toast(appearance.muted?'Ses kapalı':'Ses açık');
   }
   async function saveNamedAnalysis(){
     const name=($('analysisSaveName').value||'').trim();
@@ -2581,6 +2638,7 @@
 
   function applyState(s){
     const prevMoves=state?state.moves.length:0;
+    const movesChanged=!!(s&&s.moves.length!==prevMoves);
     state=s;
     if(state.moves.length===0&&state.status==='playing'&&state.fen&&
        String(state.fen).indexOf('optimistic:')!==0) gameInitialFen=state.fen;
@@ -2664,6 +2722,16 @@
       'insufficient material':'Insufficient Material','insufficient material on time':'Draw On Time',
       'game aborted':'Aborted'};
     return (titles[s.status]||'Game Over')+' • '+(reasons[s.resultReason]||s.resultReason||'Result');
+  }
+  function arrangeCompactToolbars(){
+    const nav=$('moveNavCompact'), tools=$('boardToolsCompact');
+    if(!nav||!tools) return;
+    ['reviewFirst','reviewPrev','reviewNext','reviewLast'].forEach(id=>{
+      const el=$(id); if(el&&el.parentElement!==nav) nav.appendChild(el);
+    });
+    ['flipBtn','arrowModeBtn','soundToggleBtn','newGameBtn'].forEach(id=>{
+      const el=$(id); if(el&&el.parentElement!==tools) tools.appendChild(el);
+    });
   }
   function setDock(postGame){
     $('inGameControls').classList.toggle('active',!postGame);
@@ -2855,7 +2923,15 @@
   });
 
   async function commitDrag(from,to){
-    if(mode==='analysis'){ analysisSelected=null; await analysisMove(from,to); return; }
+    if(mode==='analysis'){
+      const snap=analysisSnap();
+      const srcPc=snap?(snap.board[idxOf(from)]||0):0;
+      const rank=parseInt(String(to).slice(1),10);
+      const promo=Math.abs(srcPc)===1&&(rank===1||rank===8)?'q':'';
+      analysisSelected=null;
+      await analysisMove(from,to,promo);
+      return;
+    }
     if(moveInFlight) return;
     if(!state||state.status!=='playing'||viewState) return;
     if(mode==='online'&&roomState&&!roomState.matchStarted) return;
@@ -2968,7 +3044,66 @@
   window.addEventListener('blur',()=>{
     if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
     if(dragState) cancelDrag();
+    if(analysisDrag) analysisDrag=null;
   });
+
+  // The live analysis board has its own input bindings so it can be driven
+  // for both colours independently of the live game's seat/colour flags.
+  let analysisDrag=null;
+  const analysisBoardEl=$('analysisBoard');
+  if(analysisBoardEl){
+    analysisBoardEl.addEventListener('click',e=>{
+      if(suppressClick){ suppressClick=false; return; }
+      if(mode!=='analysis') return;
+      const cell=e.target.closest('.sq'); if(!cell) return;
+      handleAnalysisTap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
+    });
+    analysisBoardEl.addEventListener('contextmenu',e=>{
+      e.preventDefault();
+      if(mode!=='analysis') return;
+      analysisSelected=null; analysisDrag=null; renderLiveBoard();
+    });
+    analysisBoardEl.addEventListener('pointerdown',e=>{
+      if(mode!=='analysis'||analysisDrag) return;
+      if(e.pointerType==='mouse'&&e.button!==0) return;
+      const cell=e.target.closest('.sq'); if(!cell) return;
+      const snap=analysisSnap(); if(!snap) return;
+      const from=cell.dataset.sq, pc=snap.board[idxOf(from)]||0;
+      const turn=(snap.fen.split(' ')[1]||'w');
+      if((turn==='w')!==(pc>0)) return;
+      if(!(snap.legalMoves||[]).some(m=>m.from===from)) return;
+      analysisDrag={from:from,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,ghost:null};
+      try{ analysisBoardEl.setPointerCapture(e.pointerId); }catch(err){}
+    });
+    analysisBoardEl.addEventListener('pointermove',e=>{
+      if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
+      const dx=e.clientX-analysisDrag.x, dy=e.clientY-analysisDrag.y;
+      if(!analysisDrag.moved&&Math.hypot(dx,dy)<CONFIG.ui.dragThreshold) return;
+      if(!analysisDrag.moved){
+        analysisDrag.moved=true;
+        const snap=analysisSnap();
+        const ghost=document.createElement('div'); ghost.className='drag-ghost';
+        ghost.appendChild(makePieceEl(snap?snap.board[idxOf(analysisDrag.from)]||0:1));
+        document.body.appendChild(ghost); analysisDrag.ghost=ghost;
+      }
+      analysisDrag.ghost.style.left=(e.clientX-26)+'px';
+      analysisDrag.ghost.style.top=(e.clientY-26)+'px';
+    });
+    analysisBoardEl.addEventListener('pointerup',async e=>{
+      if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
+      const drag=analysisDrag; analysisDrag=null;
+      try{ analysisBoardEl.releasePointerCapture(drag.id); }catch(err){}
+      if(drag.ghost) drag.ghost.remove();
+      if(!drag.moved) return;
+      suppressClick=true;
+      setTimeout(()=>{ suppressClick=false; },CONFIG.timers.suppressClick);
+      const under=document.elementFromPoint(e.clientX,e.clientY);
+      const cell=under&&under.closest?under.closest('.sq'):null;
+      if(cell&&cell.dataset.sq) await commitDrag(drag.from,cell.dataset.sq);
+    });
+    analysisBoardEl.addEventListener('pointercancel',()=>{ analysisDrag=null; });
+    analysisBoardEl.addEventListener('lostpointercapture',()=>{ analysisDrag=null; });
+  }
 
   function closePromo(){
     pendingPromo=null; promoModal.hidden=true;
@@ -3928,6 +4063,52 @@
   $('reviewNext').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
   $('analyzePostBtn').addEventListener('click',openAnalysisFromGame);
   $('menuAnalysisBtn').addEventListener('click',()=>openLiveAnalysis());
+
+  function setActiveNav(key){
+    document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.nav===key));
+  }
+  function closeMobileNav(){
+    const m=$('mobileNav'); if(!m) return;
+    m.hidden=true;
+    const b=$('mobileMenuBtn'); if(b) b.setAttribute('aria-expanded','false');
+  }
+  function navigateTo(key){
+    closeMobileNav();
+    setActiveNav(key);
+    switch(key){
+      case 'play':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        window.scrollTo({top:0,behavior:'smooth'}); break;
+      case 'analysis': openLiveAnalysis(); break;
+      case 'puzzles':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        $('puzzleBtn').click(); break;
+      case 'tournaments':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        const ap=$('arenaPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'}); break;
+      case 'editor':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        openEditor(); break;
+      case 'archive':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        renderArchive();
+        const ar=$('archivePanel'); if(ar) ar.scrollIntoView({behavior:'smooth',block:'start'}); break;
+      case 'settings': openThemeModal(); break;
+    }
+  }
+  document.querySelectorAll('.nav-item').forEach(btn=>{
+    btn.addEventListener('click',()=>navigateTo(btn.dataset.nav));
+  });
+  if($('mobileMenuBtn')) $('mobileMenuBtn').addEventListener('click',e=>{
+    e.stopPropagation();
+    const m=$('mobileNav'); if(!m) return;
+    m.hidden=!m.hidden;
+    $('mobileMenuBtn').setAttribute('aria-expanded',String(!m.hidden));
+  });
+  document.addEventListener('click',e=>{
+    const m=$('mobileNav'); if(!m||m.hidden) return;
+    if(!m.contains(e.target)&&e.target!==$('mobileMenuBtn')) closeMobileNav();
+  });
   $('analysisLoadLiveBtn').addEventListener('click',()=>{
     const raw=$('analysisPgn').value.trim(), fen=$('analysisFen').value.trim();
     const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):
@@ -3953,6 +4134,9 @@
   });
   $('analysisArrows').addEventListener('change',e=>{ analysisArrows=parseInt(e.target.value,10)||0; applyArrowPreference(); });
   $('analysisFlipBtn').addEventListener('click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+  $('analysisFlipCompactBtn').addEventListener('click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+  $('analysisArrowsCycleBtn').addEventListener('click',()=>{ analysisArrows=(analysisArrows+1)%4; applyArrowPreference(); });
+  $('analysisSoundBtn').addEventListener('click',toggleAnalysisSound);
   $('analysisSaveBtn').addEventListener('click',saveNamedAnalysis);
   renderEcoStats();
   $('reviewLast').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
@@ -4117,7 +4301,7 @@
       if(updated) recomputeBadges();
       // Review snapshots own the eval bar while the user is stepping plies.
       if(viewState) return;
-      if(d.evaluation.pending){ $('evalMeta').textContent='analyzing…'; return; }
+      if(d.evaluation.pending){ $('evalMeta').textContent='…'; return; }
       state.evaluation=d.evaluation;
       renderEval(d.evaluation);
     }catch(e){}
@@ -4148,6 +4332,8 @@
   },CONFIG.timers.pollRoom);
 
   async function init(){
+    arrangeCompactToolbars();
+    const arrowCycle=$('analysisArrowsCycleBtn'); if(arrowCycle) arrowCycle.textContent='Oklar: '+analysisArrows;
     showMenu();
     installPieceSymbols();
     await loadAppearance();
