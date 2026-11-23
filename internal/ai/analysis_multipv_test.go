@@ -30,6 +30,19 @@ func TestAnalyzePositionMultiPV(t *testing.T) {
 	}
 }
 
+func TestAnalyzePositionWhitePerspective(t *testing.T) {
+	// Black to move while Black is up a rook: scores must be negative from
+	// White's perspective, not flipped by the side to move.
+	p, err := chess.FromFEN("4k3/8/8/8/8/8/8/r3K3 b - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := AnalyzePosition(&p, "standard", 1, 100*time.Millisecond)
+	if len(r.Lines) == 0 || r.EvalCp >= 0 {
+		t.Fatalf("expected negative White-perspective score, got %+v", r)
+	}
+}
+
 func TestAnalyzePositionClampsMultiPV(t *testing.T) {
 	p := chess.NewGame()
 	r := AnalyzePosition(&p, "standard", 99, 40*time.Millisecond)

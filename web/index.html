@@ -138,6 +138,9 @@
    .move-badge.best { color:#8ce7b6; } .move-badge.good { color:#b6e3ff; }
    .move-badge.inaccuracy { color:#ffe08a; } .move-badge.mistake { color:#ffb06b; } .move-badge.blunder { color:#ff7b7b; }
    .hrow.active-move { background:#5b8cff33; }
+   .hrow .move-cell { cursor:pointer; border-radius:4px; padding:1px 4px; }
+   .hrow .move-cell:hover { background:#ffffff16; }
+   .hrow .move-cell.active-move { background:#5b8cff55; color:#fff; }
    .drag-ghost { position:fixed; z-index:80; pointer-events:none; width:52px; height:52px; opacity:.9; filter:drop-shadow(0 6px 10px #000a); }
    .drag-ghost svg, .drag-ghost img { width:100%; height:100%; object-fit:contain; }
    .reaction-bar { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:10px; }
@@ -469,7 +472,7 @@
         <div class="eval-col">
           <div id="evalText" class="eval-text">0.0</div>
           <div id="evalBar" class="eval-bar"><div id="evalFill" class="eval-fill"></div></div>
-          <div id="evalMeta" class="eval-text">analyzing…</div>
+          <div id="evalMeta" class="eval-text">…</div>
         </div>
         <div class="board-wrap"><div id="board" class="board"></div><svg id="boardOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       </div>
@@ -569,12 +572,12 @@
         <button id="analysisMenuBtn" class="secondary small">Menü</button>
       </div>
       <div class="game-surface" style="margin-top:8px">
-        <div class="player-bar"><span class="player-role" id="analysisTopLabel">Siyah</span><span id="analysisEvalTextTop" class="pill">0.0</span></div>
+        <div class="player-bar"><span class="player-role" id="analysisTopLabel">Siyah</span></div>
         <div class="board-area">
           <div class="eval-col">
             <div id="analysisEvalText" class="eval-text">0.0</div>
             <div id="analysisEvalBar" class="eval-bar"><div id="analysisEvalFill" class="eval-fill"></div></div>
-            <div id="analysisEvalMeta" class="eval-text">analiz…</div>
+            <div id="analysisEvalMeta" class="eval-text">…</div>
           </div>
           <div class="board-wrap">
             <div id="analysisBoard" class="board"></div>
@@ -1926,6 +1929,22 @@
     badge.textContent=snap.badge;
     return badge;
   }
+  function jumpToPly(ply){
+    if(!ply) return;
+    if(mode==='analysis'){ setAnalysisIndex(ply); return; }
+    if(reviewSnapshots.length>=ply) setReviewIndex(ply);
+  }
+  function moveCell(text,ply,active,badge){
+    const cell=document.createElement('span');
+    cell.className='move-cell'+(active?' active-move':'');
+    cell.textContent=text||'';
+    if(badge) cell.appendChild(badge);
+    if(text){
+      cell.title='Hamle '+ply+' — git';
+      cell.addEventListener('click',()=>jumpToPly(ply));
+    }
+    return cell;
+  }
   function renderHistory(opts){
     opts=opts||{};
     const sv=viewState||state, m=sv.moves||[];
@@ -1941,12 +1960,8 @@
     for(let i=0;i<m.length;i+=2){
       const row=document.createElement('div'); row.className='hrow';
       const num=document.createElement('span'); num.className='num'; num.textContent=(i/2+1)+'.';
-      const w=document.createElement('span'); w.textContent=m[i]||'';
-      if(reviewIndex===i+1) w.classList.add('active-move');
-      const wb=moveBadge(i+1); if(wb) w.appendChild(wb);
-      const b=document.createElement('span'); b.textContent=m[i+1]||'';
-      if(reviewIndex===i+2) b.classList.add('active-move');
-      const bb=moveBadge(i+2); if(bb) b.appendChild(bb);
+      const w=moveCell(m[i]||'',i+1,reviewIndex===i+1,moveBadge(i+1));
+      const b=moveCell(m[i+1]||'',i+2,reviewIndex===i+2,moveBadge(i+2));
       row.append(num,w,b); historyEl.appendChild(row);
     }
     historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
@@ -1954,31 +1969,36 @@
     const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state&&state.pgn||'';
   }
 
-  function renderEval(override){
-    const ev=override||(state&&state.evaluation)||{centipawns:0,mate:0};
-    const fill=$('evalFill');
-    const whiteBottom=orientation!=='b';
+  function evalLabel(cp,mate){
+    if(mate) return (mate>0?'M':'-M')+Math.abs(mate);
+    const v=(cp||0)/100;
+    return Math.abs(v)<0.05?'0.0':(v>0?'+':'')+v.toFixed(1);
+  }
+  // White-perspective evaluation -> sigmoid win percentage, clamped to 5..95%.
+  function whiteWinPct(cp,mate){
+    if(mate>0) return 100;
+    if(mate<0) return 0;
+    const pct=50+50*(2/(1+Math.exp(-0.004*(cp||0)))-1);
+    return Math.max(5,Math.min(95,pct));
+  }
+  function applyEvalBar(fill,cp,mate,whiteBottom){
+    if(!fill) return;
     fill.style.top=whiteBottom?'auto':'0';
     fill.style.bottom=whiteBottom?'0':'auto';
-    let label, title;
-    if(ev.mate){
-      const whiteMates=ev.mate>0;
-      label=(whiteMates?'M':'-M')+Math.abs(ev.mate);
-      title=(whiteMates?'White':'Black')+' mates in '+Math.abs(ev.mate)+' moves';
+    if(mate){
       fill.style.height='100%';
-      fill.style.background=whiteMates?'#ffffff':'#07080b';
+      fill.style.background=mate>0?'#f2f4f7':'#07080b';
     }else{
-      const cp=ev.centipawns||0;
-      const pct=Math.max(CONFIG.eval.minPct,Math.min(CONFIG.eval.maxPct,100/(1+Math.exp(-cp/CONFIG.eval.divisor))));
-      const v=cp/100;
-      label=Math.abs(v)<0.05?'0.0':(v>0?'+':'')+v.toFixed(1);
-      title=label+' (White perspective)';
+      fill.style.height=whiteWinPct(cp,0)+'%';
       fill.style.background='#f2f4f7';
-      fill.style.height=pct+'%';
     }
-    $('evalText').textContent=label;
-    $('evalText').title=title;
-    $('evalMeta').textContent=ev.pending?'…':(ev.depth?'d'+ev.depth:'hz');
+  }
+  function renderEval(override){
+    const ev=override||(state&&state.evaluation)||{centipawns:0,mate:0};
+    const label=evalLabel(ev.centipawns||0,ev.mate||0);
+    applyEvalBar($('evalFill'),ev.centipawns||0,ev.mate||0,orientation!=='b');
+    const text=$('evalText'); if(text){ text.textContent=label; text.title=label+' (White perspective)'; }
+    const meta=$('evalMeta'); if(meta) meta.textContent=ev.pending?'…':(ev.depth?'d'+ev.depth:'hz');
   }
   function roleText(color,isYou){
     return isYou?('You ('+(color==='w'?'White':'Black')+')'):'Opponent';
@@ -2206,6 +2226,7 @@
   // -------------------------------------------------------------------------
   let analysis=null, analysisOrientation='w', analysisSelected=null;
   let analysisAbort=null, analysisTimer=null, analysisArrows=3, analysisLines=[];
+  let lastRenderedAnalysisMoveCount=-1;
   try{ analysisArrows=Math.max(0,Math.min(3,parseInt(safeStorageGet('satranc-analysis-arrows')||'3',10)||0)); }catch(e){}
 
   function extractPgnMoves(pgn){
@@ -2292,30 +2313,27 @@
   }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
+    const count=analysis.snapshots.length-1;
+    const prevScroll=host.scrollTop;
+    const nearBottom=host.scrollHeight-host.clientHeight-prevScroll<=40;
+    const grew=count!==lastRenderedAnalysisMoveCount;
     host.innerHTML='';
-    analysis.snapshots.slice(1).forEach((snap,i)=>{
+    for(let ply=1;ply<analysis.snapshots.length;ply+=2){
       const row=document.createElement('div'); row.className='hrow';
-      row.style.gridTemplateColumns='34px 1fr';
-      const num=document.createElement('span'); num.className='num'; num.textContent=String(Math.floor(i/2)+1)+(i%2===0?'.':'…');
-      const mv=document.createElement('span'); mv.textContent=snap.san||'';
-      if(i+1===analysis.index) row.classList.add('active-move');
-      row.onclick=()=>setAnalysisIndex(i+1);
-      row.append(num,mv); host.appendChild(row);
-    });
-    $('analysisStatus').textContent=analysis.index===0?'Başlangıç pozisyonu':'Hamle '+(analysis.index)+' / '+(analysis.snapshots.length-1);
+      const num=document.createElement('span'); num.className='num'; num.textContent=((ply+1)/2)+'.';
+      const white=analysis.snapshots[ply], black=analysis.snapshots[ply+1];
+      const w=moveCell(white&&white.san||'',ply,analysis.index===ply);
+      const b=moveCell(black&&black.san||'',ply+1,analysis.index===ply+1);
+      row.append(num,w,b); host.appendChild(row);
+    }
+    host.scrollTop=(grew&&nearBottom)?host.scrollHeight:prevScroll;
+    lastRenderedAnalysisMoveCount=count;
+    $('analysisStatus').textContent=analysis.index===0?'Başlangıç pozisyonu':'Hamle '+(analysis.index)+' / '+count;
   }
   function updateAnalysisEval(cp,mate){
-    const text=mate?('M'+Math.abs(mate)):(cp/100).toFixed(1);
-    const top=mate?('Mat '+mate):(cp/100).toFixed(1);
-    const te=$('analysisEvalText'); if(te) te.textContent=text;
-    const tt=$('analysisEvalTextTop'); if(tt) tt.textContent=top;
-    const fill=$('analysisEvalFill');
-    if(fill){
-      const whiteBottom=analysisOrientation!=='b';
-      fill.style.top=whiteBottom?'auto':'0'; fill.style.bottom=whiteBottom?'0':'auto';
-      const pct=Math.max(2,Math.min(98,50-cp/20));
-      fill.style.height=Math.abs(50-pct)+'%';
-    }
+    const label=evalLabel(cp,mate);
+    const te=$('analysisEvalText'); if(te){ te.textContent=label; te.title=label+' (White perspective)'; }
+    applyEvalBar($('analysisEvalFill'),cp,mate,analysisOrientation!=='b');
   }
   function scheduleAnalysis(){
     if(analysisAbort){ analysisAbort.abort(); analysisAbort=null; }

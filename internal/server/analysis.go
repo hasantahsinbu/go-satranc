@@ -254,7 +254,8 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	pos := start.Clone()
 	plies := make([]AnalyzePly, 0, len(tokens))
 	var whiteLosses, blackLosses []int
-	prev := evalCP(&pos, cfg, budget)
+	prevEval := evalPosition(&pos, cfg, budget)
+	prev := prevEval.Centipawns
 	for i, tok := range tokens {
 		mv, ok := matchMove(&pos, tok)
 		if !ok {
@@ -265,7 +266,8 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		uci := moveToUCI(mv)
 		mover := pos.STM
 		chess.MakeMove(&pos, mv)
-		cur := evalCP(&pos, cfg, budget)
+		curEval := evalPosition(&pos, cfg, budget)
+		cur := curEval.Centipawns
 		best := ai.SearchDetailed(pos, cfg, time.Now().Add(budget), nil)
 		bestUCI, bestSAN := "", ""
 		if bm, ok := parseUCIMove(&pos, moveToUCI(best.Move)); ok {
@@ -288,7 +290,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		}
 		plies = append(plies, AnalyzePly{
 			Ply: i + 1, Move: uci, SAN: san, Color: colorName(mover), FEN: pos.FEN(),
-			Centipawns: cur, Mate: 0,
+			Centipawns: cur, Mate: curEval.Mate,
 			BestMoveUCI: bestUCI, BestMoveSAN: bestSAN,
 			Classification: classifyMove(loss), Loss: loss,
 		})
@@ -315,7 +317,10 @@ func moveToUCI(m chess.Move) string {
 	return s
 }
 
-func evalCP(p *chess.Position, cfg ai.Level, budget time.Duration) int {
+// evalPosition always returns a White-perspective evaluation. ai.Analyze
+// already normalises the search score through FromScore; keeping the full
+// Evaluation lets callers report mate signs as well as centipawns.
+func evalPosition(p *chess.Position, cfg ai.Level, budget time.Duration) ai.Evaluation {
 	ev, _ := ai.Analyze(*p, cfg, time.Now().Add(budget), nil)
-	return ev.Centipawns
+	return ev
 }
