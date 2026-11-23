@@ -679,14 +679,21 @@
   async function initAnalysis(){
     if(!document.body||document.body.dataset.page!=='analysis') return;
     mode='analysis';
+    const main=$('game'); if(main) main.hidden=false;
+    const panel=$('analysisView'); if(panel) panel.hidden=false;
+    const menu=$('menuView'); if(menu) menu.hidden=true;
     const cycle=$('analysisArrowsCycleBtn'); if(cycle) cycle.textContent='Oklar: '+analysisArrows;
     bindAnalysisControls();
     await resetLiveAnalysis('standard');
     let handoff=null;
-    try{ handoff=JSON.parse(sessionStorage.getItem('gs-analysis-handoff')||'null'); }catch(e){}
-    if(handoff&&(handoff.moves||[]).length){
-      await loadLiveFromMoves(handoff.moves,handoff.variant||'standard',handoff.fen||'',handoff.pgn||'');
-      try{ sessionStorage.removeItem('gs-analysis-handoff'); }catch(e){}
+    try{ handoff=JSON.parse(sessionStorage.getItem('pendingAnalysisGame')||'null'); }catch(e){}
+    if(handoff){
+      const moves=(handoff.moves||[]).slice();
+      if(moves.length||handoff.pgn){
+        await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'');
+        await analysisStepEnd();
+      }
+      try{ sessionStorage.removeItem('pendingAnalysisGame'); }catch(e){}
     }
   }
   initAnalysis();

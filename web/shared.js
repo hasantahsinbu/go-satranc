@@ -975,7 +975,7 @@
   }
 
   function openThemeModal(){ const m=$('themeModal'); if(!m){ window.location.href='/settings'; return; } m.hidden=false; applyTheme(); const b=$('themeCloseBtn'); if(b) b.focus(); }
-  function closeThemeModal(){ const m=$('themeModal'); if(m) m.hidden=true; }
+  function closeThemeModal(){ if(PAGE==='settings'){ window.location.href='/'; return; } const m=$('themeModal'); if(m) m.hidden=true; }
 
   // Exactly one of the two views is ever displayed.
   function showMenu(){
@@ -1579,18 +1579,20 @@
     const handoff={
       moves:(captured.moves&&captured.moves.length?captured.moves:(state&&state.moves||[])).slice(),
       variant:captured.variant||(state&&state.variant)||'standard',
-      fen:captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'',
-      pgn:captured.pgn||(state&&state.pgn)||''
+      startFen:captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'',
+      pgn:captured.pgn||(state&&state.pgn)||'',
+      whiteName:'White',blackName:'Black'
     };
-    try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+    try{ sessionStorage.setItem('pendingAnalysisGame',JSON.stringify(handoff)); }catch(e){}
     window.location.href='/analysis';
   }
 
   function launchArchiveAnalysis(g){
     if(!g) return;
     const handoff={moves:(g.moves||[]).slice(),variant:g.variant||'standard',
-      fen:g.fen||pgnStartFen(g.pgn)||'',pgn:g.pgn||''};
-    try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+      startFen:g.fen||pgnStartFen(g.pgn)||'',pgn:g.pgn||'',
+      whiteName:'White',blackName:'Black'};
+    try{ sessionStorage.setItem('pendingAnalysisGame',JSON.stringify(handoff)); }catch(e){}
     window.location.href='/analysis';
   }
   function loadArchivedGame(g){
@@ -3019,8 +3021,8 @@
       toast('PGN downloaded');
     }catch(e){ toast('Download unavailable'); }
   });
-  $('ablyKey').value=safeStorageGet('satranc-ably-key')||'';
-  on('ablyKey', 'change',()=>safeStorageSet('satranc-ably-key',$('ablyKey').value.trim()));
+  const ablyKeyEl=$('ablyKey'); if(ablyKeyEl){ ablyKeyEl.value=safeStorageGet('satranc-ably-key')||''; }
+  on('ablyKey', 'change',()=>{ const el=$('ablyKey'); if(el) safeStorageSet('satranc-ably-key',el.value.trim()); });
 
   // Review, PGN, reactions and session controls.
   function reviewable(){ return state&&state.status!=='playing'&&reviewSnapshots.length>1; }
@@ -3318,8 +3320,9 @@
     on('editorAnalyzeBtn','click',()=>{
       const fen=$('editorFen').value.trim();
       if(!fen){ toast('FEN gerekli'); return; }
-      const handoff={moves:[],variant:$('editorVariant').value||'standard',fen:fen,pgn:''};
-      try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+      const handoff={moves:[],variant:$('editorVariant').value||'standard',startFen:fen,pgn:'',
+        whiteName:'White',blackName:'Black'};
+      try{ sessionStorage.setItem('pendingAnalysisGame',JSON.stringify(handoff)); }catch(e){}
       window.location.href='/analysis';
     });
   }
