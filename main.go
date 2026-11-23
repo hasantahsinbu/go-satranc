@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -100,44 +99,7 @@ func main() {
 		w.Header().Set("Service-Worker-Allowed", "/")
 		_, _ = w.Write([]byte(serviceWorkerJS))
 	})
-	pages := map[string]string{
-		"/": "/web/index.html", "/analysis": "/web/analysis.html",
-		"/puzzles": "/web/puzzles.html", "/tournaments": "/web/tournaments.html",
-		"/editor": "/web/editor.html", "/archive": "/web/archive.html",
-		"/settings": "/web/settings.html",
-	}
-	for route, file := range pages {
-		r, f := route, file
-		mux.HandleFunc(r, func(w http.ResponseWriter, req *http.Request) {
-			if r != "/" && req.URL.Path != r {
-				http.NotFound(w, req)
-				return
-			}
-			data, err := webFS.ReadFile(f)
-			if err != nil {
-				http.Error(w, "page not found", http.StatusNotFound)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(data)
-		})
-	}
-	for _, asset := range []string{"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js"} {
-		a := asset
-		mux.HandleFunc(a, func(w http.ResponseWriter, req *http.Request) {
-			data, err := webFS.ReadFile("/web" + a)
-			if err != nil {
-				http.NotFound(w, req)
-				return
-			}
-			if strings.HasSuffix(a, ".css") {
-				w.Header().Set("Content-Type", "text/css; charset=utf-8")
-			} else {
-				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-			}
-			_, _ = w.Write(data)
-		})
-	}
+	mux.Handle("/", server.NewWebRouter(webFS))
 	mux.Handle("/api/", server.APIHandler(mgr))
 	srv := &http.Server{Addr: addr, Handler: mux}
 	go func() {

@@ -1,0 +1,49 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+)
+
+func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
+	router := NewWebRouter(os.DirFS("../.."))
+	routes := []string{
+		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings",
+		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
+		"/editor.html", "/archive.html", "/settings.html",
+		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js",
+	}
+	for _, route := range routes {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: got %d, want 200", route, rec.Code)
+		}
+		if rec.Body.Len() == 0 {
+			t.Errorf("%s: empty body", route)
+		}
+	}
+}
+
+func TestWebRouterMIMEAnd404(t *testing.T) {
+	router := NewWebRouter(os.DirFS("../.."))
+	cases := map[string]string{
+		"/":           "text/html; charset=utf-8",
+		"/shared.css": "text/css; charset=utf-8",
+		"/shared.js":  "application/javascript; charset=utf-8",
+	}
+	for route, want := range cases {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if got := rec.Header().Get("Content-Type"); got != want {
+			t.Errorf("%s: content-type %q, want %q", route, got, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing.html", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing asset: got %d, want 404", rec.Code)
+	}
+}
