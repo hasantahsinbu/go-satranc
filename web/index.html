@@ -99,6 +99,9 @@
                      transition:color .25s ease, border-color .25s ease; }
     .outcome-strip.finished { color:var(--accent); border-color:var(--accent); }
     .outcome-strip.draw { color:var(--muted); }
+    .eval-chart { display:flex; align-items:flex-end; gap:1px; height:56px; margin-top:8px; padding:4px; border:1px solid var(--line); border-radius:8px; background:#131720; overflow:hidden; }
+    .eval-chart .bar { flex:1 1 0; min-width:2px; background:var(--accent); opacity:.8; border-radius:2px 2px 0 0; }
+    .eval-chart .bar.black { background:#e06c75; }
     .action-dock { position:relative; width:100%; min-height:42px; margin-top:8px; }
     .action-row { position:absolute; inset:0; display:flex; flex-wrap:wrap; gap:8px; align-content:center;
                   opacity:0; pointer-events:none; transition:opacity .25s ease; }
@@ -292,6 +295,7 @@
       <button id="startBtn">Start game vs AI</button>
       <button id="editorBtn" class="secondary">Board Editor</button>
       <button id="puzzleBtn" class="secondary">Tactical Puzzles</button>
+      <button id="puzzleRushBtn" class="secondary">Puzzle Rush (3 min)</button>
 
       <div class="divider"></div>
       <h2>Play with Friend (Online)</h2>
@@ -324,6 +328,23 @@
       <h2>Public tables</h2>
       <div id="lobbyList" class="muted">Loading…</div>
       <button id="lobbyRefreshBtn" class="secondary small" style="margin-top:8px">Refresh lobby</button>
+    </section>
+    <section id="analysisPanel" class="panel">
+      <h2>Analysis Studio</h2>
+      <p class="muted">Load a game from your archive, paste a PGN, or enter a FEN and run engine analysis.</p>
+      <textarea id="analysisPgn" spellcheck="false" placeholder="Paste PGN or a comma-separated UCI move list…" style="min-height:70px"></textarea>
+      <label for="analysisFen">Starting FEN (optional)</label>
+      <input id="analysisFen" spellcheck="false" placeholder="Leave blank for the standard start">
+      <div class="row" style="margin-top:8px">
+        <button id="analysisRunBtn">Run Analysis</button>
+        <button id="analysisArchiveBtn" class="secondary small">Load last archived game</button>
+      </div>
+      <div id="analysisSummary" class="muted" style="margin-top:8px"></div>
+      <div id="analysisChart" class="eval-chart" hidden></div>
+      <div id="analysisMoves" class="history" style="margin-top:8px"></div>
+      <div class="divider"></div>
+      <h3>ECO Opening Statistics</h3>
+      <div id="ecoStatsTable" class="muted">No games recorded yet</div>
     </section>
     <section id="archivePanel" class="panel">
       <h2>Recent games <span id="archiveCount" class="muted"></span></h2>
@@ -418,6 +439,7 @@
         </div>
         <div id="postGameControls" class="action-row">
           <button id="rematchBtn" class="primary-action">Rematch</button>
+          <button id="analyzePostBtn" class="secondary">Analiz Et</button>
           <button id="copyPgnPostBtn" class="secondary">Copy PGN</button>
           <button id="downloadPgnBtn" class="secondary">Download .pgn</button>
           <button id="newGamePostBtn" class="secondary">New Game</button>
@@ -427,6 +449,7 @@
       <div id="puzzleBar" class="review-bar" hidden>
         <button id="puzzleHintBtn" class="secondary">Hint</button>
         <span id="puzzleStats" class="review-label">0 solved</span>
+        <span id="rushStats" class="pill" hidden>3:00 · 0/3 ✕</span>
         <button id="puzzleRetryBtn" class="secondary small">Retry</button>
         <button id="puzzleNextBtn" class="small">Next Puzzle</button>
       </div>
@@ -2037,6 +2060,83 @@
       });
     }catch(e){ host.textContent='Archive unavailable'; }
   }
+  // -------------------------------------------------------------------------
+  // Analysis Studio (server engine + interactive review)
+  // -------------------------------------------------------------------------
+  let analysisResult=null;
+  async function renderEcoStats(){
+    const host=$('ecoStatsTable'); if(!host) return;
+    try{
+      const db=await openThemeDB();
+      if(!db){ host.textContent='Statistics unavailable'; return; }
+      const all=await idbDone(db.transaction('ecoStats','readonly').objectStore('ecoStats').getAll());
+      if(!all.length){ host.textContent='No games recorded yet'; return; }
+      all.sort((a,b)=>(b.w+b.d+b.l)-(a.w+a.d+a.l));
+      host.innerHTML='';
+      all.slice(0,12).forEach(s=>{
+        const total=s.w+s.d+s.l||1;
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const pct=v=>Math.round(v/total*100)+'%';
+        const info=document.createElement('span');
+        info.textContent=(s.eco||'—')+' '+(s.name||'')+' · W '+pct(s.w)+' D '+pct(s.d)+' L '+pct(s.l);
+        row.appendChild(info); host.appendChild(row);
+      });
+    }catch(e){ host.textContent='Statistics unavailable'; }
+  }
+  function renderAnalysisResult(r){
+    analysisResult=r;
+    const summary=$('analysisSummary');
+    if(!r||!r.ok){ summary.textContent=r&&r.error||'Analysis failed'; return; }
+    summary.textContent='White accuracy '+r.whiteAccuracy.toFixed(1)+'%  ·  Black accuracy '+r.blackAccuracy.toFixed(1)+'%  ·  '+(r.plies||[]).length+' plies';
+    const chart=$('analysisChart'); chart.innerHTML=''; chart.hidden=false;
+    const max=Math.max(200,...(r.plies||[]).map(p=>Math.min(Math.abs(p.centipawns),800)));
+    (r.plies||[]).forEach(p=>{
+      const bar=document.createElement('div'); bar.className='bar'+(p.color==='b'?' black':'');
+      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(p.centipawns),800)/max*100))+'%';
+      bar.title='Move '+(p.ply)+' '+p.san+': '+(p.centipawns/100).toFixed(2);
+      chart.appendChild(bar);
+    });
+    const list=$('analysisMoves'); list.innerHTML='';
+    (r.plies||[]).forEach(p=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='32px 1fr 1fr 56px';
+      const badge=p.classification?document.createElement('span'):document.createElement('span');
+      badge.textContent=p.classification||'';
+      badge.className='move-badge '+(p.classification==='??'?'blunder':p.classification==='?'?'mistake':p.classification==='?!'?'inaccuracy':'best');
+      const mv=document.createElement('span'); mv.textContent=p.san;
+      const best=document.createElement('span'); best.className='muted'; best.textContent=p.bestMoveSan||'';
+      const cp=document.createElement('span'); cp.textContent=(p.centipawns/100).toFixed(2);
+      row.append(badge,mv,best,cp); list.appendChild(row);
+    });
+  }
+  async function runAnalysis(pgn,fen,variant,moves){
+    try{
+      const d=await api('/api/analyze',{pgn:pgn,fen:fen,variant:variant||'standard',moves:moves||[],budgetMs:25});
+      renderAnalysisResult(d); return d;
+    }catch(e){ renderAnalysisResult({ok:false,error:'Analysis request failed'}); }
+  }
+  async function loadArchivedAnalysis(){
+    try{
+      const db=await openThemeDB();
+      if(!db) return;
+      const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+      if(!all.length){ toast('No archived games'); return; }
+      all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+      const g=all[0];
+      $('analysisPgn').value=g.pgn||g.moves.join(' ');
+      $('analysisFen').value='';
+      await runAnalysis(g.pgn||g.moves.join(' '),g.fen||'',g.variant||'standard');
+    }catch(e){ toast('Could not load archive'); }
+  }
+  function openAnalysisFromGame(){
+    showMenu();
+    const ap=$('analysisPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'});
+    $('analysisPgn').value=(state&&state.pgn)||'';
+    $('analysisFen').value=state&&state.initialFen||'';
+    if(state&&state.moves&&state.moves.length) runAnalysis('',state.initialFen||'',state.variant||'standard',state.moves.slice());
+  }
+
   function loadArchivedGame(g){
     if(!g||!g.snapshots||!g.snapshots.length){ toast('Archive entry has no review data'); return; }
     APP.game.reset(); APP.review.reset();
@@ -2954,6 +3054,39 @@
     catch(e){ return {solved:0,streak:0,best:0}; }
   }
   let puzzleStats=loadPuzzleStats();
+  let puzzleRush=null;
+  const RUSH_SECONDS=180, RUSH_STRIKES=3;
+  function renderRush(){
+    const el=$('rushStats'); if(!el) return;
+    el.hidden=!puzzleRush;
+    if(!puzzleRush) return;
+    const left=Math.max(0,RUSH_SECONDS-Math.floor((Date.now()-puzzleRush.started)/1000));
+    el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · '+puzzleRush.score+' pts · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
+  }
+  async function saveRushScore(score){
+    try{
+      const key='best';
+      const prev=await dbGet('puzzleRush',key);
+      if(!prev||score>prev.score) await dbSet('puzzleRush',key,{id:key,score:score,at:Date.now()});
+    }catch(e){}
+  }
+  function endPuzzleRush(){
+    if(!puzzleRush) return;
+    clearInterval(puzzleRush.timer);
+    saveRushScore(puzzleRush.score);
+    toast('Puzzle Rush ended · '+puzzleRush.score+' points');
+    puzzleRush=null; renderRush();
+  }
+  function startPuzzleRush(){
+    puzzleRush={started:Date.now(),score:0,strikes:0,streak:0,timer:null};
+    puzzleRush.timer=setInterval(()=>{
+      renderRush();
+      if(Date.now()-puzzleRush.started>=RUSH_SECONDS*1000) endPuzzleRush();
+    },250);
+    puzzleIndex=0;
+    startPuzzle(puzzleList[puzzleIndex]);
+    renderRush();
+  }
   function renderPuzzleStats(){
     $('puzzleStats').textContent=puzzleStats.solved+' solved · streak '+puzzleStats.streak;
   }
@@ -3026,7 +3159,13 @@
     try{
       const d=await api('/api/puzzle/move',{id:puzzle.id,fen:puzzle.currentFen,from:from,to:to});
       if(!d.ok){ toast(d.error||'Puzzle error'); return; }
-      if(!d.correct){ toast('Not the move — try again'); renderBoard(); return; }
+      if(!d.correct){
+        if(puzzleRush){
+          puzzleRush.strikes++; puzzleRush.streak=0; renderRush();
+          if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); returnToMenu(); return; }
+        }
+        toast('Not the move — try again'); renderBoard(); return;
+      }
       applyPuzzleBoardMove(from,to);
       puzzle.currentFen=d.nextFen;
       state.fen=d.nextFen;
@@ -3037,6 +3176,11 @@
           puzzleStats.solved++; puzzleStats.streak++;
           puzzleStats.best=Math.max(puzzleStats.best,puzzleStats.streak);
           safeStorageSet(PUZZLE_KEY,JSON.stringify(puzzleStats));
+        }
+        if(puzzleRush){
+          puzzleRush.streak++;
+          puzzleRush.score+=10+Math.min(puzzleRush.streak,10)*2;
+          renderRush();
         }
         $('puzzlePromptText').textContent='Solved! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
         renderPuzzleStats(); toast('Puzzle solved');
@@ -3202,6 +3346,12 @@
       startPuzzle(puzzleList[0]);
     }catch(e){ toast('Puzzles unavailable offline'); }
   });
+  $('puzzleRushBtn').addEventListener('click',async()=>{
+    try{
+      if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+      startPuzzleRush();
+    }catch(e){ toast('Puzzles unavailable offline'); }
+  });
   $('arenaCreateBtn').addEventListener('click',createArena);
   $('arenaJoinBtn').addEventListener('click',()=>joinArena());
   $('arenaLeaveBtn').addEventListener('click',leaveArena);
@@ -3336,6 +3486,14 @@
   $('reviewFirst').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(0); });
   $('reviewPrev').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
   $('reviewNext').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
+  $('analyzePostBtn').addEventListener('click',openAnalysisFromGame);
+  $('analysisRunBtn').addEventListener('click',()=>{
+    const raw=$('analysisPgn').value.trim();
+    const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):[];
+    runAnalysis(moves.length?'':raw,$('analysisFen').value.trim(),$('variant').value,moves);
+  });
+  $('analysisArchiveBtn').addEventListener('click',loadArchivedAnalysis);
+  renderEcoStats();
   $('reviewLast').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('reviewToggle').addEventListener('click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('copyPgnBtn').addEventListener('click',copyPGN);
