@@ -299,6 +299,7 @@
       <button id="editorBtn" class="secondary">Board Editor</button>
       <button id="puzzleBtn" class="secondary">Tactical Puzzles</button>
       <button id="puzzleRushBtn" class="secondary">Puzzle Rush (3 min)</button>
+      <button id="menuAnalysisBtn" class="secondary">Analiz</button>
 
       <div class="divider"></div>
       <h2>Play with Friend (Online)</h2>
@@ -673,6 +674,7 @@
   let directStream=null, lastAppliedVersion=0, lastEventSeq=0, spectatorId=null;
   let config={transportMode:'ably',ablyKeyConfigured:false};
   let lastDrawOffer='', bannerShownForRoom=null, pingTimer=null;
+  let gameInitialFen='', finishedGameCapture=null;
 
   // Centralised application store. Accessors keep the existing functions
   // working while giving every domain a single, explicit reset boundary.
@@ -1822,9 +1824,15 @@
     badge.textContent=snap.badge;
     return badge;
   }
-  function renderHistory(){
-    historyEl.innerHTML='';
+  function renderHistory(opts){
+    opts=opts||{};
     const sv=viewState||state, m=sv.moves||[];
+    const prevScroll=historyEl.scrollTop;
+    const nearBottom=historyEl.scrollHeight-historyEl.clientHeight-prevScroll<=40;
+    const latestPly=!viewState||reviewIndex>=reviewSnapshots.length-1;
+    const finished=!!(state&&state.status!=='playing');
+    const autoScroll=!!opts.newMove&&!finished&&nearBottom&&latestPly;
+    historyEl.innerHTML='';
     for(let i=0;i<m.length;i+=2){
       const row=document.createElement('div'); row.className='hrow';
       const num=document.createElement('span'); num.className='num'; num.textContent=(i/2+1)+'.';
@@ -1836,8 +1844,8 @@
       const bb=moveBadge(i+2); if(bb) b.appendChild(bb);
       row.append(num,w,b); historyEl.appendChild(row);
     }
-    historyEl.scrollTop=historyEl.scrollHeight;
-    $('pgn').value=state.pgn||'';
+    historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
+    const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state&&state.pgn||'';
   }
 
   function renderEval(override){
@@ -2151,12 +2159,31 @@
       await runAnalysis(g.pgn||g.moves.join(' '),g.fen||'',g.variant||'standard');
     }catch(e){ toast('Could not load archive'); }
   }
+  function pgnStartFen(pgn){
+    const m=String(pgn||'').match(/\[FEN\s+"([^"]+)"\]/i);
+    return m?m[1]:'';
+  }
+  function captureFinishedGame(){
+    if(!state) return;
+    finishedGameCapture={
+      moves:state.moves?state.moves.slice():[],
+      variant:state.variant||'standard',
+      fen:gameInitialFen||pgnStartFen(state.pgn)||'',
+      pgn:state.pgn||''
+    };
+  }
   function openAnalysisFromGame(){
+    const captured=finishedGameCapture||{};
+    const moves=(captured.moves&&captured.moves.length?captured.moves:(state&&state.moves||[])).slice();
+    const variant=captured.variant||(state&&state.variant)||'standard';
+    const fen=captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'';
     showMenu();
     const ap=$('analysisPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'});
-    $('analysisPgn').value=(state&&state.pgn)||'';
-    $('analysisFen').value=state&&state.initialFen||'';
-    if(state&&state.moves&&state.moves.length) runAnalysis('',state.initialFen||'',state.variant||'standard',state.moves.slice());
+    $('analysisPgn').value=captured.pgn||(state&&state.pgn)||'';
+    $('analysisFen').value=fen;
+    if(moves.length) runAnalysis('',fen,variant,moves);
+    else if($('analysisPgn').value.trim()) runAnalysis($('analysisPgn').value.trim(),fen,variant,[]);
+    else toast('No moves available for analysis');
   }
 
   function loadArchivedGame(g){
@@ -2164,6 +2191,7 @@
     APP.game.reset(); APP.review.reset();
     mode='ai'; gameId=null;
     showGame(); roomPanel.hidden=true; setDock(true);
+    $('analyzePostBtn').hidden=false;
     $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
     reviewSnapshots=g.snapshots.map(s=>JSON.parse(JSON.stringify(s)));
     reviewIndex=reviewSnapshots.length-1;
@@ -2227,6 +2255,8 @@
   function applyState(s){
     const prevMoves=state?state.moves.length:0;
     state=s;
+    if(state.moves.length===0&&state.status==='playing'&&state.fen&&
+       String(state.fen).indexOf('optimistic:')!==0) gameInitialFen=state.fen;
     if(!reviewSnapshots.length) resetReview();
     if(state.moves.length>prevMoves) recordSnapshot(s);
     else if(state.fen&&String(state.fen).indexOf('optimistic:')!==0){
@@ -2237,9 +2267,13 @@
       }
     }
     syncClockRef(); setClockColorText();
-    if(viewState){ renderHistory(); } else {
+    if(viewState){
+      if(movesChanged) renderHistory({newMove:movesChanged});
+    } else {
       if(!dragState) renderBoard();
-      renderHistory(); renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s);
+      if(movesChanged) renderHistory({newMove:movesChanged});
+      else { const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state.pgn||''; }
+      renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s);
     }
     if(state.status!=='playing'){
       queuedPremove=null; premoveFrom=null;
@@ -2257,6 +2291,7 @@
     if(state.status!=='playing'&&lastStatus==='playing'){
       sound('end');
       haptic([50,50,50]);
+      captureFinishedGame();
       showOutcome();
       saveFinishedGame();
     }
@@ -2314,6 +2349,7 @@
     strip.classList.toggle('finished',state.status!=='draw');
     strip.classList.toggle('draw',state.status==='draw');
     setDock(true);
+    $('analyzePostBtn').hidden=false;
     if(reviewSnapshots.length&&!viewState) setReviewIndex(reviewSnapshots.length-1);
   }
   function resetOutcome(){
@@ -2378,7 +2414,7 @@
     lastSoundMoves=state.moves.length;
     recordSnapshot(next);
     selected=null; queuedPremove=null; premoveFrom=null;
-    renderBoard(); renderCaptured(); renderHistory(); renderEval();
+    renderBoard(); renderCaptured(); renderHistory({newMove:true}); renderEval();
     statusPill.textContent=(mode==='online'?'Online · ':'')+(next.turn==='w'?'White':'Black')+' to move';
     resetOutcome();
     updateClocks();
@@ -3562,6 +3598,11 @@
   $('reviewPrev').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
   $('reviewNext').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
   $('analyzePostBtn').addEventListener('click',openAnalysisFromGame);
+  $('menuAnalysisBtn').addEventListener('click',()=>{
+    const ap=$('analysisPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'});
+    if(finishedGameCapture&&finishedGameCapture.moves&&finishedGameCapture.moves.length) openAnalysisFromGame();
+    else renderEcoStats();
+  });
   $('analysisRunBtn').addEventListener('click',()=>{
     const raw=$('analysisPgn').value.trim();
     const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):[];
