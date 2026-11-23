@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1015">
+<title>Turnuvalar · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="tournaments">
+<svg class="defs" aria-hidden="true">
+  <defs>
+    <symbol id="wp" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9817;</text></symbol>
+    <symbol id="wn" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9816;</text></symbol>
+    <symbol id="wb" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9815;</text></symbol>
+    <symbol id="wr" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9814;</text></symbol>
+    <symbol id="wq" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9813;</text></symbol>
+    <symbol id="wk" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9812;</text></symbol>
+    <symbol id="bp" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9823;</text></symbol>
+    <symbol id="bn" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9822;</text></symbol>
+    <symbol id="bb" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9821;</text></symbol>
+    <symbol id="br" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9820;</text></symbol>
+    <symbol id="bq" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9819;</text></symbol>
+    <symbol id="bk" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9818;</text></symbol>
+    <!-- Modern Bold: crisp, heavy inline SVG piece set (independent symbols). -->
+    <symbol id="mwp" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9817;</text></symbol>
+    <symbol id="mwn" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9816;</text></symbol>
+    <symbol id="mwb" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9815;</text></symbol>
+    <symbol id="mwr" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9814;</text></symbol>
+    <symbol id="mwq" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9813;</text></symbol>
+    <symbol id="mwk" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9812;</text></symbol>
+    <symbol id="mbp" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9823;</text></symbol>
+    <symbol id="mbn" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9822;</text></symbol>
+    <symbol id="mbb" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9821;</text></symbol>
+    <symbol id="mbr" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9820;</text></symbol>
+    <symbol id="mbq" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9819;</text></symbol>
+    <symbol id="mbk" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9818;</text></symbol>
+    <marker id="annoArrowHead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker>
+  </defs>
+</svg>
+<div class="app">
+  <header>
+    <div class="brand">&#9822; go-<span>satranc</span></div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button id="mobileMenuBtn" class="secondary small mobile-only" aria-label="Menü" aria-expanded="false">☰ Menü</button>
+      <div id="connPill" class="pill" hidden><span id="connDot" class="dot"></span><span id="connText">Connecting</span></div>
+      <div id="openingBadge" class="pill" hidden style="max-width:170px"></div>
+      <div id="statusPill" class="pill">New game</div>
+      <button id="themeBtn" class="secondary icon-btn" title="Customize appearance" aria-label="Customize appearance">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
+      </button>
+    </div>
+  </header>
+  <nav id="topNav" class="top-nav" aria-label="Ana menü">
+      <a class="nav-item" href="/">Oyna</a>
+      <a class="nav-item" href="/analysis">Analiz</a>
+      <a class="nav-item" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item active" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" href="/editor">Editör</a>
+      <a class="nav-item" href="/archive">Arşiv</a>
+      <a class="nav-item" href="/settings">Ayarlar</a>
+  </nav>
+  <div id="mobileNav" class="mobile-nav" hidden>
+      <a class="nav-item" href="/">Oyna</a>
+      <a class="nav-item" href="/analysis">Analiz</a>
+      <a class="nav-item" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item active" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" href="/editor">Editör</a>
+      <a class="nav-item" href="/archive">Arşiv</a>
+      <a class="nav-item" href="/settings">Ayarlar</a>
+  </div>
+  <div id="menuView" class="view">
+    <section id="arenaPanel" class="panel">
+      <h2>Mini Arena</h2>
+      <div class="row">
+        <label style="margin:0;flex:1">Name<input id="arenaName" type="text" maxlength="40" placeholder="Friday Blitz"></label>
+        <label style="margin:0;flex:1">Players<select id="arenaMaxPlayers"><option>4</option><option selected>8</option><option>16</option></select></label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label style="margin:0;flex:1">Duration<select id="arenaDuration"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option></select></label>
+        <label style="margin:0;flex:1">Variant<select id="arenaVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">King of the Hill</option><option value="atomic">Atomic</option></select></label>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label style="margin:0;flex:1">Format<select id="tournamentFormat"><option value="arena">Arena</option><option value="round_robin">Round Robin</option></select></label>
+        <label style="margin:0;flex:1">Join password<input id="tournamentPassword" type="password" maxlength="24" placeholder="Optional"></label>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted)">
+        <input id="tournamentBerserk" type="checkbox" style="width:auto"> Allow Berserk (halve clock for a win bonus)
+      </label>
+      <label style="margin-top:6px">Player name<input id="arenaPlayerName" type="text" maxlength="24" placeholder="Nickname"></label>
+      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Create Tournament</button>
+      <div class="divider"></div>
+      <label for="arenaCode">Join by code</label>
+      <div class="row">
+        <input id="arenaCode" type="text" maxlength="12" placeholder="Arena code">
+        <button id="arenaJoinBtn" class="secondary small">Join</button>
+      </div>
+      <div id="arenaList" class="muted" style="margin-top:8px">Loading…</div>
+      <div id="arenaLive" hidden style="margin-top:10px">
+        <div class="row"><span id="arenaInfo" class="muted"></span><button id="arenaLeaveBtn" class="secondary small">Leave</button></div>
+        <div id="arenaHostControls" class="row" style="margin-top:6px" hidden>
+          <button id="tournamentStartBtn" class="secondary small">Start Early</button>
+          <button id="tournamentSettingsBtn" class="secondary small">Save Settings</button>
+          <button id="tournamentEndBtn" class="secondary small">End</button>
+        </div>
+        <div id="arenaKickRow" class="row" style="margin-top:6px" hidden>
+          <select id="arenaKickPlayer"></select><button id="arenaKickBtn" class="secondary small">Kick</button>
+        </div>
+        <div id="arenaPairings" class="muted" style="margin-top:6px"></div>
+        <div id="arenaLeaderboard" class="history" style="margin-top:6px"></div>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/shared.js"></script>
+
+</body>
+</html>

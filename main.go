@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"go-satranc/internal/server"
 )
 
-//go:embed web/index.html
+//go:embed web/*
 var webFS embed.FS
 
 const manifestJSON = `{
@@ -37,8 +38,8 @@ const manifestJSON = `{
   }]
 }`
 
-const serviceWorkerJS = `const CACHE='go-satranc-v9';
-const PRECACHE=['/','/manifest.json','/sw.js','/puzzles.json'];
+const serviceWorkerJS = `const CACHE='go-satranc-v10';
+const PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>Promise.allSettled(PRECACHE.map(u=>c.add(u)))).then(()=>undefined).catch(()=>{}));});
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([
   caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('go-satranc-')&&k!==CACHE).map(k=>caches.delete(k)))),
@@ -99,7 +100,44 @@ func main() {
 		w.Header().Set("Service-Worker-Allowed", "/")
 		_, _ = w.Write([]byte(serviceWorkerJS))
 	})
-	mux.HandleFunc("/", server.IndexHandler(webFS))
+	pages := map[string]string{
+		"/": "/web/index.html", "/analysis": "/web/analysis.html",
+		"/puzzles": "/web/puzzles.html", "/tournaments": "/web/tournaments.html",
+		"/editor": "/web/editor.html", "/archive": "/web/archive.html",
+		"/settings": "/web/settings.html",
+	}
+	for route, file := range pages {
+		r, f := route, file
+		mux.HandleFunc(r, func(w http.ResponseWriter, req *http.Request) {
+			if r != "/" && req.URL.Path != r {
+				http.NotFound(w, req)
+				return
+			}
+			data, err := webFS.ReadFile(f)
+			if err != nil {
+				http.Error(w, "page not found", http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(data)
+		})
+	}
+	for _, asset := range []string{"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js"} {
+		a := asset
+		mux.HandleFunc(a, func(w http.ResponseWriter, req *http.Request) {
+			data, err := webFS.ReadFile("/web" + a)
+			if err != nil {
+				http.NotFound(w, req)
+				return
+			}
+			if strings.HasSuffix(a, ".css") {
+				w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			} else {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			}
+			_, _ = w.Write(data)
+		})
+	}
 	mux.Handle("/api/", server.APIHandler(mgr))
 	srv := &http.Server{Addr: addr, Handler: mux}
 	go func() {

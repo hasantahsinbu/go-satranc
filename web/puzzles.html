@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1015">
+<title>Bulmacalar · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="puzzles">
+<svg class="defs" aria-hidden="true">
+  <defs>
+    <symbol id="wp" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9817;</text></symbol>
+    <symbol id="wn" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9816;</text></symbol>
+    <symbol id="wb" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9815;</text></symbol>
+    <symbol id="wr" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9814;</text></symbol>
+    <symbol id="wq" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9813;</text></symbol>
+    <symbol id="wk" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#fafafa" stroke="#1b1e24" stroke-width="1.6" paint-order="stroke fill">&#9812;</text></symbol>
+    <symbol id="bp" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9823;</text></symbol>
+    <symbol id="bn" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9822;</text></symbol>
+    <symbol id="bb" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9821;</text></symbol>
+    <symbol id="br" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9820;</text></symbol>
+    <symbol id="bq" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9819;</text></symbol>
+    <symbol id="bk" viewBox="0 0 45 45"><text x="22.5" y="34" text-anchor="middle" font-size="38" font-family="Segoe UI Symbol,DejaVu Sans,Noto Sans Symbols 2,serif" fill="#262a33" stroke="#f2f2f2" stroke-width="1.6" paint-order="stroke fill">&#9818;</text></symbol>
+    <!-- Modern Bold: crisp, heavy inline SVG piece set (independent symbols). -->
+    <symbol id="mwp" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9817;</text></symbol>
+    <symbol id="mwn" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9816;</text></symbol>
+    <symbol id="mwb" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9815;</text></symbol>
+    <symbol id="mwr" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9814;</text></symbol>
+    <symbol id="mwq" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9813;</text></symbol>
+    <symbol id="mwk" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#ffffff" stroke="#101820" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9812;</text></symbol>
+    <symbol id="mbp" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9823;</text></symbol>
+    <symbol id="mbn" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9822;</text></symbol>
+    <symbol id="mbb" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9821;</text></symbol>
+    <symbol id="mbr" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9820;</text></symbol>
+    <symbol id="mbq" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9819;</text></symbol>
+    <symbol id="mbk" viewBox="0 0 45 45"><text x="22.5" y="35" text-anchor="middle" font-size="40" font-family="DejaVu Sans,Noto Sans Symbols 2,sans-serif" font-weight="900" fill="#141821" stroke="#eef2f8" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke fill">&#9818;</text></symbol>
+    <marker id="annoArrowHead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker>
+  </defs>
+</svg>
+<div class="app">
+  <header>
+    <div class="brand">&#9822; go-<span>satranc</span></div>
+    <div style="display:flex;gap:6px;align-items:center">
+      <button id="mobileMenuBtn" class="secondary small mobile-only" aria-label="Menü" aria-expanded="false">☰ Menü</button>
+      <div id="connPill" class="pill" hidden><span id="connDot" class="dot"></span><span id="connText">Connecting</span></div>
+      <div id="openingBadge" class="pill" hidden style="max-width:170px"></div>
+      <div id="statusPill" class="pill">New game</div>
+      <button id="themeBtn" class="secondary icon-btn" title="Customize appearance" aria-label="Customize appearance">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
+      </button>
+    </div>
+  </header>
+  <nav id="topNav" class="top-nav" aria-label="Ana menü">
+      <a class="nav-item" href="/">Oyna</a>
+      <a class="nav-item" href="/analysis">Analiz</a>
+      <a class="nav-item active" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" href="/editor">Editör</a>
+      <a class="nav-item" href="/archive">Arşiv</a>
+      <a class="nav-item" href="/settings">Ayarlar</a>
+  </nav>
+  <div id="mobileNav" class="mobile-nav" hidden>
+      <a class="nav-item" href="/">Oyna</a>
+      <a class="nav-item" href="/analysis">Analiz</a>
+      <a class="nav-item active" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" href="/editor">Editör</a>
+      <a class="nav-item" href="/archive">Arşiv</a>
+      <a class="nav-item" href="/settings">Ayarlar</a>
+  </div>
+  <main id="game" class="view">
+    <div class="game-surface">
+      <div class="player-bar"><span class="player-role">Bulmaca</span><span id="rushStats" class="pill" hidden></span></div>
+      <div class="board-area"><div class="board-wrap">
+        <div id="board" class="board"></div><svg id="boardOverlay" viewBox="0 0 8 8" preserveAspectRatio="none"></svg>
+      </div></div>
+      <div class="player-bar"><span class="player-role">Sıra sizde</span></div>
+    </div>
+    <div id="puzzlePrompt" class="outcome-strip"><span id="puzzlePromptText">Find the best move</span></div>
+    <div id="puzzleBar" class="review-bar">
+      <button id="puzzleHintBtn" class="secondary">Hint</button>
+      <span id="puzzleStats" class="review-label">0 solved</span>
+      <button id="puzzleRetryBtn" class="secondary small">Retry</button>
+      <button id="puzzleNextBtn" class="small">Next Puzzle</button>
+      <button id="puzzleRushBtn" class="small">Puzzle Rush</button>
+    </div>
+  </main>
+</div>
+<script src="/shared.js"></script>
+<script src="/puzzles.js"></script>
+</body>
+</html>

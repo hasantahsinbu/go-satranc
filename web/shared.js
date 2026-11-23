@@ -1,0 +1,3341 @@
+(function(){
+  "use strict";
+  const CONFIG={
+    timers:{toast:1800,float:2200,floatDedup:1500,idbOpen:1500,saveDebounce:120,
+            clock:100,suppressClick:50,expiredNotice:5000,ping:8000,
+            pollEval:400,pollAI:350,pollRoom:400},
+    ui:{dragThreshold:6,boardMaxWidth:420,evalWidth:26,ghostSize:52,
+        lowClockMs:10000,tenSecondTenths:20000},
+    review:{best:-10,good:-50,inaccuracy:-120,mistake:-250},
+    eval:{divisor:400,minPct:2,maxPct:98,mateCp:10000}
+  };
+  const $ = id => document.getElementById(id);
+  const PAGE = document.body && document.body.dataset.page || 'play';
+  function on(id,type,fn,opts){ const el=$(id); if(el) el.addEventListener(type,fn,opts); return el; }
+  const boardEl=$('board'), historyEl=$('history'), statusPill=$('statusPill');
+  const clockTop=$('clockTop'), clockBottom=$('clockBottom');
+  const menuView=$('menuView'), gameView=$('game'), roomPanel=$('roomPanel');
+  const promoModal=$('promoModal'), drawModal=$('drawModal');
+  const PIECE={1:'wp',2:'wn',3:'wb',4:'wr',5:'wq',6:'wk','-1':'bp','-2':'bn','-3':'bb','-4':'br','-5':'bq','-6':'bk'};
+
+  let gameId=null, state=null, selected=null, orientation='w';
+  let queuedPremove=null, premoveFrom=null, premoveBusy=false;
+  let premoveQueue=[]; // ordered FIFO of up to three queued moves
+  let clockRef={white:180000,black:180000,active:'w',t:performance.now(),frozen:true};
+  let clockTimer=null, lastLowSecond=-1;
+  let lastSoundMoves=0, lastStatus='playing', pendingPromo=null, toastTimer=null, audioCtx=null;
+  let dragState=null, suppressClick=false, moveInFlight=false;
+
+  // Review & multiplayer session state.
+  let viewState=null, reviewSnapshots=[], reviewIndex=-1, seatToken=null;
+  const SESSION_KEY='satranc-seat-session';
+  function safeStorageGet(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
+  function safeStorageSet(key,value){ try{ localStorage.setItem(key,value); }catch(e){} }
+  function safeStorageRemove(key){ try{ localStorage.removeItem(key); }catch(e){} }
+  function saveSeatSession(room,token,role){
+    safeStorageSet(SESSION_KEY,JSON.stringify({roomId:room,role:role,seatToken:token}));
+  }
+  function loadSeatSession(){
+    try{ return JSON.parse(safeStorageGet(SESSION_KEY)||'null'); }catch(e){ return null; }
+  }
+  function clearSeatSession(){ safeStorageRemove(SESSION_KEY); }
+  let mode='ai', roomId=null, clientId=null, seat=null, roomState=null, transport=null;
+  let directStream=null, lastAppliedVersion=0, lastEventSeq=0, spectatorId=null;
+  let config={transportMode:'ably',ablyKeyConfigured:false};
+  let lastDrawOffer='', bannerShownForRoom=null, pingTimer=null;
+  let gameInitialFen='', finishedGameCapture=null;
+  let lastRenderedMoveCount=-1;
+
+  // Centralised application store. Accessors keep the existing functions
+  // working while giving every domain a single, explicit reset boundary.
+  const APP={
+    game:{
+      get id(){return gameId;}, set id(v){gameId=v;},
+      get state(){return state;}, set state(v){state=v;},
+      get selected(){return selected;}, set selected(v){selected=v;},
+      get orientation(){return orientation;}, set orientation(v){orientation=v;},
+      get queuedPremove(){return premoveQueue[0]||null;},
+      set queuedPremove(v){ premoveQueue=v?[v]:[]; queuedPremove=premoveQueue[0]||null; },
+      get premoveQueue(){return premoveQueue;}, set premoveQueue(v){premoveQueue=v||[]; queuedPremove=premoveQueue[0]||null;},
+      get pendingPromo(){return pendingPromo;}, set pendingPromo(v){pendingPromo=v;},
+      reset(){
+        selected=null; queuedPremove=null; premoveQueue=[]; premoveFrom=null; premoveBusy=false;
+        moveInFlight=false; pendingPromo=null; orientation='w';
+        lastSoundMoves=0; lastStatus='playing'; lastLowSecond=-1;
+        dragState=null; suppressClick=false;
+        APP.annotations.reset();
+      }
+    },
+    session:{
+      get mode(){return mode;}, set mode(v){mode=v;},
+      get roomId(){return roomId;}, set roomId(v){roomId=v;},
+      get clientId(){return clientId;}, set clientId(v){clientId=v;},
+      get seat(){return seat;}, set seat(v){seat=v;},
+      get token(){return seatToken;}, set token(v){seatToken=v;},
+      reset(){
+        clearSeatSession(); seatToken=null; mode='ai'; roomId=null;
+        clientId=null; seat=null; spectatorId=null; roomState=null; lastAppliedVersion=0; lastEventSeq=0;
+        lastDrawOffer=''; bannerShownForRoom=null;
+      }
+    },
+    transport:{
+      get current(){return transport;}, set current(v){transport=v;},
+      get stream(){return directStream;}, set stream(v){directStream=v;},
+      reset(){
+        if(directStream){ directStream.close(); directStream=null; }
+        if(transport){ transport.close(); transport=null; }
+        if(pingTimer){ clearInterval(pingTimer); pingTimer=null; }
+      }
+    },
+    review:{
+      get index(){return reviewIndex;}, set index(v){reviewIndex=v;},
+      get snapshots(){return reviewSnapshots;}, set snapshots(v){reviewSnapshots=v;},
+      get view(){return viewState;}, set view(v){viewState=v;},
+      reset(){ viewState=null; reviewSnapshots=[]; reviewIndex=-1; }
+    },
+    clock:{
+      get ref(){return clockRef;}, get timer(){return clockTimer;},
+      reset(){ freezeClocks(); lastLowSecond=-1; }
+    },
+    audio:{ get ctx(){return audioCtx;}, set ctx(v){audioCtx=v;} },
+    theme:{ get value(){return appearance;}, set value(v){appearance=v;} },
+    annotations:{
+      squares:[], arrows:[], arrowMode:false, drawing:null,
+      reset(){ this.squares=[]; this.arrows=[]; this.drawing=null; renderAnnotations(); }
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Realtime transport abstraction. Both implementations deliver normalised
+  // events to the same handler; only the wiring differs.
+  // -------------------------------------------------------------------------
+  class RealtimeTransport {
+    constructor(opts){ this.opts=opts; this.handlers=[]; this.closed=false; }
+    onEvent(fn){ this.handlers.push(fn); return () => { this.handlers=this.handlers.filter(h=>h!==fn); }; }
+    emit(ev){ if(!this.closed) this.handlers.forEach(fn=>{ try{fn(ev);}catch(e){console.error(e);} }); }
+    connect(){}
+    close(){ this.closed=true; }
+  }
+
+  // Built-in transport: Server-Sent Events pushed by the Go hub. All actions
+  // still go through authoritative HTTP POST endpoints.
+  class InternalTransport extends RealtimeTransport {
+    connect(){
+      if(typeof EventSource==='undefined') return; // fall back to HTTP polling
+      const q='roomId='+encodeURIComponent(this.opts.roomId)+'&clientId='+encodeURIComponent(this.opts.clientId||'')+
+        '&spectatorId='+encodeURIComponent(spectatorId||'');
+      this.es=new EventSource('/api/room/events?'+q);
+      ['hello','state','reaction','chat','signal'].forEach(name=>{
+        this.es.addEventListener(name,e=>{
+          try{ this.emit({type:name,data:JSON.parse(e.data)}); }
+          catch(err){ console.warn('bad SSE payload',err); }
+        });
+      });
+      this.es.addEventListener('presence',e=>{ try{ this.emit({type:'presence',data:JSON.parse(e.data)}); }catch(err){} });
+      this.es.onerror=()=>{ /* EventSource reconnects automatically */ };
+    }
+    send(type,data){
+      api('/api/room/signal',{roomId:this.opts.roomId,clientId:seatToken||this.opts.clientId,type:type,data:data}).catch(()=>{});
+    }
+    close(){ super.close(); if(this.es) this.es.close(); }
+  }
+
+  // Ably transport: pub/sub + Presence via the Ably JS SDK, authenticated by
+  // our standard-library HMAC token endpoint.
+  class AblyTransport extends RealtimeTransport {
+    connect(){
+      if(typeof Ably==='undefined') throw new Error('Ably SDK not loaded');
+      const key=this.opts.ablyKey||'';
+      if(!key && !config.ablyKeyConfigured) throw new Error('No Ably API key');
+      const authUrl='/api/ably-token?clientId='+encodeURIComponent(this.opts.clientId||'')+(key?'&key='+encodeURIComponent(key):'');
+      this.ably=new Ably.Realtime({authUrl:authUrl,clientId:this.opts.clientId||undefined});
+      this.channel=this.ably.channels.get('room:'+this.opts.roomId);
+      this.channel.subscribe(msg=>this.emit({type:msg.name||'state',data:msg.data}));
+      try{
+        this.channel.presence.subscribe('enter',m=>this.emit({type:'presence',data:{action:'enter',member:m}}));
+        this.channel.presence.subscribe('leave',m=>this.emit({type:'presence',data:{action:'leave',member:m}}));
+        this.channel.presence.enter({clientId:this.opts.clientId,seat:this.opts.seat});
+      }catch(e){ /* presence is best-effort; server state remains authoritative */ }
+      this.ably.connection.on('failed',()=>this.emit({type:'transport_failed'}));
+    }
+    send(type,data){ try{ if(this.channel) this.channel.publish(type,data); }catch(e){} }
+    close(){
+      super.close();
+      try{ if(this.channel) this.channel.presence.leave(); }catch(e){}
+      try{ if(this.ably) this.ably.close(); }catch(e){}
+    }
+  }
+
+  const RealtimeManager={
+    create(opts){
+      if(config.transportMode==='ably'){
+        try{ const t=new AblyTransport(opts); t.connect(); return t; }
+        catch(e){ console.warn('Ably unavailable, using built-in transport:',e.message); }
+      }
+      const t=new InternalTransport(opts); t.connect(); return t;
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Generic helpers
+  // -------------------------------------------------------------------------
+  function toast(msg){
+    const el=$('toast'); el.textContent=msg; el.hidden=false;
+    clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,CONFIG.timers.toast);
+  }
+  function floatEvent(payload,type){
+    if(!payload||!state) return;
+    const text=type==='chat'?payload.text:(payload.emoji||payload.text||'');
+    if(!text) return;
+    // Ably and the direct SSE stream can both deliver the same reaction.
+    const key=type+'|'+text+'|'+Math.floor(Date.now()/CONFIG.timers.floatDedup);
+    if(floatSeen.has(key)) return;
+    floatSeen.set(key,Date.now());
+    if(floatSeen.size>64) floatSeen.clear();
+    const layer=$('floatLayer');
+    const el=document.createElement('div');
+    el.className='float-item'+(type==='chat'?' float-chat':'');
+    el.textContent=text;
+    const board=boardEl.getBoundingClientRect();
+    el.style.left=Math.max(8,board.left+board.width*(0.15+Math.random()*0.6))+'px';
+    el.style.top=Math.max(8,board.top+board.height*(0.25+Math.random()*0.45))+'px';
+    layer.appendChild(el);
+    setTimeout(()=>el.remove(),CONFIG.timers.float);
+  }
+  const floatSeen=new Map();
+  function sendReaction(emoji){
+    if(mode!=='online'||!transport) return;
+    transport.send('reaction',{emoji:emoji,by:seat||'player'});
+  }
+  function escapeHTML(s){
+    return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function appendChatMessage(m){
+    const log=$('chatLog'); if(!log) return;
+    const row=document.createElement('div'); row.className='chat-msg';
+    const role=m.role||'player';
+    row.innerHTML='<span class="chat-role '+escapeHTML(role)+'">'+escapeHTML(role)+'</span>'
+      +(m.emoji?escapeHTML(m.emoji)+' ':'')+escapeHTML(m.text||'');
+    log.appendChild(row);
+    while(log.childElementCount>50) log.removeChild(log.firstChild);
+    log.scrollTop=log.scrollHeight;
+  }
+  async function sendChat(text,emoji){
+    if(mode!=='online'||!roomId) return;
+    const credential=spectatorId||seatToken||clientId;
+    try{
+      const d=await api('/api/rooms/'+encodeURIComponent(roomId)+'/chat',
+        {clientId:credential,text:text||'',emoji:emoji||''});
+      if(d&&d.error){ toast(d.error); return; }
+      if(d&&d.ok) appendChatMessage(d);
+    }catch(e){}
+  }
+  function fmt(ms){
+    if(!isFinite(ms)||ms<0) ms=0;
+    const total=Math.floor(ms/1000), m=Math.floor(total/60), s=total%60;
+    if(ms<CONFIG.ui.tenSecondTenths){ return m+':'+String(s).padStart(2,'0')+'.'+Math.floor((ms%1000)/100); }
+    return m+':'+String(s).padStart(2,'0');
+  }
+  const TIME_PRESETS={
+    '1+0':[60,0], '3+0':[180,0], '3+2':[180,2], '10+0':[600,0],
+    'bullet1':[60,0], 'blitz3':[180,0], 'rapid10':[600,0], 'casual':[0,0], 'unlimited':[0,0]
+  };
+  function timeControl(){
+    const id=$('timeControl').value;
+    if(id==='custom'){
+      const base=Math.min(86400,Math.max(1,parseInt($('baseSeconds').value,10)||180));
+      const inc=Math.min(600,Math.max(0,parseInt($('incrementSeconds').value,10)||0));
+      return {timeControl:'custom',baseSeconds:base,incrementSeconds:inc};
+    }
+    const [baseSeconds,incrementSeconds]=TIME_PRESETS[id]||[180,0];
+    return {timeControl:id,baseSeconds:baseSeconds,incrementSeconds:incrementSeconds};
+  }
+  function settings(){
+    return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,variant:$('variant')?$('variant').value:'standard'});
+  }
+   async function api(path,body,opts){
+     const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+     if(opts&&opts.signal) opt.signal=opts.signal;
+    const r=await fetch(path,opt);
+    let data=null;
+    try{ data=await r.json(); }
+    catch(e){ throw new Error('Invalid response from server ('+r.status+')'); }
+    if(!r.ok){
+      // Backend errors carry {ok:false,error}; keep that shape so every
+      // existing caller can show the same message and roll back cleanly.
+      if(data&&typeof data==='object'&&data.error!==undefined) return data;
+      throw new Error('Request failed ('+r.status+')');
+    }
+    return data;
+  }
+  function renderOpeningBadge(sv){
+    const badge=$('openingBadge');
+    const code=sv&&sv.ecoCode||'', name=sv&&sv.openingName||'';
+    if(!code&&!name){ badge.hidden=true; return; }
+    badge.textContent=(code?code+' • ':'')+name;
+    badge.hidden=false;
+  }
+  function renderCheckPips(sv){
+    const top=$('checkPipsTop'), bottom=$('checkPipsBottom');
+    if(!top||!bottom) return;
+    const is3=(sv&&sv.variant)==='threecheck';
+    top.hidden=bottom.hidden=!is3;
+    if(!is3) return;
+    const wc=sv.whiteChecks||0, bc=sv.blackChecks||0;
+    const pips=(n)=>[0,1,2].map(i=>'<i class="'+(i<n?'on':'')+'"></i>').join('');
+    const topIsWhite=orientation==='b';
+    top.innerHTML=pips(topIsWhite?wc:bc);
+    bottom.innerHTML=pips(topIsWhite?bc:wc);
+  }
+  function setConn(mode,text){
+    $('connPill').hidden=false;
+    $('connText').textContent=text;
+    $('connDot').className='dot '+(mode==='on'?'on':mode==='off'?'off':'');
+  }
+
+  // -------------------------------------------------------------------------
+  // Appearance & theme customisation. Settings and uploaded binary assets are
+  // stored in IndexedDB so large audio/image files never touch localStorage.
+  // -------------------------------------------------------------------------
+  const PIECE_KEYS=['wp','wn','wb','wr','wq','wk','bp','bn','bb','br','bq','bk'];
+  const PIECE_TYPES={p:1,n:2,b:3,r:4,q:5,k:6};
+  function svgTexture(bg,detail){
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="'+bg+'"/>'+detail+'</svg>';
+    return 'data:image/svg+xml,'+encodeURIComponent(svg);
+  }
+  const BOARD_PRESETS={
+    classic:{name:'Lichess Classic Brown Wood',light:'#f0d9b5',dark:'#b58863',
+      texture:svgTexture('#ffffff','<g stroke="#8b6a48" stroke-width="1" opacity=".18"><path d="M0 18Q30 14 60 18T120 18"/><path d="M0 52Q30 48 60 52T120 52"/><path d="M0 88Q30 84 60 88T120 88"/></g>')},
+    green:{name:'Tournament Green & Cream',light:'#eeeed2',dark:'#769656',
+      texture:svgTexture('#ffffff','<g fill="#4f7942" opacity=".10"><circle cx="20" cy="20" r="3"/><circle cx="80" cy="60" r="2"/><circle cx="45" cy="95" r="3"/></g>')},
+    marble:{name:'Blue Marble',light:'#d7e6ef',dark:'#4a6f8c',
+      texture:svgTexture('#ffffff','<g stroke="#5b86a8" fill="none" opacity=".28"><path d="M-10 70Q35 30 70 72T130 55"/><path d="M-10 95Q40 55 85 98T130 82"/></g>')},
+    walnut:{name:'Walnut Wood Grain',light:'#d6b48c',dark:'#6b4429',
+      texture:svgTexture('#ffffff','<g stroke="#4a2f1b" fill="none" opacity=".30"><path d="M0 12Q40 4 80 14T120 10"/><path d="M0 62Q40 54 80 64T120 60"/><path d="M0 104Q40 96 80 106T120 102"/></g>')},
+    ice:{name:'Ice & Slate',light:'#dbe7ef',dark:'#566c82',
+      texture:svgTexture('#ffffff','<g stroke="#7fa0b8" stroke-width="1" opacity=".25"><path d="M0 0h120M0 40h120M0 80h120M0 0v120M40 0v120M80 0v120"/></g>')},
+    newspaper:{name:'Newspaper High-Contrast',light:'#f4f1e8',dark:'#20242b',
+      texture:svgTexture('#ffffff','<g stroke="#111" stroke-width="1" opacity=".10"><path d="M0 10h120M0 30h120M0 50h120M0 70h120M0 90h120M0 110h120"/></g>')},
+    ocean:{name:'Ocean Slate (legacy)',light:'#cbd7e0',dark:'#4a6b82',texture:''},
+    midnight:{name:'Midnight Dark (legacy)',light:'#4a4f5e',dark:'#1c2029',texture:''}
+  };
+  const BOARD_ORDER=['classic','green','marble','walnut','ice','newspaper'];
+  const BG_PRESETS={deep:'#0e1015',slate:'linear-gradient(160deg,#1b2230,#0e1015)',oled:'#000000'};
+  const SOUND_SLOTS=[{key:'move',label:'Move'},{key:'capture',label:'Capture'},
+                     {key:'check',label:'Check'},{key:'end',label:'Game Over'}];
+  const ALLOWED={
+    image:{extensions:['.png','.jpg','.jpeg','.webp','.svg','.ico'],maxBytes:8*1024*1024},
+    audio:{extensions:['.mp3','.wav','.ogg'],maxBytes:12*1024*1024}
+  };
+  const acceptOf=kind=>ALLOWED[kind].extensions.join(',');
+
+  // Each pack combines a filtered noise transient with a resonant wooden,
+  // metallic or synthetic body — no samples and no external dependencies.
+  const SOUND_PACKS=[
+    {id:'classic',name:'Standard Wood',tones:[180,260],type:'triangle',noiseFreq:1500,noiseQ:0.8,noiseGain:.13,bodyGain:.16,decay:.14,tick:[520,.04]},
+    {id:'clack',name:'Tournament Clack',tones:[140,210,310],type:'square',noiseFreq:2600,noiseQ:1.3,noiseGain:.18,bodyGain:.20,decay:.11,tick:[620,.035]},
+    {id:'marble',name:'Marble & Stone',tones:[900,1350],type:'sine',noiseFreq:5200,noiseQ:2.4,noiseGain:.14,bodyGain:.12,decay:.09,tick:[1400,.03]},
+    {id:'felt',name:'Soft Felt',tones:[110,165],type:'sine',noiseFreq:700,noiseQ:0.5,noiseGain:.06,bodyGain:.08,decay:.18,tick:[330,.05]},
+    {id:'mech',name:'Mechanical Switch',tones:[420,640],type:'square',noiseFreq:3400,noiseQ:3.2,noiseGain:.12,bodyGain:.09,decay:.045,tick:[900,.025]},
+    {id:'arcade',name:'Retro 8-Bit Arcade',tones:[660,880],type:'square',noiseFreq:1800,noiseQ:1.0,noiseGain:.05,bodyGain:.13,decay:.10,tick:[1200,.04]},
+    {id:'silent',name:'Silent',tones:[],type:'sine',noiseFreq:0,noiseQ:0,noiseGain:0,bodyGain:0,decay:0,tick:[0,0]}
+  ];
+  // Single declarative source of truth for every selectable library. UI
+  // controls are generated from these arrays; lookup maps are derived.
+  // Built-in piece sets. `staunton` and `modern` use the inline Unicode
+  // symbols above; the remaining sets are generated as real SVG geometry.
+  function piecePalette(color){
+    return color==='w'
+      ? {fill:'#fafafa',stroke:'#1b1e24',accent:'#cfd4dc'}
+      : {fill:'#242832',stroke:'#f2f2f2',accent:'#7b8696'};
+  }
+  function renderNeo(type,color){
+    const p=piecePalette(color);
+    const parts={
+      p:'<circle cx="22.5" cy="13" r="5.5"/><path d="M17 19 Q22.5 23 28 19 L30 33 Q22.5 37 15 33 Z"/><rect x="13" y="34" width="19" height="4.5" rx="1.5"/>',
+      n:'<path d="M14 35 Q11 24 18 18 L16 10 L23 15 Q29 13 31 20 L27 24 L32 29 L31 35 Z"/><circle cx="26.5" cy="19" r="1.3" fill="'+p.stroke+'"/>',
+      b:'<circle cx="22.5" cy="12" r="4"/><path d="M19 17 Q14 25 18 33 L27 33 Q31 25 26 17 Z"/><rect x="14" y="34" width="17" height="4.5" rx="1.5"/><path d="M19.5 24h6" stroke="'+p.stroke+'" stroke-width="1.6"/>',
+      r:'<path d="M13 13h4v4h3v-4h5v4h3v-4h4v20H13Z"/><rect x="11" y="34" width="23" height="4.5" rx="1.5"/><rect x="20" y="20" width="5" height="8" rx="1" fill="'+p.stroke+'"/>',
+      q:'<path d="M12 18 L16 9 L22.5 16 L29 9 L33 18 L29 31 Q22.5 35 16 31 Z"/><circle cx="16" cy="8" r="2.4"/><circle cx="22.5" cy="7" r="2.4"/><circle cx="29" cy="8" r="2.4"/><rect x="13" y="34" width="19" height="4.5" rx="1.5"/>',
+      k:'<path d="M14 19 Q22.5 13 31 19 L29 31 Q22.5 35 16 31 Z"/><rect x="20.5" y="5" width="4" height="13" rx="1"/><rect x="16.5" y="9" width="12" height="3.5" rx="1"/><rect x="13" y="34" width="19" height="4.5" rx="1.5"/>'
+    };
+    return '<g fill="'+p.fill+'" stroke="'+p.stroke+'" stroke-width="1.5" stroke-linejoin="round">'+parts[type]+'</g>';
+  }
+  function renderMedieval(type,color){
+    const p=piecePalette(color);
+    const parts={
+      p:'<path d="M22.5 7 L27 17 L24 21 L29 33 H16 L21 21 L18 17 Z"/><rect x="13" y="34" width="19" height="4.5" rx="1"/>',
+      n:'<path d="M12 35 Q10 23 17 17 L14 7 L21 14 Q28 11 31 19 L26 23 L34 28 L32 35 Z"/><path d="M16 12L19 18L15 20" fill="none" stroke="'+p.stroke+'" stroke-width="1.4"/><circle cx="27" cy="19" r="1.3" fill="'+p.stroke+'"/>',
+      b:'<path d="M22.5 5 L27 13 L25 18 Q31 25 27 33 H18 Q14 25 20 18 L18 13 Z"/><path d="M20 22h5" stroke="'+p.stroke+'" stroke-width="1.7"/><rect x="13" y="34" width="19" height="4.5" rx="1"/>',
+      r:'<path d="M11 9h5v4h4V9h5v4h4V9h5v25H11Z"/><rect x="19" y="17" width="7" height="10" fill="'+p.stroke+'"/><rect x="9" y="34" width="27" height="4.5" rx="1"/>',
+      q:'<path d="M10 20 L13 7 L18 15 L22.5 5 L27 15 L32 7 L35 20 L30 32 H15 Z"/><circle cx="22.5" cy="9" r="2.6"/><rect x="12" y="34" width="21" height="4.5" rx="1"/>',
+      k:'<path d="M12 21 Q22.5 12 33 21 L30 32 H15 Z"/><path d="M20.5 4h4v5h4v4h-4v8h-4v-8h-4V9h4Z"/><rect x="12" y="34" width="21" height="4.5" rx="1"/>'
+    };
+    return '<g fill="'+p.fill+'" stroke="'+p.stroke+'" stroke-width="1.6" stroke-linejoin="round">'+parts[type]+'</g>';
+  }
+  function renderPixel(type,color){
+    const p=piecePalette(color);
+    const grid={
+      p:[[4,4,2,1],[3,5,4,1],[3,6,4,1],[2,7,6,1],[3,8,4,1],[2,9,6,2],[1,11,8,1],[0,12,10,2]],
+      n:[[2,2,2,1],[2,3,3,1],[3,4,3,1],[3,5,4,1],[3,6,5,1],[2,7,6,1],[2,8,7,1],[1,9,8,2],[0,11,10,2]],
+      b:[[4,1,2,2],[3,3,4,1],[2,4,6,2],[3,6,4,1],[2,7,6,2],[3,9,4,1],[1,10,8,1],[0,11,10,2]],
+      r:[[1,2,2,2],[4,2,2,2],[7,2,2,2],[1,4,8,5],[3,5,4,3],[1,9,8,1],[0,10,10,3]],
+      q:[[1,2,2,2],[3,3,2,2],[5,1,2,3],[7,3,2,2],[1,5,8,4],[2,9,6,1],[0,10,10,3]],
+      k:[[4,1,2,4],[3,2,4,2],[2,6,6,3],[3,9,4,1],[1,10,8,1],[0,11,10,2]]
+    };
+    const rects=(grid[type]||grid.p).map(r=>'<rect x="'+(r[0]*5)+'" y="'+(r[1]*5)+'" width="'+(r[2]*5)+'" height="'+(r[3]*5)+'"/>').join('');
+    return '<g shape-rendering="crispEdges" fill="'+p.fill+'" stroke="'+p.stroke+'" stroke-width="1">'+rects+'</g>';
+  }
+  function renderGlass(type,color){
+    const p=piecePalette(color);
+    const inner=renderNeo(type,color);
+    return '<g stroke="'+p.stroke+'" stroke-width="3.6" fill="none" opacity=".9">'+inner.replace(/fill="[^"]*"/g,'')+'</g>'+
+           '<g stroke="'+p.fill+'" stroke-width="1.4" fill="none">'+inner.replace(/fill="[^"]*"/g,'')+'</g>';
+  }
+  function renderLetter(type,color){
+    const p=piecePalette(color);
+    const letter={p:'P',n:'N',b:'B',r:'R',q:'Q',k:'K'}[type]||'P';
+    return '<circle cx="22.5" cy="22.5" r="17.5" fill="'+p.fill+'" stroke="'+p.stroke+'" stroke-width="2.4"/>'+
+           '<circle cx="22.5" cy="22.5" r="13.5" fill="none" stroke="'+p.accent+'" stroke-width="1"/>'+
+           '<text x="22.5" y="29.5" text-anchor="middle" font-family="Arial,DejaVu Sans,sans-serif" font-size="21" font-weight="900" fill="'+p.stroke+'">'+letter+'</text>';
+  }
+  const PIECE_SETS=[
+    {id:'staunton',label:'Classic Staunton',prefix:'',render:null},
+    {id:'modern',label:'Modern Bold',prefix:'m',render:null},
+    {id:'neo',label:'Neo Minimalist',prefix:'neo-',render:renderNeo},
+    {id:'medieval',label:'Royal Gothic',prefix:'god-',render:renderMedieval},
+    {id:'pixel',label:'Retro 8-Bit Pixel',prefix:'pix-',render:renderPixel},
+    {id:'glass',label:'Crisp Outline',prefix:'gls-',render:renderGlass},
+    {id:'letter',label:'Blindfold Trainer',prefix:'ltr-',render:renderLetter}
+  ];
+  const BG_LIBRARY=[
+    {id:'deep',label:'Deep Dark',value:'#0e1015'},
+    {id:'slate',label:'Slate Gradient',value:'linear-gradient(160deg,#1b2230,#0e1015)'},
+    {id:'oled',label:'OLED Black',value:'#000000'}
+  ];
+  const REGISTRIES={
+    boards:BOARD_ORDER.map(id=>Object.assign({id},BOARD_PRESETS[id])),
+    backgrounds:BG_LIBRARY,
+    pieces:PIECE_KEYS.map(key=>({key:key,code:(key[0]==='w'?1:-1)*PIECE_TYPES[key[1]]})),
+    pieceSets:PIECE_SETS,
+    sounds:SOUND_PACKS,
+    soundSlots:SOUND_SLOTS,
+    files:ALLOWED,
+    times:TIME_PRESETS
+  };
+
+  function installPieceSymbols(){
+    const defs=document.querySelector('svg.defs defs');
+    if(!defs) return;
+    REGISTRIES.pieceSets.forEach(set=>{
+      if(!set.render) return;
+      Object.keys(PIECE_TYPES).forEach(type=>{
+        ['w','b'].forEach(color=>{
+          const id=set.prefix+color+type;
+          if(document.getElementById(id)) return;
+          const symbol=document.createElementNS('http://www.w3.org/2000/svg','symbol');
+          symbol.setAttribute('id',id);
+          symbol.setAttribute('viewBox','0 0 45 45');
+          symbol.innerHTML=set.render(type,color);
+          defs.appendChild(symbol);
+        });
+      });
+    });
+  }
+  const packById=id=>SOUND_PACKS.find(p=>p.id===id)||SOUND_PACKS[0];
+
+  function defaultAppearance(){
+    return {boardPreset:'classic',boardLight:BOARD_PRESETS.classic.light,boardDark:BOARD_PRESETS.classic.dark,
+            boardTexture:null,pieceSet:'staunton',customPieces:{},soundPreset:'classic',muted:false,
+             customSounds:{},bgPreset:'deep',bgColor:'#0e1015',bgImage:null,darkness:55,haptics:false};
+  }
+  let appearance=defaultAppearance();
+  let themeGen=0;
+
+  let themeDBPromise=null;
+  const dbFallback={settings:new Map(),assets:new Map(),games:new Map(),ecoStats:new Map(),puzzleRush:new Map(),saved_analyses:new Map()};
+  function openThemeDB(){
+    if(!window.indexedDB) return Promise.resolve(null);
+    if(themeDBPromise) return themeDBPromise;
+    themeDBPromise=new Promise(resolve=>{
+      let done=false;
+      const finish=db=>{
+        if(done) return;
+        done=true;
+        if(!db) themeDBPromise=null; // allow a later retry instead of caching failure
+        resolve(db);
+      };
+      try{
+        const req=indexedDB.open('go-satranc-theme',4);
+        req.onupgradeneeded=()=>{
+          const db=req.result;
+          // v1 -> v2 stores are created only if absent; existing data survives.
+          if(!db.objectStoreNames.contains('settings')) db.createObjectStore('settings');
+          if(!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
+          if(!db.objectStoreNames.contains('games')) db.createObjectStore('games',{keyPath:'id'});
+          // v3: opening stats and Puzzle Rush high scores.
+          if(!db.objectStoreNames.contains('ecoStats')) db.createObjectStore('ecoStats',{keyPath:'eco'});
+          if(!db.objectStoreNames.contains('puzzleRush')) db.createObjectStore('puzzleRush',{keyPath:'id'});
+          // v4: named analysis sessions.
+          if(!db.objectStoreNames.contains('saved_analyses')) db.createObjectStore('saved_analyses',{keyPath:'id'});
+        };
+        req.onblocked=()=>finish(null);
+        req.onsuccess=()=>{
+          if(done){ req.result.close(); return; } // timeout already won
+          req.result.onversionchange=()=>req.result.close();
+          finish(req.result);
+        };
+        req.onerror=()=>finish(null);
+        setTimeout(()=>finish(null),CONFIG.timers.idbOpen); // never block app bootstrap
+      }catch(e){ finish(null); }
+    });
+    return themeDBPromise;
+  }
+  function idbDone(req){
+    return new Promise((resolve,reject)=>{ req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error); });
+  }
+  async function dbGet(store,key){
+    const db=await openThemeDB();
+    if(!db){ if(store==='settings'&&key==='appearance') fallbackLoadedAppearance=true; return dbFallback[store].get(key); }
+    try{ return await idbDone(db.transaction(store,'readonly').objectStore(store).get(key)); }
+    catch(e){ return dbFallback[store].get(key); }
+  }
+  async function dbSet(store,key,value){
+    const db=await openThemeDB();
+    if(!db){ dbFallback[store].set(key,value); return; }
+    try{
+      const os=db.transaction(store,'readwrite').objectStore(store);
+      if(os.keyPath) await idbDone(os.put(value));
+      else await idbDone(os.put(value,key));
+    }
+    catch(e){ dbFallback[store].set(key,value); }
+  }
+  async function dbDelete(store,key){
+    const db=await openThemeDB();
+    if(!db){ dbFallback[store].delete(key); return; }
+    try{ await idbDone(db.transaction(store,'readwrite').objectStore(store).delete(key)); }
+    catch(e){ dbFallback[store].delete(key); }
+  }
+  async function dbClear(store){
+    const db=await openThemeDB();
+    if(!db){ dbFallback[store].clear(); return; }
+    try{ await idbDone(db.transaction(store,'readwrite').objectStore(store).clear()); }
+    catch(e){ dbFallback[store].clear(); }
+  }
+
+  const assetURLs=new Map(); // key -> Promise<string>, so concurrent callers share one URL
+  function assetURL(key){
+    if(!key) return Promise.resolve('');
+    if(assetURLs.has(key)) return assetURLs.get(key);
+    const pending=(async()=>{
+      try{
+        const blob=await dbGet('assets',key);
+        if(!blob||typeof URL.createObjectURL!=='function') return '';
+        return URL.createObjectURL(blob);
+      }catch(e){ return ''; }
+    
+})();
+    assetURLs.set(key,pending);
+    return pending;
+  }
+  function revokeAsset(key){
+    const pending=assetURLs.get(key);
+    assetURLs.delete(key);
+    if(pending) pending.then(url=>{ if(url&&typeof URL.revokeObjectURL==='function') URL.revokeObjectURL(url); }).catch(()=>{});
+  }
+  async function removeAsset(key){
+    if(!key) return;
+    revokeAsset(key);
+    await dbDelete('assets',key); // free the Blob from IndexedDB too
+  }
+  let saveTimer=null;
+  function scheduleSave(){
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>dbSet('settings','appearance',appearance),CONFIG.timers.saveDebounce);
+  }
+  async function loadAppearance(){
+    const saved=await dbGet('settings','appearance');
+    if(saved&&typeof saved==='object') appearance=Object.assign(defaultAppearance(),saved);
+    appearance.customPieces=appearance.customPieces||{};
+    appearance.customSounds=appearance.customSounds||{};
+    if(appearance.pieceSet==='classic') appearance.pieceSet='staunton';
+  }
+  let fallbackLoadedAppearance=false;
+  async function migrateFallback(){
+    const db=await openThemeDB();
+    if(!db) return;
+    try{
+      for(const [key,value] of dbFallback.settings) await dbSet('settings',key,value);
+      for(const [key,value] of dbFallback.assets) await dbSet('assets',key,value);
+      for(const [key,value] of dbFallback.games) await dbSet('games',key,value);
+      for(const [key,value] of dbFallback.ecoStats) await dbSet('ecoStats',key,value);
+      for(const [key,value] of dbFallback.puzzleRush) await dbSet('puzzleRush',key,value);
+      for(const [key,value] of dbFallback.saved_analyses) await dbSet('saved_analyses',key,value);
+      dbFallback.settings.clear();
+      dbFallback.assets.clear();
+      dbFallback.games.clear();
+      dbFallback.ecoStats.clear();
+      dbFallback.puzzleRush.clear();
+      dbFallback.saved_analyses.clear();
+      if(fallbackLoadedAppearance){
+        fallbackLoadedAppearance=false;
+        const saved=await dbGet('settings','appearance');
+        if(saved&&typeof saved==='object'){ appearance=Object.assign(defaultAppearance(),saved); await applyTheme(); }
+      }
+      renderArchive();
+    }catch(e){}
+  }
+
+  function pieceFromKey(key){
+    return (key[0]==='w'?1:-1)*PIECE_TYPES[key[1]];
+  }
+  function pieceRef(pc){
+    const key=PIECE[pc]||'wp';
+    const set=REGISTRIES.pieceSets.find(s=>s.id===appearance.pieceSet)||REGISTRIES.pieceSets[0];
+    return (set.prefix||'')+key;
+  }
+  function previewSetEl(set,pc){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const use=document.createElementNS('http://www.w3.org/2000/svg','use');
+    use.setAttribute('href','#'+(set.prefix||'')+(PIECE[pc]||'wp'));
+    svg.appendChild(use);
+    return svg;
+  }
+  function makePieceEl(pc){
+    const key=PIECE[pc]||'wp';
+    const custom=appearance.customPieces[key];
+    if(custom){
+      const img=document.createElement('img');
+      img.className='piece-img';
+      assetURL(custom).then(url=>{ if(url) img.src=url; });
+      return img;
+    }
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const use=document.createElementNS('http://www.w3.org/2000/svg','use');
+    use.setAttribute('href','#'+pieceRef(pc));
+    svg.appendChild(use);
+    return svg;
+  }
+  function updatePromoPieces(){
+    const promo={q:5,r:4,b:3,n:2};
+    const side=(pendingPromo&&pendingPromo.premove&&state)?state.playerColor:(state?state.turn:'w');
+    const sign=side==='b'?-1:1;
+    document.querySelectorAll('[data-promo]').forEach(btn=>{
+      btn.innerHTML='';
+      btn.appendChild(makePieceEl(sign*(promo[btn.dataset.promo]||5)));
+    });
+  }
+
+  function markActive(selector,attr,value){
+    document.querySelectorAll(selector).forEach(b=>b.classList.toggle('active',b.getAttribute(attr)===value));
+  }
+  function renderPresetButtons(){
+    const boardHost=$('boardPresets'); if(!boardHost) return;
+    boardHost.innerHTML='';
+    REGISTRIES.boards.forEach(entry=>{
+      const key=entry.id;
+      const btn=document.createElement('button');
+      btn.setAttribute('data-board-preset',key);
+      btn.textContent=entry.name;
+      btn.onclick=()=>{
+        const preset=entry;
+        appearance.boardPreset=key;
+        appearance.boardLight=preset.light;
+        appearance.boardDark=preset.dark;
+        scheduleSave(); applyTheme();
+      };
+      boardHost.appendChild(btn);
+    });
+    const soundHost=$('soundPresets');
+    soundHost.innerHTML='';
+    REGISTRIES.sounds.forEach(pack=>{
+      const btn=document.createElement('button');
+      btn.setAttribute('data-sound-preset',pack.id);
+      btn.textContent=pack.name;
+      btn.onclick=()=>{ appearance.soundPreset=pack.id; scheduleSave(); applyTheme(); };
+      const preview=document.createElement('button');
+      preview.className='secondary small';
+      preview.textContent='▶ Preview';
+      preview.title='Preview '+pack.name;
+      preview.onclick=e=>{ e.stopPropagation(); playPreview(pack.id); };
+      const wrap=document.createElement('span');
+      wrap.style.cssText='display:flex;gap:4px;flex:1 1 44%';
+      wrap.append(btn,preview);
+      soundHost.appendChild(wrap);
+    });
+    const bgHost=$('bgPresets');
+    bgHost.innerHTML='';
+    REGISTRIES.backgrounds.forEach(entry=>{
+      const btn=document.createElement('button');
+      btn.setAttribute('data-bg-preset',entry.id);
+      btn.textContent=entry.label;
+      btn.onclick=()=>{
+        appearance.bgPreset=entry.id;
+        appearance.bgColor=/^#/.test(entry.value)?entry.value:'#0e1015';
+        scheduleSave(); applyTheme();
+      };
+      bgHost.appendChild(btn);
+    });
+    const pieceHost=$('piecePresets');
+    pieceHost.innerHTML='';
+    REGISTRIES.pieceSets.forEach(entry=>{
+      const btn=document.createElement('button');
+      btn.className='set-option';
+      btn.setAttribute('data-piece-set',entry.id);
+      const label=document.createElement('span');
+      label.textContent=entry.label;
+      const preview=document.createElement('span');
+      preview.className='set-preview';
+      preview.append(previewSetEl(entry,2),previewSetEl(entry,-6)); // white knight + black king
+      btn.append(label,preview);
+      btn.onclick=()=>{ appearance.pieceSet=entry.id; scheduleSave(); applyTheme(); };
+      pieceHost.appendChild(btn);
+    });
+  }
+  async function applyTheme(){
+    const generation=++themeGen;
+    const root=document.documentElement.style;
+    root.setProperty('--light',appearance.boardLight);
+    root.setProperty('--dark',appearance.boardDark);
+    const customTexture=await assetURL(appearance.boardTexture);
+    if(generation!==themeGen) return;
+    const preset=appearance.boardPreset==='custom'?{texture:''}:(BOARD_PRESETS[appearance.boardPreset]||BOARD_PRESETS.classic);
+    const texture=customTexture||preset.texture||'';
+    root.setProperty('--sq-texture',texture?'url("'+texture+'")':'none');
+    const boardElApply=$('board'); if(boardElApply) boardElApply.classList.toggle('textured',!!texture);
+    const presetBg=BG_PRESETS[appearance.bgPreset]||appearance.bgColor;
+    const bg=appearance.bgPreset==='custom'?appearance.bgColor:presetBg;
+    const bgImage=await assetURL(appearance.bgImage);
+    if(generation!==themeGen) return;
+    const shade='rgba(0,0,0,'+(appearance.darkness/100)+')';
+    document.body.style.background=bgImage
+      ? 'linear-gradient('+shade+','+shade+'), url("'+bgImage+'"), '+bg
+      : bg;
+    root.setProperty('--bg',String(bg).charAt(0)==='#'?bg:'#0e1015');
+    root.setProperty('--bg-overlay','none');
+
+    renderPresetButtons();
+    markActive('[data-board-preset]','data-board-preset',appearance.boardPreset);
+    markActive('[data-piece-set]','data-piece-set',appearance.pieceSet);
+    markActive('[data-sound-preset]','data-sound-preset',appearance.soundPreset);
+    markActive('[data-bg-preset]','data-bg-preset',appearance.bgPreset);
+    const el_boardLight=$('boardLight'); if(el_boardLight) el_boardLight.value=appearance.boardLight;
+    const el_boardDark=$('boardDark'); if(el_boardDark) el_boardDark.value=appearance.boardDark;
+    const el_bgColor=$('bgColor'); if(el_bgColor) el_bgColor.value=/^#[0-9a-f]{6}$/i.test(appearance.bgColor)?appearance.bgColor:'#0e1015';
+    const el_muteSound=$('muteSound'); if(el_muteSound) el_muteSound.checked=!!appearance.muted;
+    if($('hapticsToggle')) $('hapticsToggle').checked=!!appearance.haptics;
+    const el_darkness=$('darkness'); if(el_darkness) el_darkness.value=appearance.darkness;
+    const el_darknessValue=$('darknessValue'); if(el_darknessValue) el_darknessValue.textContent=appearance.darkness+'%';
+    const el_boardTextureZone=$('boardTextureZone');
+    if(el_boardTextureZone){
+      el_boardTextureZone.classList.toggle('filled',!!appearance.boardTexture);
+      el_boardTextureZone.textContent=appearance.boardTexture?'Board texture: custom (click to replace)':'Drop or choose a board texture (.png, .jpg, .svg)';
+    }
+    const el_bgImageZone=$('bgImageZone');
+    if(el_bgImageZone){
+      el_bgImageZone.classList.toggle('filled',!!appearance.bgImage);
+      el_bgImageZone.textContent=appearance.bgImage?'Background image: custom (click to replace)':'Drop or choose a background image (.png, .jpg, .jpeg, .webp, .svg)';
+    }
+    renderPieceGrid();
+    renderSoundSlots();
+    updatePromoPieces();
+    if(!dragState&&$('board')) renderBoard(); // never destroy squares mid-drag
+  }
+
+  function fileAllowed(file,kind){
+    const spec=ALLOWED[kind];
+    if(!file||!spec) return false;
+    const name=(file.name||'').toLowerCase();
+    if(!spec.extensions.some(ext=>name.endsWith(ext))) return false;
+    if(file.size>spec.maxBytes){
+      showInlineNotice('File too large (max '+Math.round(spec.maxBytes/1024/1024)+' MB)');
+      return false;
+    }
+    return true;
+  }
+  let inlineNoticeTimer=null;
+  function showInlineNotice(message){
+    const notice=$('expiredNotice'); if(!notice) return;
+    notice.textContent=message;
+    notice.hidden=false;
+    clearTimeout(inlineNoticeTimer);
+    inlineNoticeTimer=setTimeout(()=>{ notice.hidden=true; },CONFIG.timers.expiredNotice);
+  }
+  async function storeAsset(file,kind){
+    if(!fileAllowed(file,kind)) return null;
+    const key=kind+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
+    try{ await dbSet('assets',key,file); }
+    catch(e){ showInlineNotice('Storage unavailable — asset not saved'); return null; }
+    return key;
+  }
+  function makeDropZone(el,kinds,onFile){
+    el.addEventListener('click',()=>{
+      const input=document.createElement('input');
+      input.type='file'; input.accept=kinds.join(',');
+      input.onchange=()=>{ if(input.files&&input.files[0]) onFile(input.files[0]); };
+      input.click();
+    });
+    el.addEventListener('dragover',e=>{ e.preventDefault(); el.classList.add('drag'); });
+    el.addEventListener('dragleave',()=>el.classList.remove('drag'));
+    el.addEventListener('drop',e=>{
+      e.preventDefault(); el.classList.remove('drag');
+      const file=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+      if(file) onFile(file);
+    });
+  }
+
+  function renderPieceGrid(){
+    const grid=$('pieceGrid'); if(!grid) return;
+    grid.innerHTML='';
+    PIECE_KEYS.forEach(key=>{
+      const cell=document.createElement('div');
+      cell.className='thumb';
+      cell.appendChild(makePieceEl(pieceFromKey(key)));
+      const label=document.createElement('span');
+      label.className='thumb-label';
+      label.textContent=key[0].toUpperCase()+key[1];
+      cell.appendChild(label);
+      if(appearance.customPieces[key]){
+        const clear=document.createElement('button');
+        clear.className='clear'; clear.textContent='×'; clear.title='Clear custom '+label.textContent;
+        clear.onclick=async e=>{
+          e.stopPropagation();
+          await removeAsset(appearance.customPieces[key]);
+          appearance.customPieces[key]=null;
+          scheduleSave(); await applyTheme();
+        };
+        cell.appendChild(clear);
+      }
+      makeDropZone(cell,ALLOWED.image.extensions,async file=>{
+        const old=appearance.customPieces[key];
+        const keyNew=await storeAsset(file,'image');
+        if(!keyNew) return;
+        if(old) await removeAsset(old);
+        appearance.customPieces[key]=keyNew;
+        scheduleSave(); await applyTheme();
+      });
+      grid.appendChild(cell);
+    });
+  }
+
+  function renderSoundSlots(){
+    const host=$('soundSlots'); if(!host) return;
+    host.innerHTML='';
+    SOUND_SLOTS.forEach(slot=>{
+      const row=document.createElement('div');
+      row.className='sound-grid';
+      const label=document.createElement('span');
+      label.className='muted'; label.textContent=slot.label;
+      const choose=document.createElement('button');
+      choose.className='secondary small';
+      choose.textContent=appearance.customSounds[slot.key]?'Replace MP3':'Choose MP3';
+      const test=document.createElement('button');
+      test.className='small'; test.textContent='▶ Test';
+      const input=document.createElement('input');
+      input.type='file'; input.accept=acceptOf('audio'); input.hidden=true;
+      input.addEventListener('click',e=>e.stopPropagation());
+      choose.onclick=e=>{ e.stopPropagation(); input.click(); };
+      input.onchange=()=>{ if(input.files&&input.files[0]) uploadSound(slot,input.files[0]); };
+      makeDropZone(row,ALLOWED.audio.extensions,file=>uploadSound(slot,file));
+      test.onclick=e=>{ e.stopPropagation(); if(appearance.customSounds[slot.key]) playCustom(slot.key); else synth(slot.key); };
+      row.append(label,choose,test,input);
+      host.appendChild(row);
+    });
+  }
+  async function uploadSound(slot,file){
+    const old=appearance.customSounds[slot.key];
+    const key=await storeAsset(file,'audio');
+    if(!key) return;
+    if(old) await removeAsset(old);
+    appearance.customSounds[slot.key]=key;
+    scheduleSave(); await applyTheme();
+    toast(slot.label+' sound uploaded');
+  }
+
+  function getAudio(){
+    const Ctor=window.AudioContext||window.webkitAudioContext;
+    if(!Ctor) return null;
+    if(!audioCtx) audioCtx=new Ctor();
+    if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
+    return audioCtx;
+  }
+  // Mobile browsers require a gesture before audio can play; resume on the
+  // first interaction so opponent moves are not silently dropped.
+  ['pointerdown','keydown'].forEach(evt=>document.addEventListener(evt,()=>{
+    if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
+  },{once:true}));
+  function noiseBurst(ctx,t,dur,freq,q,gain){
+    const len=Math.max(1,Math.floor(ctx.sampleRate*dur));
+    const buffer=ctx.createBuffer(1,len,ctx.sampleRate);
+    const data=buffer.getChannelData(0);
+    for(let i=0;i<len;i++) data[i]=(Math.random()*2-1)*(1-i/len);
+    const src=ctx.createBufferSource(); src.buffer=buffer;
+    const filter=ctx.createBiquadFilter(); filter.type='bandpass';
+    filter.frequency.value=freq; filter.Q.value=q;
+    const g=ctx.createGain();
+    g.gain.setValueAtTime(gain,t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start(t); src.stop(t+dur);
+  }
+  function synthWith(pack,kind,when){
+    if(!pack||pack.id==='silent') return;
+    const ctx=getAudio();
+    if(!ctx) return;
+    const t=when||ctx.currentTime;
+    const variations={move:1,capture:1.35,check:1.7,castle:1.15,promote:1.5,end:.8,notify:1.9,start:1.25,explode:2.2};
+    if(kind==='tick'){
+      const freq=(pack.tick&&pack.tick[0])||450;
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type=pack.type; o.frequency.setValueAtTime(freq,t);
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.045,t+0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+0.06);
+      return;
+    }
+    if(kind==='explode'){
+      // Atomic blast: layered noise plus a descending sub-bass boom.
+      noiseBurst(ctx,t,0.34,260,0.6,0.16);
+      noiseBurst(ctx,t+0.012,0.22,1500,0.9,0.08);
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type='sine'; o.frequency.setValueAtTime(180,t);
+      o.frequency.exponentialRampToValueAtTime(38,t+0.3);
+      g.gain.setValueAtTime(0.28,t);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+0.34);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+0.36);
+      return;
+    }
+    if(kind==='start'){
+      [523,659,784].forEach((f,i)=>{
+        const o=ctx.createOscillator(),g=ctx.createGain();
+        o.type=pack.type; o.frequency.setValueAtTime(f,t+i*0.07);
+        g.gain.setValueAtTime(0.0001,t+i*0.07);
+        g.gain.exponentialRampToValueAtTime(0.07,t+i*0.07+0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.07+0.22);
+        o.connect(g).connect(ctx.destination); o.start(t+i*0.07); o.stop(t+i*0.07+0.24);
+      });
+      return;
+    }
+    const v=variations[kind]||1;
+    const dur=Math.max(0.035,pack.decay*v);
+    noiseBurst(ctx,t,dur,Math.max(120,pack.noiseFreq*v),pack.noiseQ,pack.noiseGain);
+    pack.tones.forEach((f,i)=>{
+      const o=ctx.createOscillator(),g=ctx.createGain(),lp=ctx.createBiquadFilter();
+      o.type=pack.type;
+      o.frequency.setValueAtTime(f*v,t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(40,f*v*0.7),t+dur);
+      lp.type='lowpass'; lp.frequency.value=pack.noiseFreq*2+1500;
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(pack.bodyGain*(i===0?1:0.55),t+0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+      o.connect(lp).connect(g).connect(ctx.destination);
+      o.start(t); o.stop(t+dur+0.02);
+    });
+  }
+  function synth(kind){
+    if(appearance.muted||appearance.soundPreset==='silent') return;
+    try{ synthWith(packById(appearance.soundPreset),kind,undefined); }catch(e){}
+  }
+  function playPreview(id){
+    if(appearance.muted) return;
+    try{ synthWith(packById(id),'move',undefined); }catch(e){}
+  }
+  async function playCustom(key){
+    const asset=appearance.customSounds[key];
+    if(!asset) return false;
+    const url=await assetURL(asset);
+    if(!url) return false;
+    try{ const audio=new Audio(url); await audio.play(); return true; }
+    catch(e){ return false; }
+  }
+  function sound(kind){
+    if(appearance.muted||appearance.soundPreset==='silent') return;
+    const slot=(kind==='castle'||kind==='promote'||kind==='notify')?null:kind;
+    if(slot&&appearance.customSounds[slot]){
+      playCustom(slot).then(ok=>{ if(!ok) synth(kind); });
+      return;
+    }
+    synth(kind);
+  }
+  function haptic(pattern){
+    if(!appearance||!appearance.haptics||appearance.muted) return;
+    try{ if(typeof navigator.vibrate==='function') navigator.vibrate(pattern); }catch(e){}
+  }
+  function playMoveSound(san,inCheck,variant){
+    let kind='move';
+    if(san.includes('O-O')) kind='castle';
+    else if(san.includes('=')) kind='promote';
+    else if(san.includes('x')) kind='capture';
+    if(inCheck&&kind==='move') kind='check';
+    sound(kind);
+    if(variant==='atomic'&&san.includes('x')) setTimeout(()=>sound('explode'),35);
+    if(kind==='capture') haptic([30]);
+    else if(kind==='check') haptic([15,10,15]);
+  }
+
+  function openThemeModal(){ const m=$('themeModal'); if(!m){ window.location.href='/settings'; return; } m.hidden=false; applyTheme(); const b=$('themeCloseBtn'); if(b) b.focus(); }
+  function closeThemeModal(){ const m=$('themeModal'); if(m) m.hidden=true; }
+
+  // Exactly one of the two views is ever displayed.
+  function showMenu(){
+    gameView.hidden=true;
+    menuView.hidden=false;
+    const av=$('analysisView'); if(av) av.hidden=true;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
+    $('connPill').hidden=true;
+    $('openingBadge').hidden=true;
+    statusPill.textContent='New game';
+    freezeClocks();
+  }
+  function showGame(){
+    menuView.hidden=true;
+    gameView.hidden=false;
+  }
+
+  // The countdown is a clearable interval. On any terminal transition we bake
+  // the remaining time into clockRef, mark it frozen and clear the interval so
+  // neither clock can keep ticking in the background.
+  function startClockTimer(){
+    if(!clockTimer) clockTimer=setInterval(updateClocks,CONFIG.timers.clock);
+  }
+  function freezeClocks(){
+    if(!clockRef.frozen){
+      const el=performance.now()-clockRef.t;
+      if(clockRef.active==='w') clockRef.white-=el;
+      else if(clockRef.active==='b') clockRef.black-=el;
+      clockRef.white=Math.max(0,clockRef.white);
+      clockRef.black=Math.max(0,clockRef.black);
+      clockRef.active=null;
+      clockRef.frozen=true;
+    }
+    if(clockTimer){ clearInterval(clockTimer); clockTimer=null; }
+    updateClocks();
+  }
+
+  function idxOf(sq){ const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1; return r*8+f; }
+  function sName(f,r){ return String.fromCharCode(97+f)+(r+1); }
+  function onBoard(f,r){ return f>=0&&f<8&&r>=0&&r<8; }
+  function targetsFor(from){ return state&&state.legalMoves?state.legalMoves.filter(m=>m.from===from).map(m=>m.to):[]; }
+  function simulatePremove(board,m,color){
+    if(!board||!m) return;
+    const fi=idxOf(m.from), ti=idxOf(m.to), pc=board[fi];
+    if(!pc) return;
+    const sign=pc>0?1:-1;
+    if(Math.abs(pc)===1&&m.from[0]!==m.to[0]&&board[ti]===0){
+      const capRank=parseInt(m.from[1],10)-1;
+      board[capRank*8+(m.to.charCodeAt(0)-97)]=0;
+    }
+    board[fi]=0;
+    if(Math.abs(pc)===6&&(m.to[0]==='g'||m.to[0]==='c')&&
+       (m.from[1]==='1'||m.from[1]==='8')){
+      const base=m.from[1]==='1'?0:56;
+      const rookFile=m.to[0]==='g'?7:0;
+      board[base+rookFile]=0;
+      board[base+(m.to[0]==='g'?5:3)]=sign*4;
+    }
+    let placed=pc;
+    if(m.promotion) placed=sign*({q:5,r:4,b:3,n:2}[m.promotion]||5);
+    board[ti]=placed;
+  }
+  function ghostBoard(){
+    const board=state?state.board.slice():[];
+    premoveQueue.forEach(m=>simulatePremove(board,m,state.playerColor));
+    return board;
+  }
+  function pushPremove(m){
+    if(premoveQueue.length>=3){ toast('Premove queue full (max 3)'); return false; }
+    premoveQueue.push(m);
+    queuedPremove=premoveQueue[0];
+    toast('Premove queued ('+premoveQueue.length+'/3)');
+    renderBoard(); return true;
+  }
+  function clearPremoveQueue(){
+    premoveQueue=[]; queuedPremove=null; premoveFrom=null; renderBoard();
+  }
+  function premoveTargets(from,boardOverride){
+    if(!state||!from) return [];
+    const board=boardOverride||state.board;
+    const pc=board[idxOf(from)];
+    if(!pc) return [];
+    const us=state.playerColor;
+    const mine=p=>us==='w'?p>0:p<0;
+    if(!mine(pc)) return [];
+    const f=from.charCodeAt(0)-97, r=parseInt(from[1],10)-1, type=Math.abs(pc), out=[];
+    // Premove geometry ignores blockers: only the mover's own pieces are
+    // excluded. Squares behind blockers and enemy pieces remain selectable.
+    const push=(nf,nr)=>{
+      if(!onBoard(nf,nr)) return false;
+      const target=board[nr*8+nf];
+      if(mine(target)) return false;
+      const name=sName(nf,nr);
+      if(out.indexOf(name)<0) out.push(name);
+      return target===0;
+    };
+    const offsets=(list)=>list.forEach(o=>push(f+o[0],r+o[1]));
+    if(type===1){
+      const dir=us==='w'?1:-1, start=us==='w'?1:6;
+      if(push(f,r+dir)&&r===start) push(f,r+2*dir);
+      push(f-1,r+dir); push(f+1,r+dir);
+    }else if(type===2){
+      offsets([[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]);
+    }else if(type===6){
+      offsets([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
+      const home=us==='w'?0:7, rook=us==='w'?4:-4, base=home*8;
+      if(state.variant==='chess960'){
+        // King castles onto g/c in Chess960 regardless of rook start file.
+        for(let rf=0;rf<8;rf++){
+          if(board[base+rf]!==rook||rf===f) continue;
+          const clear=(a,b)=>{ for(let x=Math.min(a,b)+1;x<Math.max(a,b);x++) if(board[base+x]!==0) return false; return true; };
+          if(clear(f,rf)) push(rf>f?6:2,home);
+        }
+      }else if(r===home&&f===4){
+        if(board[base+7]===rook) push(6,home);
+        if(board[base+0]===rook) push(2,home);
+      }
+    }else{
+      const dirs=[];
+      if(type===3||type===5) dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+      if(type===4||type===5) dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+      dirs.forEach(o=>{
+        let nf=f+o[0], nr=r+o[1];
+        while(onBoard(nf,nr)){
+          push(nf,nr);
+          nf+=o[0]; nr+=o[1];
+        }
+      });
+    }
+    return out;
+  }
+  function isPromotionMove(from,to){
+    const pc=state.board[idxOf(from)], rank=parseInt(to[1],10);
+    return Math.abs(pc)===1 && (rank===8||rank===1);
+  }
+
+  // -------------------------------------------------------------------------
+  // Rendering (shared by AI and online modes)
+  // -------------------------------------------------------------------------
+  function renderBoard(){
+    if(!state) return;
+    const sv=viewState||state;
+    boardEl.innerHTML='';
+    const flip=orientation==='b';
+    let kingSq=null;
+    if(sv.inCheck){
+      const wanted=sv.turn==='w'?6:-6;
+      const i=sv.board.indexOf(wanted);
+      if(i>=0) kingSq=String.fromCharCode(97+(i%8))+String(Math.floor(i/8)+1);
+    }
+    const targets=(selected&&!viewState)?targetsFor(selected):[];
+    const last=sv.lastMove;
+    for(let row=0;row<8;row++){
+      for(let col=0;col<8;col++){
+        const rank=flip?row:7-row, file=flip?7-col:col;
+        const sq=String.fromCharCode(97+file)+String(rank+1);
+         const pc=sv.board[rank*8+file];
+        const cell=document.createElement('div');
+        cell.className='sq '+((rank+file)%2===0?'dark':'light');
+        cell.dataset.sq=sq;
+        if(last&&(last.from===sq||last.to===sq)) cell.classList.add('last');
+        if(sq===kingSq) cell.classList.add('check');
+        if(sq===selected) cell.classList.add('selected');
+        if(targets.includes(sq)) cell.classList.add(pc!==0?'capture':'target');
+         if(!viewState&&premoveQueue.length){
+           premoveQueue.forEach((m,i)=>{
+             if(m.from===sq||m.to===sq){
+               cell.classList.add('premove');
+               cell.dataset.premoveIndex=String(i+1);
+             }
+           });
+           if(premoveQueue[0].from===sq||premoveFrom===sq) cell.classList.add('premove-src');
+         }
+         if(pc!==0) cell.appendChild(makePieceEl(pc));
+         if(cell.dataset.premoveIndex){
+           const num=document.createElement('span'); num.className='premove-num';
+           num.textContent=cell.dataset.premoveIndex; cell.appendChild(num);
+         }
+        if(col===0){ const c=document.createElement('span'); c.className='coord coord-rank'; c.textContent=String(rank+1); cell.appendChild(c); }
+        if(row===7){ const c=document.createElement('span'); c.className='coord coord-file'; c.textContent=String.fromCharCode(97+file); cell.appendChild(c); }
+        boardEl.appendChild(cell);
+      }
+    }
+    renderAnnotations();
+  }
+
+  function annoXY(sq){
+    const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
+    return orientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
+  }
+  function renderAnnotations(){
+    const overlay=$('boardOverlay');
+    if(!overlay) return;
+    overlay.innerHTML='';
+    const ns='http://www.w3.org/2000/svg';
+    const make=(tag,attrs)=>{
+      const el=document.createElementNS(ns,tag);
+      Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));
+      return el;
+    };
+    APP.annotations.squares.forEach(a=>{
+      const p=annoXY(a.sq);
+      overlay.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
+    });
+    const arrows=APP.annotations.arrows.slice();
+    if(APP.annotations.drawing) arrows.push(APP.annotations.drawing);
+    arrows.forEach(a=>{
+      const p=annoXY(a.from), q=annoXY(a.to);
+      const color=a.color||'#ff5a3c';
+      const mx=p.x+0.5, my=p.y+0.5, tx=q.x+0.5, ty=q.y+0.5;
+      const dx=tx-mx, dy=ty-my, len=Math.hypot(dx,dy)||1;
+      const ux=dx/len, uy=dy/len;
+      const ex=tx-ux*0.34, ey=ty-uy*0.34;
+      overlay.appendChild(make('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':'0.11','stroke-linecap':'round','stroke-opacity':'0.9'}));
+      const bx=tx, by=ty, sx=tx-ux*0.34, sy=ty-uy*0.34, px=-uy, py=ux;
+      const points=[[bx,by],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
+      overlay.appendChild(make('polygon',{points:points,fill:color}));
+    });
+  }
+  function clearAnnotations(){ APP.annotations.reset(); }
+
+  function moveBadge(ply){
+    const snap=reviewSnapshots[ply];
+    if(!snap||!snap.badge||snap.badge==='Best') return null;
+    const badge=document.createElement('span');
+    const token=String(snap.badge).toLowerCase().replace(/[^a-z]/g,'');
+    const cls=({'?!':'inaccuracy','?':'mistake','??':'blunder','!?':'inaccuracy','!!':'best',
+      best:'best',good:'good',inaccuracy:'inaccuracy',mistake:'mistake',blunder:'blunder'})[token]||'';
+    badge.className='move-badge '+cls;
+    badge.textContent=snap.badge;
+    return badge;
+  }
+  function jumpToPly(ply){
+    if(!ply) return;
+    if(mode==='analysis'){ setAnalysisIndex(ply); return; }
+    if(reviewSnapshots.length>=ply) setReviewIndex(ply);
+  }
+  function moveCell(text,ply,active,badge){
+    const cell=document.createElement('span');
+    cell.className='move-cell'+(active?' active-move':'');
+    cell.textContent=text||'';
+    if(badge) cell.appendChild(badge);
+    if(text){
+      cell.title='Hamle '+ply+' — git';
+      cell.addEventListener('click',()=>jumpToPly(ply));
+    }
+    return cell;
+  }
+  function renderHistory(opts){
+    opts=opts||{};
+    const sv=viewState||state, m=sv.moves||[];
+    const currentMoveCount=m.length;
+    // A new move is present only when the count differs from the last render.
+    const movesChanged=currentMoveCount!==lastRenderedMoveCount;
+    const prevScroll=historyEl.scrollTop;
+    const nearBottom=historyEl.scrollHeight-historyEl.clientHeight-prevScroll<=40;
+    const latestPly=!viewState||reviewIndex>=reviewSnapshots.length-1;
+    const finished=!!(state&&state.status!=='playing');
+    const autoScroll=(opts.newMove===undefined?movesChanged:!!opts.newMove)&&!finished&&nearBottom&&latestPly;
+    historyEl.innerHTML='';
+    for(let i=0;i<m.length;i+=2){
+      const row=document.createElement('div'); row.className='hrow';
+      const num=document.createElement('span'); num.className='num'; num.textContent=(i/2+1)+'.';
+      const w=moveCell(m[i]||'',i+1,reviewIndex===i+1,moveBadge(i+1));
+      const b=moveCell(m[i+1]||'',i+2,reviewIndex===i+2,moveBadge(i+2));
+      row.append(num,w,b); historyEl.appendChild(row);
+    }
+    historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
+    lastRenderedMoveCount=currentMoveCount;
+    const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state&&state.pgn||'';
+  }
+
+  function evalLabel(cp,mate){
+    if(mate) return (mate>0?'M':'-M')+Math.abs(mate);
+    const v=(cp||0)/100;
+    return Math.abs(v)<0.05?'0.0':(v>0?'+':'')+v.toFixed(1);
+  }
+  // White-perspective evaluation -> sigmoid win percentage, clamped to 5..95%.
+  function whiteWinPct(cp,mate){
+    if(mate>0) return 100;
+    if(mate<0) return 0;
+    const pct=50+50*(2/(1+Math.exp(-0.004*(cp||0)))-1);
+    return Math.max(5,Math.min(95,pct));
+  }
+  function applyEvalBar(fill,cp,mate,whiteBottom){
+    if(!fill) return;
+    fill.style.top=whiteBottom?'auto':'0';
+    fill.style.bottom=whiteBottom?'0':'auto';
+    if(mate){
+      fill.style.height='100%';
+      fill.style.background=mate>0?'#f2f4f7':'#07080b';
+    }else{
+      fill.style.height=whiteWinPct(cp,0)+'%';
+      fill.style.background='#f2f4f7';
+    }
+  }
+  function renderEval(override){
+    const ev=override||(state&&state.evaluation)||{centipawns:0,mate:0};
+    const label=evalLabel(ev.centipawns||0,ev.mate||0);
+    applyEvalBar($('evalFill'),ev.centipawns||0,ev.mate||0,orientation!=='b');
+    const text=$('evalText'); if(text){ text.textContent=label; text.title=label+' (White perspective)'; }
+    const meta=$('evalMeta'); if(meta) meta.textContent=ev.pending?'…':(ev.depth?'d'+ev.depth:'hz');
+  }
+  function roleText(color,isYou){
+    return isYou?('You ('+(color==='w'?'White':'Black')+')'):'Opponent';
+  }
+  function renderCapturedInto(capEl,advEl,roleEl,list,white,advantage,isYou){
+    roleEl.textContent=roleText(white?'w':'b',isYou);
+    capEl.innerHTML='';
+    (list||[]).forEach(t=>{
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('class','cap-icon');
+      const use=document.createElementNS('http://www.w3.org/2000/svg','use');
+      use.setAttribute('href','#'+(white?'w':'b')+t);
+      svg.appendChild(use); capEl.appendChild(svg);
+    });
+    const shown=white?advantage:-advantage;
+    advEl.textContent=shown>0?'+'+shown:'';
+  }
+  function renderCaptured(){
+    if(!state) return;
+    const sv=viewState||state;
+    const mat=sv.material||{advantage:0,capturedWhite:[],capturedBlack:[]};
+    const topIsWhite=orientation==='b';
+    const topColor=topIsWhite?'w':'b', botColor=topIsWhite?'b':'w';
+    const you=sv.playerColor||state.playerColor;
+    renderCapturedInto($('capturedTop'),$('advTop'),$('roleTop'),
+      topIsWhite?mat.capturedWhite:mat.capturedBlack,topIsWhite,mat.advantage,topColor===you);
+    renderCapturedInto($('capturedBottom'),$('advBottom'),$('roleBottom'),
+      topIsWhite?mat.capturedBlack:mat.capturedWhite,!topIsWhite,mat.advantage,botColor===you);
+  }
+
+  // -------------------------------------------------------------------------
+  // Post-game / on-demand move review with blunder classification.
+  // -------------------------------------------------------------------------
+  function evalCp(ev){
+    if(!ev) return 0;
+    if(ev.mate) return ev.mate>0?CONFIG.eval.mateCp:-CONFIG.eval.mateCp;
+    return ev.centipawns||0;
+  }
+  function classifySwing(prevEv,curEv,mover){
+    if(!prevEv||!curEv) return 'Best';
+    const swing=(evalCp(curEv)-evalCp(prevEv))*(mover==='w'?1:-1);
+    if(swing>=CONFIG.review.best) return 'Best';
+    if(swing>=CONFIG.review.good) return 'Good';
+    if(swing>=CONFIG.review.inaccuracy) return '?!';
+    if(swing>=CONFIG.review.mistake) return '?';
+    return '??';
+  }
+  function recomputeBadges(){
+    for(let i=1;i<reviewSnapshots.length;i++){
+      const snap=reviewSnapshots[i];
+      snap.badge=classifySwing(reviewSnapshots[i-1].evaluation,snap.evaluation,i%2===1?'w':'b');
+    }
+    renderHistory();
+  }
+  function snapshotOf(s,ply){
+    return {
+      ply:ply,
+      board:Array.from(s.board),
+      moves:(s.moves||[]).slice(0,ply),
+      lastMove:s.lastMove?JSON.parse(JSON.stringify(s.lastMove)):null,
+      inCheck:!!s.inCheck,
+      turn:s.turn,
+      material:JSON.parse(JSON.stringify(s.material||{advantage:0,capturedWhite:[],capturedBlack:[]})),
+      evaluation:JSON.parse(JSON.stringify(s.evaluation||{centipawns:0,mate:0})),
+      fen:s.fen,
+      badge:'Best'
+    };
+  }
+  function resetReview(){
+    reviewSnapshots=[];
+    reviewIndex=-1;
+    viewState=null;
+    if(state) reviewSnapshots.push(snapshotOf(state,0));
+  }
+  function recordSnapshot(s){
+    if(!s||!s.moves) return;
+    const ply=s.moves.length;
+    if(!reviewSnapshots.length) reviewSnapshots.push(snapshotOf(s,0));
+    const last=reviewSnapshots[reviewSnapshots.length-1];
+    if(ply<=last.ply) return;
+    const snap=snapshotOf(s,ply);
+    const prev=reviewSnapshots[ply-1]||last;
+    const mover=ply%2===1?'w':'b';
+    snap.badge=classifySwing(prev.evaluation,snap.evaluation,mover);
+    reviewSnapshots.push(snap);
+  }
+  function setReviewIndex(i){
+    if(!reviewSnapshots.length) return;
+    reviewIndex=Math.max(0,Math.min(reviewSnapshots.length-1,i));
+    viewState=reviewSnapshots[reviewIndex];
+    $('reviewLabel').textContent=(reviewIndex===0?'Start':('Ply '+reviewIndex+' · '+(reviewSnapshots[reviewIndex].moves.slice(-1)[0]||'')))
+      +' · '+(reviewSnapshots[reviewIndex].badge||'');
+    renderBoard(); renderCaptured(); renderHistory(); renderEval(viewState.evaluation);
+    showReviewBestArrow(viewState,reviewIndex);
+  }
+  const bestMoveCache=new Map();
+  async function showReviewBestArrow(snap,index){
+    if(!snap||!['?!','?','??'].includes(snap.badge)) return;
+    const parent=reviewSnapshots[snap.ply-1];
+    const fen=parent&&parent.fen;
+    if(!fen||String(fen).indexOf('optimistic:')===0) return;
+    let best=bestMoveCache.get(fen);
+    if(best===undefined){
+      try{
+        const d=await api('/api/eval?fen='+encodeURIComponent(fen));
+        best=(d.ok&&d.evaluation&&d.evaluation.bestMove)?d.evaluation.bestMove:null;
+      }catch(e){ best=null; }
+      bestMoveCache.set(fen,best);
+    }
+    if(index!==reviewIndex||viewState!==snap||!best||!best.from||!best.to) return;
+    APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
+    APP.annotations.arrows.push({from:best.from,to:best.to,color:'#3ecf8e'});
+    renderAnnotations();
+  }
+  function exitReview(){
+    viewState=null; reviewIndex=-1;
+    APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
+    $('reviewLabel').textContent='Move review';
+    renderBoard(); renderCaptured(); renderHistory(); renderEval();
+  }
+  async function copyPGN(){
+    let text=state&&state.pgn||'';
+    if(!text){
+      const white=mode==='online'?(seat==='guest'?'Guest (you)':'Host'):(state&&state.playerColor==='w'?'Human':'Engine');
+      const black=mode==='online'?(seat==='guest'?'Host':'Guest (you)'):(state&&state.playerColor==='w'?'Engine':'Human');
+      const result=state&&state.status==='white_won'?'1-0':state&&state.status==='black_won'?'0-1':'1/2-1/2';
+      text='[Event "Casual Game"]\n[White "'+white+'"]\n[Black "'+black+'"]\n[Result "'+result+'"]\n\n'+(state?state.moves.join(' '):'');
+    }
+    try{ await navigator.clipboard.writeText(text); toast('PGN copied'); }
+    catch(e){ toast('PGN copy unavailable'); }
+  }
+
+  // -------------------------------------------------------------------------
+  // Local game archive (IndexedDB, last 20 finished games)
+  // -------------------------------------------------------------------------
+  const ARCHIVE_LIMIT=20;
+  async function recordEcoStat(eco,code,name,result){
+    if(!code) return;
+    try{
+      const key='eco:'+code;
+      const prev=await dbGet('ecoStats',key)||{eco:code,name:name||'',w:0,d:0,l:0};
+      if(result==='w') prev.w++; else if(result==='d') prev.d++; else prev.l++;
+      await dbSet('ecoStats',key,prev);
+    }catch(e){}
+  }
+  function playerResultLabel(status,playerColor){
+    if(status==='draw'||status==='stalemate') return 'd';
+    const won=(status==='white_won'&&playerColor==='w')||(status==='black_won'&&playerColor==='b');
+    return won?'w':'l';
+  }
+  async function saveFinishedGame(){
+    if(!state||!state.moves||!state.moves.length||mode==='puzzle') return;
+    try{
+      const db=await openThemeDB();
+      const rec={
+        id:'game:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
+        pgn:state.pgn||'',fen:state.fen,date:new Date().toISOString().slice(0,10),
+        result:state.status,variant:state.variant||'standard',eco:state.ecoCode||'',
+        moves:state.moves.slice(),
+        snapshots:(reviewSnapshots||[]).map(s=>({
+          ply:s.ply,board:Array.from(s.board||[]),moves:(s.moves||[]).slice(),
+          lastMove:s.lastMove?JSON.parse(JSON.stringify(s.lastMove)):null,
+          inCheck:!!s.inCheck,turn:s.turn,
+          material:JSON.parse(JSON.stringify(s.material||{advantage:0,capturedWhite:[],capturedBlack:[]})),
+          evaluation:JSON.parse(JSON.stringify(s.evaluation||{centipawns:0,mate:0})),
+          fen:s.fen,badge:s.badge||'Best'
+        }))
+      };
+      await dbSet('games',rec.id,rec);
+      await recordEcoStat(rec.eco,state.ecoCode,state.openingName,playerResultLabel(state.status,state.playerColor));
+      if(db){
+        const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+        if(all.length>ARCHIVE_LIMIT){
+          all.sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+          for(const old of all.slice(0,all.length-ARCHIVE_LIMIT)) await dbDelete('games',old.id);
+        }
+      }
+      renderArchive();
+    }catch(e){}
+  }
+  async function renderArchive(){
+    const host=$('archiveList'); if(!host) return;
+    try{
+      const db=await openThemeDB();
+      if(!db){
+        const local=Array.from(dbFallback.games.values()).sort((a,b)=>String(b.id).localeCompare(String(a.id))).slice(0,ARCHIVE_LIMIT);
+        $('archiveCount').textContent='('+local.length+'/'+ARCHIVE_LIMIT+')';
+        if(!local.length){ host.textContent='No finished games yet'; return; }
+        host.innerHTML='';
+        local.forEach(g=>{
+          const row=document.createElement('div'); row.className='hrow';
+          row.style.gridTemplateColumns='1fr auto';
+          const info=document.createElement('span');
+          info.textContent=(g.date||'')+' · '+(g.variant||'standard')+' · '+(g.result||'')+' · '+((g.moves||[]).length)+' plies';
+          const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Analiz Et';
+          btn.onclick=()=>launchArchiveAnalysis(g);
+          row.append(info,btn); host.appendChild(row);
+        });
+        return;
+      }
+      const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+      all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+      const games=all.slice(0,ARCHIVE_LIMIT);
+      $('archiveCount').textContent='('+games.length+'/'+ARCHIVE_LIMIT+')';
+      if(!games.length){ host.textContent='No finished games yet'; return; }
+      host.innerHTML='';
+      games.forEach(g=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const info=document.createElement('span');
+        info.textContent=(g.date||'')+' · '+(g.variant||'standard')+' · '+(g.result||'')+' · '+((g.moves||[]).length)+' plies';
+        const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Analiz Et';
+        btn.onclick=()=>launchArchiveAnalysis(g);
+        row.append(info,btn); host.appendChild(row);
+      });
+    }catch(e){ host.textContent='Archive unavailable'; }
+  }
+  // -------------------------------------------------------------------------
+  async function renderEcoStats(){
+    const host=$('ecoStatsTable'); if(!host) return;
+    try{
+      const db=await openThemeDB();
+      if(!db){ host.textContent='Statistics unavailable'; return; }
+      const all=await idbDone(db.transaction('ecoStats','readonly').objectStore('ecoStats').getAll());
+      if(!all.length){ host.textContent='No games recorded yet'; return; }
+      all.sort((a,b)=>(b.w+b.d+b.l)-(a.w+a.d+a.l));
+      host.innerHTML='';
+      all.slice(0,12).forEach(s=>{
+        const total=s.w+s.d+s.l||1;
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const pct=v=>Math.round(v/total*100)+'%';
+        const info=document.createElement('span');
+        info.textContent=(s.eco||'—')+' '+(s.name||'')+' · W '+pct(s.w)+' D '+pct(s.d)+' L '+pct(s.l);
+        row.appendChild(info); host.appendChild(row);
+      });
+    }catch(e){ host.textContent='Statistics unavailable'; }
+  }
+  function renderAnalysisResult(r){
+    analysisResult=r;
+    const summary=$('analysisSummary');
+    if(!r||!r.ok){ summary.textContent=r&&r.error||'Analysis failed'; return; }
+    summary.textContent='White accuracy '+r.whiteAccuracy.toFixed(1)+'%  ·  Black accuracy '+r.blackAccuracy.toFixed(1)+'%  ·  '+(r.plies||[]).length+' plies';
+    const chart=$('analysisChart'); chart.innerHTML=''; chart.hidden=false;
+    const max=Math.max(200,...(r.plies||[]).map(p=>Math.min(Math.abs(p.centipawns),800)));
+    (r.plies||[]).forEach(p=>{
+      const bar=document.createElement('div'); bar.className='bar'+(p.color==='b'?' black':'');
+      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(p.centipawns),800)/max*100))+'%';
+      bar.title='Move '+(p.ply)+' '+p.san+': '+(p.centipawns/100).toFixed(2);
+      chart.appendChild(bar);
+    });
+    const list=$('analysisMoves'); list.innerHTML='';
+    (r.plies||[]).forEach(p=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='32px 1fr 1fr 56px';
+      const badge=p.classification?document.createElement('span'):document.createElement('span');
+      badge.textContent=p.classification||'';
+      badge.className='move-badge '+(p.classification==='??'?'blunder':p.classification==='?'?'mistake':p.classification==='?!'?'inaccuracy':'best');
+      const mv=document.createElement('span'); mv.textContent=p.san;
+      const best=document.createElement('span'); best.className='muted'; best.textContent=p.bestMoveSan||'';
+      const cp=document.createElement('span'); cp.textContent=(p.centipawns/100).toFixed(2);
+      row.append(badge,mv,best,cp); list.appendChild(row);
+    });
+  }
+  async function runAnalysis(pgn,fen,variant,moves){
+    try{
+      const d=await api('/api/analyze',{pgn:pgn,fen:fen,variant:variant||'standard',moves:moves||[],budgetMs:25});
+      renderAnalysisResult(d); return d;
+    }catch(e){ renderAnalysisResult({ok:false,error:'Analysis request failed'}); }
+  }
+  async function loadArchivedAnalysis(){
+    try{
+      const db=await openThemeDB();
+      if(!db) return;
+      const all=await idbDone(db.transaction('games','readonly').objectStore('games').getAll());
+      if(!all.length){ toast('No archived games'); return; }
+      all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
+      const g=all[0];
+      $('analysisPgn').value=g.pgn||g.moves.join(' ');
+      $('analysisFen').value='';
+      await runAnalysis(g.pgn||g.moves.join(' '),g.fen||'',g.variant||'standard');
+    }catch(e){ toast('Could not load archive'); }
+  }
+  function pgnStartFen(pgn){
+    const m=String(pgn||'').match(/\[FEN\s+"([^"]+)"\]/i);
+    return m?m[1]:'';
+  }
+  function captureFinishedGame(){
+    if(!state) return;
+    finishedGameCapture={
+      moves:state.moves?state.moves.slice():[],
+      variant:state.variant||'standard',
+      fen:gameInitialFen||pgnStartFen(state.pgn)||'',
+      pgn:state.pgn||''
+    };
+  }
+  function openAnalysisFromGame(){
+    const captured=finishedGameCapture||{};
+    const handoff={
+      moves:(captured.moves&&captured.moves.length?captured.moves:(state&&state.moves||[])).slice(),
+      variant:captured.variant||(state&&state.variant)||'standard',
+      fen:captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'',
+      pgn:captured.pgn||(state&&state.pgn)||''
+    };
+    try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+    window.location.href='/analysis';
+  }
+
+  function launchArchiveAnalysis(g){
+    if(!g) return;
+    const handoff={moves:(g.moves||[]).slice(),variant:g.variant||'standard',
+      fen:g.fen||pgnStartFen(g.pgn)||'',pgn:g.pgn||''};
+    try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+    window.location.href='/analysis';
+  }
+  function loadArchivedGame(g){
+    if(!g||!g.snapshots||!g.snapshots.length){ toast('Archive entry has no review data'); return; }
+    APP.game.reset(); APP.review.reset();
+    mode='ai'; gameId=null;
+    showGame(); roomPanel.hidden=true; setDock(true);
+    $('analyzePostBtn').hidden=false;
+    $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
+    reviewSnapshots=g.snapshots.map(s=>JSON.parse(JSON.stringify(s)));
+    reviewIndex=reviewSnapshots.length-1;
+    viewState=reviewSnapshots[reviewIndex];
+    state={
+      fen:viewState.fen,board:Array.from(viewState.board||[]),turn:viewState.turn,
+      playerColor:viewState.turn,moves:(viewState.moves||[]).slice(),
+      lastMove:viewState.lastMove,inCheck:!!viewState.inCheck,status:'finished',
+      material:JSON.parse(JSON.stringify(viewState.material||{})),
+      evaluation:JSON.parse(JSON.stringify(viewState.evaluation||{})),
+      pgn:g.pgn||'',variant:g.variant||'standard',ecoCode:g.eco||'',
+      clocks:{white:0,black:0,unlimited:true,active:viewState.turn,running:false}
+    };
+    freezeClocks();
+    ownerDocumentTitle();
+    renderBoard(); renderCaptured(); renderEval(viewState.evaluation);
+    renderHistory(); renderCheckPips(state); renderOpeningBadge(state);
+    setReviewIndex(reviewIndex);
+    toast('Loaded archived game — use review controls');
+  }
+  function ownerDocumentTitle(){}
+
+  function updateClocks(){
+    if(!state) return;
+    const el=clockRef.frozen?0:performance.now()-clockRef.t;
+    let w=clockRef.white, b=clockRef.black;
+    if(clockRef.active==='w') w-=el; else if(clockRef.active==='b') b-=el;
+    if(w<0)w=0; if(b<0)b=0;
+    const topIsWhite=orientation==='b';
+    const topMs=topIsWhite?w:b, botMs=topIsWhite?b:w;
+    const unlimited=state.clocks.unlimited;
+    clockTop.textContent=unlimited?'∞':fmt(topMs); clockBottom.textContent=unlimited?'∞':fmt(botMs);
+    const topActive=!clockRef.frozen&&clockRef.active===(topIsWhite?'w':'b');
+    const botActive=!clockRef.frozen&&clockRef.active===(topIsWhite?'b':'w');
+    clockTop.classList.toggle('active',topActive); clockBottom.classList.toggle('active',botActive);
+    clockTop.classList.toggle('low',!unlimited&&topMs<CONFIG.ui.lowClockMs); clockBottom.classList.toggle('low',!unlimited&&botMs<CONFIG.ui.lowClockMs);
+    if(!unlimited&&!clockRef.frozen&&state.status==='playing'){
+      const low=Math.min(topMs,botMs);
+      const sec=Math.ceil(low/1000);
+      if(low>0&&low<CONFIG.ui.lowClockMs&&sec!==lastLowSecond){
+        lastLowSecond=sec;
+        sound('tick');
+        haptic([10]);
+      }
+      if(low>=CONFIG.ui.lowClockMs) lastLowSecond=-1;
+    }
+  }
+  function syncClockRef(){
+    clockRef={white:state.clocks.white,black:state.clocks.black,active:state.clocks.active,
+              t:performance.now(),frozen:false};
+    const running=state.status==='playing'&&state.clocks.running!==false;
+    if(running) startClockTimer(); else freezeClocks();
+    updateClocks();
+  }
+  function setClockColorText(){
+    if(!state) return;
+    const topIsWhite=orientation==='b';
+    clockTop.title=topIsWhite?'White':'Black'; clockBottom.title=topIsWhite?'Black':'White';
+  }
+
+  function applyState(s){
+    const prevMoves=state?state.moves.length:0;
+    const movesChanged=!!(s&&s.moves.length!==prevMoves);
+    state=s;
+    if(state.moves.length===0&&state.status==='playing'&&state.fen&&
+       String(state.fen).indexOf('optimistic:')!==0) gameInitialFen=state.fen;
+    if(!reviewSnapshots.length) resetReview();
+    if(state.moves.length>prevMoves) recordSnapshot(s);
+    else if(state.fen&&String(state.fen).indexOf('optimistic:')!==0){
+      // Replace the placeholder snapshot painted by the optimistic move.
+      const existing=reviewSnapshots[state.moves.length];
+      if(existing&&String(existing.fen).indexOf('optimistic:')===0){
+        reviewSnapshots[state.moves.length]=snapshotOf(state,state.moves.length);
+      }
+    }
+    syncClockRef(); setClockColorText();
+    if(viewState){
+      if(movesChanged) renderHistory({newMove:movesChanged});
+    } else {
+      if(!dragState) renderBoard();
+      if(movesChanged) renderHistory({newMove:movesChanged});
+      else { const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state.pgn||''; }
+      renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s);
+    }
+    if(state.status!=='playing'){
+      queuedPremove=null; premoveFrom=null;
+      if(!promoModal.hidden) closePromo();
+    }
+    const active=state.turn==='w'?'White':'Black';
+    if(state.status==='playing'){
+      statusPill.textContent=(mode==='online'?'Online · ':'')+(active+" to move")+(state.inCheck?" · check":"");
+      resetOutcome();
+    }
+    if(state.moves.length>lastSoundMoves){
+      playMoveSound(state.moves[state.moves.length-1]||'',state.inCheck,state.variant);
+      lastSoundMoves=state.moves.length;
+    }
+    if(state.status!=='playing'&&lastStatus==='playing'){
+      sound('end');
+      haptic([50,50,50]);
+      captureFinishedGame();
+      showOutcome();
+      saveFinishedGame();
+    }
+    lastStatus=state.status;
+    if(prevMoves!==state.moves.length) selected=null;
+    maybePlayPremove();
+  }
+
+  async function maybePlayPremove(){
+    if(moveInFlight||premoveBusy||!queuedPremove||!state||state.status!=='playing') return;
+    // Only fire once the opponent's move has arrived and it is our turn.
+    if(state.turn!==state.playerColor) return;
+    if(mode!=='online') return;
+    if(roomState&&(!roomState.matchStarted||roomState.status!=='playing')) return;
+    const p=queuedPremove;
+    const remaining=premoveQueue.slice(1);
+    premoveQueue=[]; queuedPremove=null; premoveFrom=null; premoveBusy=true;
+    renderBoard();
+    try{
+      const legal=(state.legalMoves||[]).some(m=>m.from===p.from&&m.to===p.to&&
+        (!p.promotion||(m.san||'').includes('='+p.promotion.toUpperCase())));
+      if(!legal) return; // illegal head invalidates the whole speculative chain
+      const ok=await sendMove(p.from,p.to,p.promotion||'');
+      if(ok&&remaining.length) premoveQueue=remaining;
+    }finally{ premoveBusy=false; renderBoard(); }
+  }
+
+  async function refreshState(){
+    if(mode==='online'){
+      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId));
+      if(d.ok&&d.state){ handleRoomState(d.state,null); return d.state.game; }
+      return null;
+    }
+    if(!gameId) return null;
+    const d=await api('/api/state?gameId='+encodeURIComponent(gameId));
+    return d.ok&&d.state?d.state:null;
+  }
+
+  function outcomeLabel(s){
+    const titles={white_won:'White Wins',black_won:'Black Wins',draw:'Draw'};
+    const reasons={checkmate:'Checkmate',stalemate:'Stalemate',timeout:'Time Out',resignation:'Resignation',
+      'draw agreed':'Draw Agreed','fifty-move rule':'Fifty-Move Rule','threefold repetition':'Threefold Repetition',
+      'insufficient material':'Insufficient Material','insufficient material on time':'Draw On Time',
+      'game aborted':'Aborted'};
+    return (titles[s.status]||'Game Over')+' • '+(reasons[s.resultReason]||s.resultReason||'Result');
+  }
+  function arrangeCompactToolbars(){
+    const nav=$('moveNavCompact'), tools=$('boardToolsCompact');
+    if(!nav||!tools) return;
+    ['reviewFirst','reviewPrev','reviewNext','reviewLast'].forEach(id=>{
+      const el=$(id); if(el&&el.parentElement!==nav) nav.appendChild(el);
+    });
+    ['flipBtn','arrowModeBtn','soundToggleBtn','newGameBtn'].forEach(id=>{
+      const el=$(id); if(el&&el.parentElement!==tools) tools.appendChild(el);
+    });
+  }
+  function setDock(postGame){
+    $('inGameControls').classList.toggle('active',!postGame);
+    $('postGameControls').classList.toggle('active',postGame);
+  }
+  function showOutcome(){
+    if(!state) return;
+    $('outcomeText').textContent=outcomeLabel(state);
+    const strip=$('outcomeStrip');
+    strip.classList.toggle('finished',state.status!=='draw');
+    strip.classList.toggle('draw',state.status==='draw');
+    setDock(true);
+    $('analyzePostBtn').hidden=false;
+    if(reviewSnapshots.length&&!viewState) setReviewIndex(reviewSnapshots.length-1);
+  }
+  function resetOutcome(){
+    $('outcomeText').textContent=(state&&state.turn==='b'?'Black':'White')+' to move';
+    const strip=$('outcomeStrip');
+    strip.classList.remove('finished','draw');
+    setDock(false);
+  }
+
+  // Paint a legal local move synchronously so online play feels local. The
+  // authoritative state arriving later simply replaces this prediction; a
+  // server rejection restores the saved snapshot.
+  function applyOptimisticMove(from,to,promo){
+    if(!state) return null;
+    const before=JSON.parse(JSON.stringify(state));
+    const match=state.legalMoves.find(m=>m.from===from&&m.to===to&&
+      (!promo||(m.san||'').includes('='+promo.toUpperCase())));
+    if(!match) return null;
+    const next=JSON.parse(JSON.stringify(state));
+    next.fen='optimistic:'+from+to+(promo||'');
+    const pc=next.board[idxOf(from)];
+    const fi=idxOf(from), ti=idxOf(to);
+    let placed=pc;
+    if(promo){
+      const kinds={q:5,r:4,b:3,n:2};
+      placed=(pc>0?1:-1)*(kinds[promo]||5);
+    }
+    next.board[fi]=0;
+    next.board[ti]=placed;
+    const homeBase=pc>0?0:56, rookPiece=pc>0?4:-4;
+    if(match.san.includes('O-O-O')){
+      next.board[homeBase]=0;
+      next.board[homeBase+3]=rookPiece;
+    }else if(match.san.includes('O-O')){
+      next.board[homeBase+7]=0;
+      next.board[homeBase+5]=rookPiece;
+    }
+    // En passant removes a pawn beside the destination, not on it.
+    const enPassant=Math.abs(pc)===1&&from[0]!==to[0]&&before.board[ti]===0;
+    const capIdx=enPassant?(parseInt(from[1],10)-1)*8+(to.charCodeAt(0)-97):ti;
+    if(enPassant) next.board[capIdx]=0;
+    const captured=before.board[capIdx];
+    if(captured){
+      const values={1:1,2:3,3:3,4:5,5:9};
+      const value=values[Math.abs(captured)]||0;
+      next.material.advantage=(next.material.advantage||0)+(captured<0?value:-value);
+      const list=captured<0?next.material.capturedWhite:next.material.capturedBlack;
+      const letter={1:'p',2:'n',3:'b',4:'r',5:'q'}[Math.abs(captured)];
+      if(letter) list.push(letter);
+    }
+    next.lastMove={from:from,to:to,san:match.san};
+    next.moves.push(match.san);
+    next.turn=state.turn==='w'?'b':'w';
+    next.legalMoves=[];
+    next.inCheck=false;
+    next.clocks=JSON.parse(JSON.stringify(state.clocks));
+    next.clocks.active=next.turn;
+    state=next;
+    clockRef.active=next.turn;
+    clockRef.t=performance.now();
+    playMoveSound(match.san,false);
+    lastSoundMoves=state.moves.length;
+    recordSnapshot(next);
+    selected=null; queuedPremove=null; premoveFrom=null;
+    renderBoard(); renderCaptured(); renderHistory({newMove:true}); renderEval();
+    statusPill.textContent=(mode==='online'?'Online · ':'')+(next.turn==='w'?'White':'Black')+' to move';
+    resetOutcome();
+    updateClocks();
+    return {before:before,san:match.san};
+  }
+  function rollbackOptimistic(snapshot){
+    if(!snapshot) return;
+    state=snapshot.before;
+    lastSoundMoves=state.moves.length;
+    syncClockRef(); setClockColorText();
+    renderBoard(); renderCaptured(); renderHistory(); renderEval();
+  }
+
+  async function sendMove(from,to,promo){
+    if(moveInFlight) return false;
+    moveInFlight=true;
+    try{
+      const optimistic=mode==='online'&&state&&state.turn===state.playerColor
+        ?applyOptimisticMove(from,to,promo):null;
+      let data;
+      try{
+        data=mode==='online'
+          ? await api('/api/room/move',{roomId:roomId,clientId:clientId,from:from,to:to,promo:promo||''})
+          : await api('/api/move',{gameId:gameId,from:from,to:to,promo:promo||''});
+      }catch(e){
+        rollbackOptimistic(optimistic);
+        toast((e&&e.message)||'Move failed — try again');
+        return false;
+      }
+      if(!data.ok){
+        rollbackOptimistic(optimistic);
+        toast(data.error||'Illegal move');
+        return false;
+      }
+      clearAnnotations();
+      if(mode==='online'){
+        if(data.state) handleRoomState(data.state,null);
+        else if(data.moveCount) refreshState();
+      }else{
+        applyState(data.state);
+      }
+      return true;
+    }finally{ moveInFlight=false; }
+  }
+
+  // -------------------------------------------------------------------------
+  // Board input
+  // -------------------------------------------------------------------------
+  async function handleSquareTap(sq){
+    if(mode==='analysis'){ await handleAnalysisTap(sq); return; }
+    if(mode==='puzzle'){ handlePuzzleTap(sq); return; }
+    if(moveInFlight) return;
+    if(!APP.annotations.arrowMode&&(APP.annotations.arrows.length||APP.annotations.squares.length)) clearAnnotations();
+    if(!state||state.status!=='playing'||viewState) return;
+    if(mode==='online'&&roomState&&(!roomState.matchStarted||roomState.status!=='playing')){
+      toast(roomState.guestJoined?'Waiting for host to start':'Waiting for your friend to join'); return;
+    }
+    const pc=state.board[idxOf(sq)];
+    const mine=state.playerColor==='w'?pc>0:pc<0;
+
+    if(state.turn!==state.playerColor){
+      if(queuedPremove&&(sq===queuedPremove.to||sq===queuedPremove.from)){
+        clearPremoveQueue(); toast('Premove canceled'); return;
+      }
+      const gb=ghostBoard();
+      if(premoveFrom===null){
+        if(!mine||!premoveTargets(sq,gb).length) return;
+        premoveFrom=sq; renderBoard(); return;
+      }
+      if(sq===premoveFrom){ premoveFrom=null; renderBoard(); return; }
+      if(premoveTargets(premoveFrom,gb).includes(sq)){
+        if(isPromotionMove(premoveFrom,sq)){
+          pendingPromo={from:premoveFrom,to:sq,premove:true};
+          updatePromoPieces(); promoModal.hidden=false; premoveFrom=null; return;
+        }
+        pushPremove({from:premoveFrom,to:sq,promotion:''}); premoveFrom=null; return;
+      }
+      if(mine&&premoveTargets(sq,gb).length){ premoveFrom=sq; renderBoard(); return; }
+      premoveFrom=null; renderBoard(); return;
+    }
+
+    queuedPremove=null; premoveFrom=null;
+    if(selected===null){
+      if(!mine||!targetsFor(sq).length){ return; }
+      selected=sq; renderBoard(); return;
+    }
+    if(sq===selected){ selected=null; renderBoard(); return; }
+    if(targetsFor(selected).includes(sq)){
+      if(isPromotionMove(selected,sq)){
+        pendingPromo={from:selected,to:sq}; updatePromoPieces(); promoModal.hidden=false; return;
+      }
+      const from=selected; selected=null; await sendMove(from,sq,null); return;
+    }
+    if(mine&&targetsFor(sq).length){ selected=sq; renderBoard(); return; }
+    selected=null; renderBoard();
+  }
+  if(boardEl){
+  boardEl.addEventListener('click',e=>{
+    if(suppressClick){ suppressClick=false; return; }
+    const cell=e.target.closest('.sq'); if(!cell) return;
+    handleSquareTap(cell.dataset.sq).catch(e=>toast((e&&e.message)||'Move failed'));
+  });
+
+  boardEl.addEventListener('contextmenu',e=>{
+    e.preventDefault();
+    if(APP.annotations.drawing) return; // right-drag is drawing an arrow
+    if(queuedPremove||premoveFrom||selected){
+      queuedPremove=null; premoveFrom=null; selected=null; toast('Premove canceled'); renderBoard();
+    }else if(APP.annotations.arrows.length||APP.annotations.squares.length){
+      clearAnnotations();
+    }
+  });
+
+  async function commitDrag(from,to){
+    if(mode==='analysis'){
+      const snap=analysisSnap();
+      const srcPc=snap?(snap.board[idxOf(from)]||0):0;
+      const rank=parseInt(String(to).slice(1),10);
+      const promo=Math.abs(srcPc)===1&&(rank===1||rank===8)?'q':'';
+      analysisSelected=null;
+      await analysisMove(from,to,promo);
+      return;
+    }
+    if(moveInFlight) return;
+    if(!state||state.status!=='playing'||viewState) return;
+    if(mode==='online'&&roomState&&!roomState.matchStarted) return;
+    const pc=state.board[idxOf(from)];
+    const mine=state.playerColor==='w'?pc>0:pc<0;
+    if(!mine||to===from) return;
+    if(state.turn===state.playerColor){
+      if(!targetsFor(from).includes(to)) return;
+      if(isPromotionMove(from,to)){ pendingPromo={from:from,to:to}; updatePromoPieces(); promoModal.hidden=false; return; }
+      await sendMove(from,to,null);
+    }else{
+      if(!premoveTargets(from,ghostBoard()).includes(to)) return;
+      if(isPromotionMove(from,to)){
+        pendingPromo={from:from,to:to,premove:true};
+        updatePromoPieces(); promoModal.hidden=false; return;
+      }
+      pushPremove({from:from,to:to,promotion:''}); premoveFrom=null;
+    }
+  }
+  function cancelDrag(){
+    if(dragState&&dragState.ghost) dragState.ghost.remove();
+    dragState=null; selected=null; renderBoard();
+  }
+  function squareFromPoint(x,y){
+    const el=document.elementFromPoint(x,y);
+    const cell=el&&el.closest?el.closest('.sq'):null;
+    return cell?cell.dataset.sq:null;
+  }
+  boardEl.addEventListener('pointerdown',e=>{
+    if(dragState||APP.annotations.drawing) return; // ignore additional touches
+    if(!state||state.status!=='playing'||viewState) return;
+    const right=e.pointerType==='mouse'&&e.button===2;
+    const cell=e.target.closest('.sq');
+    if(right||APP.annotations.arrowMode){
+      if(!cell) return;
+      APP.annotations.drawing={from:cell.dataset.sq,to:cell.dataset.sq,
+        pointerId:e.pointerId,color:right?'#ff5a3c':'#4fc3f7'};
+      try{ boardEl.setPointerCapture(e.pointerId); }catch(err){}
+      e.preventDefault(); return;
+    }
+    if(e.pointerType==='mouse'&&e.button!==0) return;
+    if(!cell) return;
+    const from=cell.dataset.sq, pc=state.board[idxOf(from)];
+    const mine=state.playerColor==='w'?pc>0:pc<0;
+    if(!mine) return;
+    dragState={from:from,startX:e.clientX,startY:e.clientY,pointerId:e.pointerId,moved:false,ghost:null};
+    try{ boardEl.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  boardEl.addEventListener('pointermove',e=>{
+    const drawing=APP.annotations.drawing;
+    if(drawing&&e.pointerId===drawing.pointerId){
+      const sq=squareFromPoint(e.clientX,e.clientY);
+      if(sq){ drawing.to=sq; renderAnnotations(); }
+      return;
+    }
+    if(!dragState||e.pointerId!==dragState.pointerId||!state) return;
+    const dx=e.clientX-dragState.startX, dy=e.clientY-dragState.startY;
+    if(!dragState.moved&&Math.hypot(dx,dy)<CONFIG.ui.dragThreshold) return;
+    if(!dragState.moved){
+      dragState.moved=true;
+      const ghost=document.createElement('div');
+      ghost.className='drag-ghost';
+      ghost.appendChild(makePieceEl(state.board[idxOf(dragState.from)]));
+      document.body.appendChild(ghost);
+      dragState.ghost=ghost;
+      selected=dragState.from; renderBoard();
+    }
+    dragState.ghost.style.left=(e.clientX-26)+'px';
+    dragState.ghost.style.top=(e.clientY-26)+'px';
+  });
+  boardEl.addEventListener('pointerup',async e=>{
+    const drawing=APP.annotations.drawing;
+    if(drawing&&e.pointerId===drawing.pointerId){
+      APP.annotations.drawing=null;
+      try{ boardEl.releasePointerCapture(e.pointerId); }catch(err){}
+      suppressClick=true;
+      setTimeout(()=>{ suppressClick=false; },CONFIG.timers.suppressClick);
+      const sq=squareFromPoint(e.clientX,e.clientY)||drawing.to;
+      if(sq===drawing.from){
+        const list=APP.annotations.squares;
+        const found=list.findIndex(a=>a.sq===sq&&a.color===drawing.color);
+        if(found>=0) list.splice(found,1); else list.push({sq:sq,color:drawing.color});
+      }else{
+        APP.annotations.arrows.push({from:drawing.from,to:sq,color:drawing.color});
+      }
+      renderAnnotations();
+      e.preventDefault(); return;
+    }
+    if(!dragState||e.pointerId!==dragState.pointerId) return;
+    const drag=dragState; dragState=null;
+    try{ boardEl.releasePointerCapture(drag.pointerId); }catch(err){}
+    if(drag.ghost) drag.ghost.remove();
+    if(!drag.moved) return;
+    suppressClick=true;
+    setTimeout(()=>{ suppressClick=false; },CONFIG.timers.suppressClick);
+    const under=document.elementFromPoint(e.clientX,e.clientY);
+    const target=under&&under.closest?under.closest('.sq'):null;
+    const to=target&&target.dataset.sq;
+    selected=null; renderBoard();
+    if(to){ try{ await commitDrag(drag.from,to); }catch(e){ toast((e&&e.message)||'Move failed'); } }
+  });
+  boardEl.addEventListener('pointercancel',()=>{
+    if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
+    if(dragState) cancelDrag();
+  });
+  boardEl.addEventListener('lostpointercapture',()=>{
+    if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
+    if(dragState) cancelDrag();
+  });
+  }
+  window.addEventListener('blur',()=>{
+    if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
+    if(dragState) cancelDrag();
+  });
+
+  function closePromo(){
+    pendingPromo=null; promoModal.hidden=true;
+    selected=null; renderBoard();
+  }
+  document.querySelectorAll('[data-promo]').forEach(btn=>{
+    btn.addEventListener('click',async()=>{
+      const p=pendingPromo; pendingPromo=null; promoModal.hidden=true;
+      if(!p) return;
+      if(p.premove){
+        pushPremove({from:p.from,to:p.to,promotion:btn.dataset.promo}); return;
+      }
+      await sendMove(p.from,p.to,btn.dataset.promo);
+    });
+  });
+  on('promoCancelBtn', 'click',closePromo);
+  if(promoModal) promoModal.addEventListener('click',e=>{ if(e.target===promoModal) closePromo(); });
+
+  // -------------------------------------------------------------------------
+  // Single-player vs AI (unchanged behaviour)
+  // -------------------------------------------------------------------------
+  async function startGame(rematch,fen){
+    leaveRoom();
+    freezeClocks();
+    const s=settings();
+    if(fen) s.fen=fen;
+    const data=rematch?await api('/api/rematch',Object.assign({gameId:gameId},s)):await api('/api/new',s);
+    if(!data.ok){ toast(data.error||'Could not start game'); return; }
+    gameId=data.gameId||gameId;
+    orientation=data.state.playerColor==='b'?'b':'w';
+    showGame(); roomPanel.hidden=true;
+    $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
+    $('giftTimeBtn').hidden=true; $('arenaBackBtn').hidden=true;
+    setDock(false);
+    $('resignBtn').hidden=true; $('drawBtn').hidden=true; $('leaveTableBtn').hidden=true;
+    APP.game.reset(); APP.review.reset();
+    applyState(data.state);
+    sound('start');
+  }
+
+  // -------------------------------------------------------------------------
+  // Online multiplayer
+  // -------------------------------------------------------------------------
+  function roomPost(endpoint,extra){
+    return api('/api/room/'+endpoint,Object.assign({roomId:roomId,clientId:clientId},extra||{}));
+  }
+  function isExpiredError(message){
+    return /not found|invalid seat token|expired|closed/i.test(message||'');
+  }
+  function showExpiredRoom(){
+    const notice=$('expiredNotice');
+    notice.hidden=false;
+    clearTimeout(notice._timer);
+    notice._timer=setTimeout(()=>{ notice.hidden=true; },CONFIG.timers.expiredNotice);
+    if(mode==='online') returnToMenu(); else showMenu();
+  }
+  function notifyLeave(){
+    if(mode!=='online'||!roomId||!seatToken) return;
+    const url='/api/rooms/'+encodeURIComponent(roomId)+'/leave';
+    const payload=JSON.stringify({clientId:seatToken});
+    try{
+      if(navigator.sendBeacon){
+        navigator.sendBeacon(url,new Blob([payload],{type:'application/json'}));
+      }else{
+        fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:payload,keepalive:true}).catch(()=>{});
+      }
+    }catch(e){}
+  }
+  async function roomAction(action){
+    const d=await roomPost('action',{action:action});
+    if(d&&d.state) handleRoomState(d.state,null);
+    else if(d&&d.error){
+      if(isExpiredError(d.error)) showExpiredRoom();
+      else toast(d.error);
+    }
+  }
+
+  function connectTransport(){
+    if(transport) transport.close();
+    const savedKey=safeStorageGet('satranc-ably-key')||'';
+    transport=RealtimeManager.create({roomId:roomId,clientId:clientId,seat:seat,ablyKey:savedKey});
+    transport.onEvent(onRealtimeEvent);
+    if(transport instanceof InternalTransport) setConn('on',config.transportMode==='ably'?'fallback (SSE)':'internal (SSE)');
+    else setConn('on','ably');
+
+    // Direct Go SSE stream in parallel with Ably: whichever delivers the move
+    // first paints it; duplicate events are dropped by version/moveCount.
+    if(directStream){ directStream.close(); directStream=null; }
+    if(typeof EventSource==='undefined') return; // HTTP fallback poll remains active
+    directStream=new EventSource('/api/rooms/'+encodeURIComponent(roomId)+'/stream?clientId='+encodeURIComponent(clientId||'')+
+      '&spectatorId='+encodeURIComponent(spectatorId||''));
+    ['hello','state','tick','reaction','chat','signal'].forEach(name=>{
+      directStream.addEventListener(name,e=>{
+        try{ onRealtimeEvent({type:name,data:JSON.parse(e.data)}); }catch(err){}
+      });
+    });
+    directStream.onerror=()=>{ /* EventSource reconnects automatically */ };
+  }
+
+  function onRealtimeEvent(ev){
+    if(!ev) return;
+    if(ev.type==='transport_failed'){
+      toast('Ably unavailable — switching to built-in transport');
+      if(directStream){ directStream.close(); directStream=null; }
+      if(transport) transport.close();
+      transport=new InternalTransport({roomId:roomId,clientId:clientId,seat:seat});
+      transport.onEvent(onRealtimeEvent); transport.connect();
+      setConn('on','fallback (SSE)');
+      return;
+    }
+    if(ev.type==='presence'||ev.type==='tick') return;
+    // Transports may nest the seq inside the inner data object.
+    if(!ev.seq&&ev.data&&typeof ev.data==='object'&&ev.data.seq) ev.seq=ev.data.seq;
+    // SSE events carry a monotonic seq; use it to drop duplicates and to
+    // resync from the server if a queued event was lost.
+    if(ev.seq&&(ev.type==='state'||ev.type==='hello')){
+      if(ev.seq<=lastEventSeq) return;
+      if(ev.seq>lastEventSeq+1&&mode==='online'&&roomId) refreshState();
+      lastEventSeq=ev.seq;
+    }
+    let type=ev.type, payload=ev.data;
+    // SSE delivers the realtime.Event wrapper; Ably delivers the inner data.
+    // Normalise both shapes before dispatching.
+    if(payload&&typeof payload.data==='object'&&payload.data!==null){
+      if(type==='reaction'||type==='chat'||type==='signal'){
+        if(!payload.emoji&&!payload.text) payload=payload.data;
+      }else if(type==='state'||type==='hello'){
+        payload=payload.data;
+      }
+    }
+    if(type==='reaction'||type==='chat'||type==='signal'){
+      floatEvent(payload,type);
+      if(type==='chat') appendChatMessage(payload);
+      return;
+    }
+    if(type==='hello') type='state';
+    if(type==='state'&&payload&&(payload.host||payload.guest)){
+      const view=(seat==='guest'?payload.guest:payload.host)||payload.guest||payload.host;
+      if(view) handleRoomState(view,payload.note||null);
+    }else if(type==='state'&&payload&&payload.game){
+      handleRoomState(payload,null); // bare RoomState from `hello`
+    }
+  }
+
+  function handleRoomState(rs,note){
+    if(!rs) return;
+    // Ably, the direct SSE stream and the HTTP acknowledgment can all deliver
+    // the same state. Newest version wins; equal versions are ignored unless
+    // they carry a presence note.
+    if(rs.version&&rs.version<lastAppliedVersion) return;
+    if(rs.version===lastAppliedVersion&&state&&(rs.moveCount||0)<=state.moves.length&&!note) return;
+    if(rs.version) lastAppliedVersion=rs.version;
+    roomState=rs;
+    if(rs.game&&rs.game.moves.length===0&&reviewSnapshots.length>1){
+      viewState=null; reviewSnapshots=[]; reviewIndex=-1;
+    }
+    if(note==='rematch'){
+      lastSoundMoves=0; lastLowSecond=-1; lastDrawOffer='';
+      bannerShownForRoom=null; queuedPremove=null; premoveFrom=null;
+      promoModal.hidden=true; drawModal.hidden=true;
+    }
+    const previousSeat=seat;
+    seat=rs.yourSeat==='spectator'?seat:rs.yourSeat;
+    // Keep a manual flip: only set orientation when the seat actually changes.
+    if(previousSeat!==seat||!orientation) orientation=rs.yourColor==='b'?'b':'w';
+    if(rs.matchStarted) roomPanel.hidden=true; // keep the board uncluttered on both seats
+    $('roomCodePill').textContent=rs.roomId;
+    $('oppDot').className='dot '+((seat==='host'?rs.guestConnected:rs.hostConnected)?'on':'off');
+    $('oppStatus').textContent=(seat==='host'?rs.guestConnected:rs.hostConnected)?'Opponent connected':'Opponent disconnected';
+
+    if(seat==='host'){
+      if(rs.guestJoined){
+        $('friendBanner').hidden=false;
+        $('waitingText').textContent='Your friend is seated. Start the match when ready.';
+        $('startMatchBtn').hidden=false;
+        if(note==='friend_joined'||bannerShownForRoom!==rs.roomId){
+          bannerShownForRoom=rs.roomId;
+          sound('notify');
+        }
+      }else{
+        $('friendBanner').hidden=true;
+        $('waitingText').textContent='Waiting for your friend to open the link...';
+        $('startMatchBtn').hidden=true;
+      }
+    }else if(seat==='guest'){
+      $('friendBanner').hidden=true;
+      $('waitingText').textContent=rs.matchStarted?'Match in progress.':'Waiting for the host to start the match...';
+      $('startMatchBtn').hidden=true;
+    }
+
+    if(rs.drawOfferedBy&&rs.drawOfferedBy!==rs.yourColor){
+      if(lastDrawOffer!==rs.drawOfferedBy){ lastDrawOffer=rs.drawOfferedBy; drawModal.hidden=false; }
+    }else if(!rs.drawOfferedBy){ lastDrawOffer=''; drawModal.hidden=true; }
+
+    if(rs.game){
+      state=rs.game;
+      applyState(rs.game);
+      if(rs.role==='spectator') statusPill.textContent='Spectating · '+rs.roomId;
+      const timed=rs.game.clocks&&!rs.game.clocks.unlimited;
+      $('giftTimeBtn').hidden=!(mode==='online'&&!spectatorId&&rs.matchStarted&&rs.status==='playing'&&timed);
+      renderSeriesBadge(rs.game.series);
+      const eligible=mode==='online'&&!spectatorId&&arenaState&&arenaState.allowBerserk&&
+        rs.matchStarted&&rs.status==='playing'&&timed&&rs.game.moves.length<2;
+      $('berserkBtn').hidden=!eligible;
+      $('clockTop').classList.toggle('berserk',!!rs.game.berserkBlack);
+      $('clockBottom').classList.toggle('berserk',!!rs.game.berserkWhite);
+    }
+  }
+
+  function renderSeriesBadge(s){
+    const el=$('seriesBadge'); if(!el) return;
+    el.hidden=!s;
+    if(!s) return;
+    el.textContent='Bo'+s.bestOf+' · '+s.whiteWins+'–'+s.blackWins+(s.draws?' ('+s.draws+')':'')+' · first to '+s.target;
+  }
+
+  // -------------------------------------------------------------------------
+  // Mini Arena tournaments
+  // -------------------------------------------------------------------------
+  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null;
+  function arenaPlayerId(){
+    let id=safeStorageGet('satranc-arena-id');
+    if(!id){ id='p-'+Math.random().toString(36).slice(2,10); safeStorageSet('satranc-arena-id',id); }
+    return id;
+  }
+  function renderArenaState(st){
+    if(!st) return;
+    arenaState=st;
+    $('arenaInfo').textContent=st.name+' · '+st.status+' · '+(st.durationMinutes||0)+'min · '+(st.variant||'standard');
+    const me=arenaPlayerId();
+    const leading=(st.leaderboard||[]).slice(0,8).map((p,i)=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='24px 1fr auto';
+      const rank=document.createElement('span'); rank.className='num'; rank.textContent=(i+1)+'.';
+      const name=document.createElement('span'); name.textContent=p.name+(p.id===me?' (you)':'');
+      const score=document.createElement('span'); score.textContent=p.score+' pts'+(p.streak>=2?' 🔥'+p.streak:'');
+      row.append(rank,name,score); return row;
+    });
+    const board=$('arenaLeaderboard'); board.innerHTML=''; leading.forEach(r=>board.appendChild(r));
+    const pairs=$('arenaPairings');
+    pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
+      .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
+    $('arenaLive').hidden=false;
+    const isHost=st.hostId===me;
+    $('arenaHostControls').hidden=!isHost;
+    $('arenaKickRow').hidden=!isHost;
+    const sel=$('arenaKickPlayer');
+    if(sel&&isHost){
+      sel.innerHTML='';
+      (st.players||[]).filter(p=>p.id!==me).forEach(p=>{
+        const o=document.createElement('option'); o.value=p.id; o.textContent=p.name; sel.appendChild(o);
+      });
+    }
+    if(isHost&&$('tournamentFormat')) $('tournamentFormat').value=st.format||'arena';
+    if(isHost&&$('tournamentBerserk')) $('tournamentBerserk').checked=!!st.allowBerserk;
+  }
+  async function refreshArenaList(){
+    try{
+      const d=await api('/api/arenas');
+      const host=$('arenaList');
+      if(!d.ok||!d.arenas||!d.arenas.length){ host.textContent='No public arenas yet'; return; }
+      host.innerHTML='';
+      d.arenas.forEach(a=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const info=document.createElement('span');
+        info.textContent=a.code+' · '+a.name+' · '+(a.players||[]).length+' players · '+a.status;
+        const btn=document.createElement('button'); btn.className='secondary small'; btn.textContent='Join';
+        btn.onclick=()=>joinArena(a.code);
+        row.append(info,btn); host.appendChild(row);
+      });
+    }catch(e){ $('arenaList').textContent='Arena list unavailable'; }
+  }
+  async function createArena(){
+    const tc=timeControl();
+    const d=await api('/api/tournaments',{
+      name:$('arenaName').value.trim()||'Arena',
+      durationMinutes:parseInt($('arenaDuration').value,10)||15,
+      baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
+      variant:$('arenaVariant').value,maxPlayers:parseInt($('arenaMaxPlayers').value,10)||8,
+      isPublic:true,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim(),
+      format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
+      allowBerserk:$('tournamentBerserk').checked,hostId:arenaPlayerId()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Could not create arena'); return; }
+    arenaId=d.id; arenaCode=d.code;
+    renderArenaState(d.state);
+    connectArenaStream(d.id);
+    toast('Arena created: '+d.code);
+  }
+  async function joinArena(code){
+    code=(code||$('arenaCode').value).trim();
+    if(!code){ toast('Enter an arena code'); return; }
+    const d=await api('/api/arena/join',{code:code,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()});
+    if(!d.ok||d.error){ toast(d.error||'Could not join arena'); return; }
+    arenaId=d.id; arenaCode=d.code;
+    renderArenaState(d.state);
+    connectArenaStream(d.id);
+    toast('Joined arena '+d.code);
+  }
+  function connectArenaStream(id){
+    if(arenaStream){ arenaStream.close(); arenaStream=null; }
+    if(typeof EventSource==='undefined') return;
+    arenaStream=new EventSource('/api/arena/events?id='+encodeURIComponent(id));
+    arenaStream.addEventListener('arena_leaderboard',e=>{
+      try{ const d=JSON.parse(e.data); if(d&&d.players) renderArenaState(d); }catch(err){}
+    });
+    arenaStream.addEventListener('arena_pairing',e=>{
+      (async()=>{
+        try{
+          let d=JSON.parse(e.data);
+          if(d&&d.data) d=d.data;
+          if(!d||!d.roomId) return;
+          const me=arenaPlayerId();
+          if(d.white!==me&&d.black!==me) return;
+          const seat=await api('/api/arena/seat',{arenaId:d.arenaId,roomId:d.roomId,playerId:me});
+          if(!seat||!seat.ok){ toast(seat&&seat.error||'Could not join arena seat'); return; }
+          if(arenaStream){ arenaStream.close(); arenaStream=null; }
+          arenaRoomId=d.roomId;
+          enterRoom(d.roomId,seat.clientId,'?room='+encodeURIComponent(d.roomId),null,seat.seatToken,null,false);
+          $('arenaBackBtn').hidden=false;
+          toast('Arena pairing ready');
+        }catch(err){}
+      
+})();
+    });
+  }
+  async function leaveArena(){
+    if(arenaId) await api('/api/arenas/'+encodeURIComponent(arenaId)+'/leave',{playerId:arenaPlayerId()});
+    if(arenaStream){ arenaStream.close(); arenaStream=null; }
+    arenaState=null; arenaId=null; arenaCode=null;
+    $('arenaLive').hidden=true;
+    refreshArenaList();
+  }
+
+  // -------------------------------------------------------------------------
+  // Board editor: interactive piece placement + live FEN validation
+  // -------------------------------------------------------------------------
+  const EDITOR_PIECES=[
+    {key:'',label:'Erase'},
+    {key:'wK',label:'K'},{key:'wQ',label:'Q'},{key:'wR',label:'R'},
+    {key:'wB',label:'B'},{key:'wN',label:'N'},{key:'wP',label:'P'},
+    {key:'bK',label:'K'},{key:'bQ',label:'Q'},{key:'bR',label:'R'},
+    {key:'bB',label:'B'},{key:'bN',label:'N'},{key:'bP',label:'P'}
+  ];
+  let editorBoard=Array(64).fill(''), editorSelection='', editorValidateTimer=null;
+  const EDITOR_PIECE_VAL={K:6,Q:5,R:4,B:3,N:2,P:1};
+  function editorFenToBoard(fen){
+    const out=Array(64).fill('');
+    const rows=(fen.split(' ')[0]||'').split('/');
+    for(let r=0;r<8;r++){
+      const row=rows[r]||'8'; let f=0;
+      for(const ch of row){
+        if(ch>='1'&&ch<='8'){ f+=parseInt(ch,10); continue; }
+        if(f<8) out[(7-r)*8+f]=(ch===ch.toUpperCase()?'w':'b')+ch.toUpperCase();
+        f++;
+      }
+    }
+    return out;
+  }
+  function editorBoardToFen(){
+    let fen='';
+    for(let r=7;r>=0;r--){
+      let empty=0;
+      for(let f=0;f<8;f++){
+        const v=editorBoard[r*8+f];
+        if(!v){ empty++; continue; }
+        if(empty){ fen+=empty; empty=0; }
+        fen+=(v[0]==='w'?v[1].toUpperCase():v[1].toLowerCase());
+      }
+      if(empty) fen+=empty;
+      if(r>0) fen+='/';
+    }
+    const side=$('editorSide').value;
+    let castle='';
+    document.querySelectorAll('[data-castle]').forEach(cb=>{ if(cb.checked) castle+=cb.dataset.castle; });
+    if(!castle) castle='-';
+    return fen+' '+side+' '+castle+' - 0 1';
+  }
+  function renderEditorBoard(){
+    const host=$('editorBoard'); if(!host) return;
+    host.innerHTML='';
+    for(let r=7;r>=0;r--){
+      for(let f=0;f<8;f++){
+        const idx=r*8+f;
+        const sq=document.createElement('div');
+        sq.className='editor-sq '+((r+f)%2===0?'dark':'light');
+        const v=editorBoard[idx];
+        if(v){
+          const pc=(v[0]==='w'?1:-1)*EDITOR_PIECE_VAL[v[1]];
+          sq.appendChild(makePieceEl(pc));
+        }
+        sq.onclick=()=>{
+          editorBoard[idx]=editorSelection||'';
+          renderEditorBoard();
+          $('editorFen').value=editorBoardToFen();
+          scheduleEditorValidate();
+        };
+        host.appendChild(sq);
+      }
+    }
+  }
+  function renderEditorPalette(){
+    const host=$('editorPalette'); if(!host) return;
+    host.innerHTML='';
+    EDITOR_PIECES.forEach(p=>{
+      const btn=document.createElement('button');
+      btn.className='secondary small'+(editorSelection===p.key?' active':'');
+      btn.title=p.label||'Erase';
+      if(!p.key){ btn.textContent='×'; }
+      else{
+        const pc=(p.key[0]==='w'?1:-1)*EDITOR_PIECE_VAL[p.key[1]];
+        btn.appendChild(makePieceEl(pc));
+      }
+      btn.onclick=()=>{ editorSelection=p.key; renderEditorPalette(); };
+      host.appendChild(btn);
+    });
+  }
+  function renderEditorCastling(){
+    const host=$('editorCastling'); if(!host) return;
+    host.innerHTML='';
+    [['K','White O-O'],['Q','White O-O-O'],['k','Black O-O'],['q','Black O-O-O']].forEach(([k,label])=>{
+      const lab=document.createElement('label');
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.dataset.castle=k;
+      lab.append(cb,document.createTextNode(label)); host.appendChild(lab);
+    });
+  }
+  function applyEditorFEN(fen){
+    editorBoard=editorFenToBoard(fen);
+    const fields=fen.split(' ');
+    if(fields[1]) $('editorSide').value=fields[1];
+    const castle=fields[2]||'-';
+    document.querySelectorAll('[data-castle]').forEach(cb=>{
+      cb.checked=castle!=='-'&&castle.toLowerCase().includes(cb.dataset.castle.toLowerCase());
+    });
+    renderEditorBoard();
+  }
+  function openEditor(){
+    $('editorModal').hidden=false;
+    if(!$('editorFen').value) $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    applyEditorFEN($('editorFen').value);
+    renderEditorPalette(); renderEditorCastling();
+    applyEditorFEN($('editorFen').value);
+    const b=$('editorCloseBtn'); if(b) b.focus();
+  }
+  function scheduleEditorValidate(){
+    clearTimeout(editorValidateTimer);
+    editorValidateTimer=setTimeout(async()=>{
+      const fen=$('editorFen').value.trim();
+      const status=$('editorStatus');
+      if(!fen){ status.textContent='Enter a FEN or place pieces.'; status.style.color=''; return; }
+      try{
+        const d=await api('/api/editor/validate-fen',{fen:fen});
+        if(d.ok){
+          status.textContent='Valid FEN · '+(d.variant||'standard');
+          status.style.color='var(--good)';
+          if(d.variant&&d.variant!=='standard') $('editorVariant').value=d.variant;
+        }else{
+          status.textContent='Invalid: '+(d.error||'unknown error');
+          status.style.color='var(--bad)';
+        }
+      }catch(e){ status.textContent='Validation unavailable'; }
+    },300);
+  }
+  function editorStart(kind){
+    const fen=$('editorFen').value.trim();
+    if(!fen){ toast('Enter a FEN first'); return; }
+    const variant=$('editorVariant').value;
+    const tc=timeControl();
+    const payload={fen:fen,variant:variant,baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
+      side:$('editorSide').value,difficulty:$('difficulty').value,createRoom:kind==='room'};
+    api('/api/editor/start-from-fen',payload).then(d=>{
+      if(!d.ok){ toast(d.error||'Could not start from FEN'); return; }
+      $('editorModal').hidden=true;
+      if(kind==='room'){
+        const rs=d.room;
+        seatToken=d.seatToken||null;
+        saveSeatSession(d.roomId,d.seatToken||'', 'host');
+        enterRoom(d.roomId,d.clientId,'?room='+encodeURIComponent(d.roomId),rs,d.seatToken||null);
+      }else{
+        gameId=d.gameId;
+        orientation=d.state.playerColor==='b'?'b':'w';
+        showGame(); roomPanel.hidden=true;
+        $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
+        APP.game.reset(); APP.review.reset();
+        applyState(d.state);
+      }
+    }).catch(e=>toast('Could not start from FEN'));
+  }
+
+  // -------------------------------------------------------------------------
+  // Offline tactical puzzle mode
+  // -------------------------------------------------------------------------
+  let puzzle=null, puzzleList=[], puzzleIndex=0, puzzleSelection=null;
+  const PUZZLE_KEY='satranc-puzzle-stats';
+  function loadPuzzleStats(){
+    try{ return JSON.parse(safeStorageGet(PUZZLE_KEY)||'null')||{solved:0,streak:0,best:0}; }
+    catch(e){ return {solved:0,streak:0,best:0}; }
+  }
+  let puzzleStats=loadPuzzleStats();
+  let puzzleRush=null;
+  const RUSH_SECONDS=180, RUSH_STRIKES=3;
+  function renderRush(){
+    const el=$('rushStats'); if(!el) return;
+    el.hidden=!puzzleRush;
+    if(!puzzleRush) return;
+    const left=Math.max(0,RUSH_SECONDS-Math.floor((Date.now()-puzzleRush.started)/1000));
+    el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · '+puzzleRush.score+' pts · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
+  }
+  async function saveRushScore(score){
+    try{
+      const key='best';
+      const prev=await dbGet('puzzleRush',key);
+      if(!prev||score>prev.score) await dbSet('puzzleRush',key,{id:key,score:score,at:Date.now()});
+    }catch(e){}
+  }
+  function endPuzzleRush(){
+    if(!puzzleRush) return;
+    clearInterval(puzzleRush.timer);
+    saveRushScore(puzzleRush.score);
+    toast('Puzzle Rush ended · '+puzzleRush.score+' points');
+    puzzleRush=null; renderRush();
+  }
+  function startPuzzleRush(){
+    puzzleRush={started:Date.now(),score:0,strikes:0,streak:0,timer:null};
+    puzzleRush.timer=setInterval(()=>{
+      renderRush();
+      if(Date.now()-puzzleRush.started>=RUSH_SECONDS*1000) endPuzzleRush();
+    },250);
+    puzzleIndex=0;
+    startPuzzle(puzzleList[puzzleIndex]);
+    renderRush();
+  }
+  function renderPuzzleStats(){
+    $('puzzleStats').textContent=puzzleStats.solved+' solved · streak '+puzzleStats.streak;
+  }
+  function parseFENBoard(fen){
+    const board=Array(64).fill(0);
+    const rows=(fen.split(' ')[0]||'').split('/');
+    for(let r=0;r<8;r++){
+      const row=rows[r]||'8'; let f=0;
+      for(const ch of row){
+        if(ch>='1'&&ch<='8'){ f+=parseInt(ch,10); continue; }
+        const map={p:-1,n:-2,b:-3,r:-4,q:-5,k:-6,P:1,N:2,B:3,R:4,Q:5,K:6};
+        if(f<8) board[(7-r)*8+f]=map[ch]||0;
+        f++;
+      }
+    }
+    return board;
+  }
+  function setPuzzleState(fen){
+    const turn=(fen.split(' ')[1]||'w');
+    state={fen:fen,board:parseFENBoard(fen),turn:turn,playerColor:turn,status:'playing',
+      moves:[],legalMoves:[],lastMove:null,inCheck:false,status:'playing',
+      material:{advantage:0,capturedWhite:[],capturedBlack:[]},
+      evaluation:{centipawns:0,mate:0,depth:0,pending:false},clocks:{white:0,black:0,unlimited:true,active:turn,running:false}};
+    puzzleSelection=null; clearAnnotations();
+    renderBoard(); renderCaptured(); renderEval();
+  }
+  function showPuzzleUI(on){
+    $('puzzlePrompt').hidden=!on;
+    $('puzzleBar').hidden=!on;
+    if(on){
+      $('reviewBar').hidden=true;
+      const oc=$('onlineControls')||$('inGameControls');
+      if(oc) oc.hidden=true;
+      $('newGameBtn').parentElement.hidden=true;
+      $('clockTop').textContent='∞'; $('clockBottom').textContent='∞';
+    }else{
+      $('reviewBar').hidden=false;
+      $('newGameBtn').parentElement.hidden=false;
+    }
+  }
+  function startPuzzle(p){
+    if(!p) return;
+    mode='puzzle'; puzzle={id:p.id,fen:p.fen,theme:p.theme,rating:p.rating,solution:p.solution,states:p.states,currentFen:p.fen,solved:false};
+    APP.game.reset(); APP.review.reset();
+    showGame(); roomPanel.hidden=true;
+    showPuzzleUI(true);
+    setPuzzleState(p.fen);
+    $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · Find the best move';
+    renderPuzzleStats();
+  }
+  function handlePuzzleTap(sq){
+    if(!puzzle||puzzle.solved) return;
+    const pc=state.board[idxOf(sq)];
+    const mine=state.turn==='w'?pc>0:pc<0;
+    if(puzzleSelection===null){
+      if(!mine) return;
+      puzzleSelection=sq; renderBoard(); return;
+    }
+    if(sq===puzzleSelection){ puzzleSelection=null; renderBoard(); return; }
+    const target=state.board[idxOf(sq)];
+    const own=state.turn==='w'?target>0:target<0;
+    if(own){ puzzleSelection=sq; renderBoard(); return; }
+    const from=puzzleSelection; puzzleSelection=null;
+    submitPuzzleMove(from,sq);
+  }
+  function applyPuzzleBoardMove(from,to){
+    simulatePremove(state.board,{from:from,to:to,promotion:'q'},state.turn);
+  }
+  async function submitPuzzleMove(from,to){
+    try{
+      const d=await api('/api/puzzle/move',{id:puzzle.id,fen:puzzle.currentFen,from:from,to:to});
+      if(!d.ok){ toast(d.error||'Puzzle error'); return; }
+      if(!d.correct){
+        if(puzzleRush){
+          puzzleRush.strikes++; puzzleRush.streak=0; renderRush();
+          if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); returnToMenu(); return; }
+        }
+        toast('Not the move — try again'); renderBoard(); return;
+      }
+      applyPuzzleBoardMove(from,to);
+      puzzle.currentFen=d.nextFen;
+      state.fen=d.nextFen;
+      if(d.solved){
+        puzzle.solved=true;
+        if(!puzzle._counted){
+          puzzle._counted=true;
+          puzzleStats.solved++; puzzleStats.streak++;
+          puzzleStats.best=Math.max(puzzleStats.best,puzzleStats.streak);
+          safeStorageSet(PUZZLE_KEY,JSON.stringify(puzzleStats));
+        }
+        if(puzzleRush){
+          puzzleRush.streak++;
+          puzzleRush.score+=10+Math.min(puzzleRush.streak,10)*2;
+          renderRush();
+        }
+        $('puzzlePromptText').textContent='Solved! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
+        renderPuzzleStats(); toast('Puzzle solved');
+      }else if(d.autoMove&&d.autoFen){
+        applyPuzzleBoardMove(d.autoMove.from,d.autoMove.to);
+        puzzle.currentFen=d.autoFen; state.fen=d.autoFen;
+        $('puzzlePromptText').textContent='Opponent replied — find the next move';
+      }
+      renderBoard();
+    }catch(e){ toast('Puzzle request failed'); }
+  }
+  async function puzzleHint(){
+    try{
+      const d=await api('/api/puzzle/hint',{id:puzzle.id,fen:puzzle.currentFen});
+      if(d.ok&&d.hintFrom){
+        APP.annotations.squares=[{sq:d.hintFrom,color:'#ffe066'}];
+        renderAnnotations();
+      }
+    }catch(e){}
+  }
+  function nextPuzzle(){
+    puzzleIndex=(puzzleIndex+1)%Math.max(1,puzzleList.length);
+    startPuzzle(puzzleList[puzzleIndex]);
+  }
+
+  async function refreshLobby(){
+    try{
+      const d=await api('/api/rooms');
+      const host=$('lobbyList');
+      if(!d.ok||!d.rooms){ host.textContent='Lobby unavailable'; return; }
+      if(!d.rooms.length){ host.textContent='No public tables yet'; return; }
+      host.innerHTML='';
+      d.rooms.forEach(room=>{
+        const row=document.createElement('div');
+        row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto auto';
+        const info=document.createElement('span');
+        info.textContent=room.id+' · '+room.baseSeconds+'+'+room.incrementSeconds+' · '+room.status+' · '+room.moveCount+' plies';
+        const join=document.createElement('button');
+        join.className='secondary small'; join.textContent='Join';
+        join.onclick=()=>autoJoinRoom(room.id);
+        const watch=document.createElement('button');
+        watch.className='secondary small'; watch.textContent='Watch';
+        watch.onclick=()=>watchRoom(room.id);
+        row.append(info,join,watch); host.appendChild(row);
+      });
+    }catch(e){ $('lobbyList').textContent='Lobby unavailable'; }
+  }
+  async function watchRoom(id){
+    const d=await api('/api/rooms/'+encodeURIComponent(id)+'/spectate',{});
+    if(!d.ok||d.error){ toast(d.error||'Could not watch table'); return; }
+    spectatorId=d.spectatorId;
+    enterRoom(d.roomId,null,'?room='+encodeURIComponent(d.roomId),d.state,null,spectatorId,true);
+    toast('Spectating '+d.roomId);
+  }
+  async function createRoom(){
+    const d=await api('/api/room/create',Object.assign({side:$('onlineSide').value,
+      isPublic:$('publicRoom').checked,bestOf:parseInt($('roomBestOf').value,10)||1},timeControl()));
+    if(!d.ok||d.error){ toast(d.error||'Could not create table'); return; }
+    seatToken=d.seatToken||null;
+    saveSeatSession(d.roomId,seatToken,'host');
+    enterRoom(d.roomId,d.clientId,d.inviteUrl,d.state,seatToken);
+    history.replaceState(null,'','?room='+encodeURIComponent(d.roomId));
+    toast('Table created — share the invite link');
+  }
+
+  async function autoJoinRoom(id){
+    const sess=loadSeatSession();
+    let d=null, lastError='';
+    if(sess&&sess.roomId===id&&sess.seatToken){
+      d=await api('/api/room/reclaim',{roomId:id,clientId:sess.seatToken});
+      if(!d.ok||d.error){ lastError=d.error||''; d=null; }
+    }
+    if(!d){
+      const saved=safeStorageGet('satranc-room-'+id)||'';
+      d=await api('/api/room/join',{roomId:id,clientId:saved});
+    }
+    if(!d.ok||d.error){
+      const msg=d.error||lastError||'Could not join table';
+      if(isExpiredError(msg)) showExpiredRoom(); else toast(msg);
+      return;
+    }
+    seatToken=d.seatToken||null;
+    saveSeatSession(d.roomId,seatToken,d.state.yourSeat);
+    enterRoom(d.roomId,d.clientId,'?room='+encodeURIComponent(d.roomId),d.state,seatToken);
+    if(d.state.yourSeat==='host'&&sess&&sess.roomId===id) toast('Reconnected to your seat');
+    else if(d.state.guestJoined&&d.state.yourSeat==='guest') toast('You joined the table!');
+  }
+
+  function enterRoom(id,cid,invite,rs,token,specId,spectating){
+    mode='online'; roomId=id; clientId=cid; lastAppliedVersion=0; lastEventSeq=0;
+    spectatorId=specId||null;
+    if(token) seatToken=token;
+    if(!spectatorId) safeStorageSet('satranc-room-'+id,cid);
+    if(seatToken) saveSeatSession(id,seatToken,rs?rs.yourSeat:'host');
+    $('inviteUrl').value=location.origin+'/?room='+encodeURIComponent(id);
+    showGame(); roomPanel.hidden=!!spectatorId;
+    showPuzzleUI(false); puzzle=null;
+    setDock(false);
+    $('resignBtn').hidden=!!spectatorId; $('drawBtn').hidden=!!spectatorId; $('leaveTableBtn').hidden=!!spectatorId;
+    $('reactionBar').hidden=!!spectatorId; $('chatPills').hidden=false; $('chatBox').hidden=false;
+    $('chatLog').innerHTML='';
+    if(spectatorId){ statusPill.textContent='Spectating · '+id; }
+    APP.game.reset(); APP.review.reset();
+    lastDrawOffer=''; bannerShownForRoom=null;
+    if(rs) seat=rs.yourSeat;
+    connectTransport();
+    if(rs) handleRoomState(rs,null);
+    if(pingTimer) clearInterval(pingTimer);
+    pingTimer=setInterval(()=>{ if(mode==='online'&&!spectatorId) roomPost('ping'); },CONFIG.timers.ping);
+  }
+
+  function leaveRoom(){
+    notifyLeave();
+    APP.transport.reset();
+    APP.session.reset();
+    $('connPill').hidden=true;
+    $('friendBanner').hidden=true;
+    $('berserkBtn').hidden=true; $('seriesBadge').hidden=true;
+    $('reactionBar').hidden=true; $('chatPills').hidden=true;
+    drawModal.hidden=true;
+    if(location.search) history.replaceState(null,'',location.pathname);
+  }
+
+  // Aborting a game asks the authoritative backend to freeze its clocks and
+  // then returns exclusively to the main menu.
+  async function returnToMenu(){
+    const wasOnline=mode==='online', oldGameId=gameId;
+    if(wasOnline&&roomId){
+      try{ await roomPost('action',{action:'abort'}); }catch(e){}
+    }else if(oldGameId){
+      try{ await api('/api/abort',{gameId:oldGameId}); }catch(e){}
+    }
+    leaveRoom();
+    clearSeatSession();
+    seatToken=null;
+    viewState=null; reviewSnapshots=[]; reviewIndex=-1;
+    gameId=null;
+    state=null;
+    roomPanel.hidden=true;
+    showPuzzleUI(false); puzzle=null;
+    $('arenaBackBtn').hidden=true;
+    setDock(false);
+    $('outcomeText').textContent='White to move';
+    $('outcomeStrip').classList.remove('finished','draw');
+    promoModal.hidden=true;
+    drawModal.hidden=true;
+    lastStatus='playing'; lastSoundMoves=0;
+    showMenu();
+  }
+
+  // -------------------------------------------------------------------------
+  // Buttons / timers
+  // -------------------------------------------------------------------------
+  on('timeControl', 'change',()=>{
+    $('customTimeRow').hidden=$('timeControl').value!=='custom';
+  });
+  on('startBtn', 'click',()=>startGame(false));
+  on('puzzleBtn', 'click',async()=>{
+    try{
+      const r=await fetch('/puzzles.json');
+      puzzleList=await r.json();
+      puzzleIndex=0;
+      startPuzzle(puzzleList[0]);
+    }catch(e){ toast('Puzzles unavailable offline'); }
+  });
+  on('puzzleRushBtn', 'click',async()=>{
+    try{
+      if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+      startPuzzleRush();
+    }catch(e){ toast('Puzzles unavailable offline'); }
+  });
+  on('arenaCreateBtn', 'click',createArena);
+  on('arenaJoinBtn', 'click',()=>joinArena());
+  on('arenaLeaveBtn', 'click',leaveArena);
+  async function tournamentHostAction(action,target){
+    if(!arenaId) return;
+    const d=await api('/api/tournaments/'+encodeURIComponent(arenaId)+'/'+action,{
+      action:action,target:target||'',hostId:arenaPlayerId()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Action failed'); return; }
+    if(d.state) renderArenaState(d.state);
+    toast('Tournament updated');
+  }
+  on('tournamentStartBtn', 'click',()=>tournamentHostAction('start'));
+  on('tournamentEndBtn', 'click',()=>tournamentHostAction('end'));
+  on('arenaKickBtn', 'click',()=>tournamentHostAction('kick',$('arenaKickPlayer').value));
+  on('tournamentSettingsBtn', 'click',async()=>{
+    if(!arenaId) return;
+    const tc=timeControl();
+    const d=await api('/api/tournaments/'+encodeURIComponent(arenaId)+'/settings',{
+      format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
+      allowBerserk:$('tournamentBerserk').checked,baseSeconds:tc.baseSeconds,
+      incSeconds:tc.incrementSeconds,variant:$('arenaVariant').value,
+      hostId:arenaPlayerId(),playerId:arenaPlayerId()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Settings failed'); return; }
+    if(d.state) renderArenaState(d.state);
+    toast('Settings saved');
+  });
+  async function backToArena(){
+    if(!arenaId){ returnToMenu(); return; }
+    if(mode==='online'&&roomId){
+      try{ await roomPost('action',{action:'leave'}); }catch(e){}
+    }
+    APP.transport.reset(); APP.session.reset();
+    clearSeatSession(); seatToken=null;
+    if(directStream){ directStream.close(); directStream=null; }
+    if(transport){ transport.close(); }
+    mode='arena'; roomId=null; clientId=null;
+    $('connPill').hidden=true; $('friendBanner').hidden=true;
+    $('arenaBackBtn').hidden=true;
+    state=null; viewState=null; reviewSnapshots=[]; reviewIndex=-1;
+    showMenu();
+    try{
+      const d=await api('/api/arena/state?id='+encodeURIComponent(arenaId));
+      if(d&&d.ok&&d.state) renderArenaState(d.state);
+    }catch(e){}
+    connectArenaStream(arenaId);
+    const ap=$('arenaPanel'); if(ap) ap.hidden=false;
+  }
+  on('arenaBackBtn', 'click',backToArena);
+  on('editorBtn', 'click',openEditor);
+  on('editorCloseBtn', 'click',()=>{ $('editorModal').hidden=true; });
+  on('editorFen', 'input',()=>{
+    applyEditorFEN($('editorFen').value);
+    scheduleEditorValidate();
+  });
+  on('editorClearBtn', 'click',()=>{
+    editorBoard=Array(64).fill('');
+    $('editorFen').value=editorBoardToFen();
+    renderEditorBoard(); scheduleEditorValidate();
+  });
+  on('editorStartBtn', 'click',()=>{
+    $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    applyEditorFEN($('editorFen').value);
+    renderEditorCastling();
+    $('editorFen').value=editorBoardToFen();
+    scheduleEditorValidate();
+  });
+  on('editorPlayBtn', 'click',()=>editorStart('ai'));
+  on('editorRoomBtn', 'click',()=>editorStart('room'));
+  on('editorSide', 'change',()=>{
+    $('editorFen').value=editorBoardToFen(); scheduleEditorValidate();
+  });
+  on('puzzleHintBtn', 'click',puzzleHint);
+  on('puzzleRetryBtn', 'click',()=>{ if(puzzle) startPuzzle(puzzle); });
+  on('puzzleNextBtn', 'click',nextPuzzle);
+  on('fenBtn', 'click',()=>{
+    const fen=$('fenInput').value.trim();
+    if(!fen){ toast('Enter a FEN first'); return; }
+    startGame(false,fen);
+  });
+  on('createRoomBtn', 'click',createRoom);
+  on('lobbyRefreshBtn', 'click',refreshLobby);
+  on('copyInvite', 'click',async()=>{
+    const url=$('inviteUrl').value;
+    try{ await navigator.clipboard.writeText(url); toast('Invite link copied'); }
+    catch(e){ $('inviteUrl').select(); toast('Select and copy the link'); }
+  });
+  on('startMatchBtn', 'click',async()=>{
+    $('startMatchBtn').disabled=true;
+    roomPanel.hidden=true; // collapse the invite card immediately so the board fits
+    const d=await roomPost('start');
+    if(d&&d.error){
+      toast(d.error);
+      roomPanel.hidden=false;
+      $('startMatchBtn').disabled=false;
+      return;
+    }
+    if(d&&d.state) handleRoomState(d.state,'match_started');
+    $('startMatchBtn').hidden=true;
+    $('startMatchBtn').disabled=false;
+  });
+  on('leaveRoomBtn', 'click',returnToMenu);
+  on('resignBtn', 'click',async()=>{
+    if(!confirm('Resign this game?')) return;
+    freezeClocks();
+    await roomAction('resign');
+  });
+  on('drawBtn', 'click',()=>roomAction('offerDraw'));
+  on('acceptDrawBtn', 'click',()=>{ drawModal.hidden=true; freezeClocks(); roomAction('acceptDraw'); });
+  on('declineDrawBtn', 'click',()=>{ drawModal.hidden=true; roomAction('declineDraw'); });
+
+  on('newGameBtn', 'click',returnToMenu);
+  on('newGamePostBtn', 'click',returnToMenu);
+  on('rematchBtn', 'click',async()=>{
+    if(mode==='online'){
+      exitReview();
+      await roomAction('rematch');
+      setDock(false);
+    }else{
+      await startGame(true);
+    }
+  });
+  function flipBoard(){ orientation=orientation==='w'?'b':'w'; renderBoard(); renderEval(); renderCaptured(); setClockColorText(); updateClocks(); }
+  on('flipBtn', 'click',flipBoard);
+  on('arrowModeBtn', 'click',()=>{
+    APP.annotations.arrowMode=!APP.annotations.arrowMode;
+    $('arrowModeBtn').textContent='Arrows: '+(APP.annotations.arrowMode?'On':'Off');
+    $('arrowModeBtn').setAttribute('aria-pressed',APP.annotations.arrowMode?'true':'false');
+    selected=null; renderBoard();
+  });
+  on('flipPostBtn', 'click',flipBoard);
+  on('copyPgn', 'click',async()=>{
+    try{ await navigator.clipboard.writeText($('pgn').value); toast('PGN copied'); }
+    catch(e){ $('pgn').select(); toast('Select and copy'); }
+  });
+  on('copyPgnPostBtn', 'click',copyPGN);
+  on('downloadPgnBtn', 'click',()=>{
+    const text=(state&&state.pgn)||$('pgn').value||'';
+    if(!text){ toast('No PGN available'); return; }
+    try{
+      const blob=new Blob([text],{type:'application/x-chess-pgn'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url; a.download='go-satranc-'+(new Date().toISOString().slice(0,10))+'.pgn';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast('PGN downloaded');
+    }catch(e){ toast('Download unavailable'); }
+  });
+  $('ablyKey').value=safeStorageGet('satranc-ably-key')||'';
+  on('ablyKey', 'change',()=>safeStorageSet('satranc-ably-key',$('ablyKey').value.trim()));
+
+  // Review, PGN, reactions and session controls.
+  function reviewable(){ return state&&state.status!=='playing'&&reviewSnapshots.length>1; }
+  on('reviewFirst', 'click',()=>{ if(reviewable()) setReviewIndex(0); });
+  on('reviewPrev', 'click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
+  on('reviewNext', 'click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
+  on('analyzePostBtn', 'click',openAnalysisFromGame);
+  on('menuAnalysisBtn', 'click',()=>{ window.location.href='/analysis'; });
+
+  function setActiveNav(key){
+    document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.nav===key));
+  }
+  function closeMobileNav(){
+    const m=$('mobileNav'); if(!m) return;
+    m.hidden=true;
+    const b=$('mobileMenuBtn'); if(b) b.setAttribute('aria-expanded','false');
+  }
+  function navigateTo(key){
+    closeMobileNav();
+    setActiveNav(key);
+    switch(key){
+      case 'play':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        window.scrollTo({top:0,behavior:'smooth'}); break;
+      case 'analysis': openLiveAnalysis(); break;
+      case 'puzzles':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        $('puzzleBtn').click(); break;
+      case 'tournaments':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        const ap=$('arenaPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'}); break;
+      case 'editor':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        openEditor(); break;
+      case 'archive':
+        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
+        renderArchive();
+        const ar=$('archivePanel'); if(ar) ar.scrollIntoView({behavior:'smooth',block:'start'}); break;
+      case 'settings': openThemeModal(); break;
+    }
+  }
+  document.querySelectorAll('.nav-item').forEach(link=>{
+    link.addEventListener('click',e=>{
+      if(link.tagName==='A') return; // native navigation
+      navigateTo(link.dataset.nav);
+    });
+  });
+  if($('mobileMenuBtn')) on('mobileMenuBtn', 'click',e=>{
+    e.stopPropagation();
+    const m=$('mobileNav'); if(!m) return;
+    m.hidden=!m.hidden;
+    $('mobileMenuBtn').setAttribute('aria-expanded',String(!m.hidden));
+  });
+  document.addEventListener('click',e=>{
+    const m=$('mobileNav'); if(!m||m.hidden) return;
+    if(!m.contains(e.target)&&e.target!==$('mobileMenuBtn')) closeMobileNav();
+  });
+  on('reviewLast', 'click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
+  on('reviewToggle', 'click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
+  on('copyPgnBtn', 'click',copyPGN);
+
+  on('leaveTableBtn', 'click',()=>{ clearSeatSession(); returnToMenu(); });
+  document.querySelectorAll('[data-emoji]').forEach(b=>b.addEventListener('click',()=>sendReaction(b.getAttribute('data-emoji'))));
+  document.querySelectorAll('[data-chat]').forEach(b=>b.addEventListener('click',()=>{
+    const v=b.getAttribute('data-chat')||'';
+    if(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(v)) sendChat('',v);
+    else sendChat(v,'');
+  }));
+  on('chatSendBtn', 'click',()=>{
+    const el=$('chatInput'); const text=el.value.trim();
+    if(!text) return;
+    sendChat(text,''); el.value='';
+  });
+  on('chatInput', 'keydown',e=>{
+    if(e.key==='Enter'){ e.preventDefault(); $('chatSendBtn').click(); }
+  });
+  on('berserkBtn', 'click',async()=>{
+    if(!roomId) return;
+    const d=await api('/api/games/'+encodeURIComponent(roomId)+'/berserk',
+      {roomId:roomId,clientId:seatToken||clientId});
+    if(!d.ok||d.error){ toast(d.error||'Berserk unavailable'); return; }
+    $('berserkBtn').hidden=true;
+    toast('Berserk! Clock halved, win bonus armed');
+    refreshState();
+  });
+  on('giftTimeBtn', 'click',async()=>{
+    if(!roomId) return;
+    const d=await api('/api/rooms/'+encodeURIComponent(roomId)+'/gift-time',
+      {clientId:seatToken||clientId});
+    if(d&&d.error) toast(d.error);
+    else{ toast('Gave +15s to opponent'); refreshState(); }
+  });
+
+  // Appearance modal & controls (opening it never touches game clocks).
+  on('themeBtn', 'click',openThemeModal);
+  on('menuThemeBtn', 'click',openThemeModal);
+  on('themeCloseBtn', 'click',closeThemeModal);
+  on('themeModal', 'click',e=>{ if(e.target===$('themeModal')) closeThemeModal(); });
+  function isTypingTarget(el){
+    return !!(el&&el.closest&&el.closest('input,textarea,select,[contenteditable="true"]'));
+  }
+  function trapModalFocus(e,modal){
+    if(e.key!=='Tab'||!modal||modal.hidden) return;
+    const focusables=Array.from(modal.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter(el=>el.offsetParent!==null);
+    if(!focusables.length) return;
+    const first=focusables[0], last=focusables[focusables.length-1];
+    if(e.shiftKey&&document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey&&document.activeElement===last){ e.preventDefault(); first.focus(); }
+  }
+  ['editorModal','themeModal','promoModal','drawModal'].forEach(id=>{
+    const modal=$(id)||document.getElementById(id);
+    if(modal) modal.addEventListener('keydown',e=>trapModalFocus(e,modal));
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
+    const key=e.key;
+    if(key==='Escape'){
+      if(!$('themeModal').hidden){ closeThemeModal(); return; }
+      if(!$('editorModal').hidden){ $('editorModal').hidden=true; return; }
+      if(!promoModal.hidden){ closePromo(); return; }
+      if(!drawModal.hidden){ drawModal.hidden=true; return; }
+      if(premoveQueue.length||premoveFrom){ clearPremoveQueue(); toast('Premove canceled'); }
+      if(APP.annotations.arrows.length||APP.annotations.squares.length) clearAnnotations();
+      return;
+    }
+    if(!$('themeModal').hidden||!$('editorModal').hidden||!promoModal.hidden||!drawModal.hidden) return;
+    if(isTypingTarget(e.target)) return;
+    if(key==='ArrowLeft'||key==='ArrowRight'||key==='Home'||key==='End'){
+      if(!state||state.status==='playing'||!reviewSnapshots.length) return;
+      e.preventDefault();
+      if(key==='Home') setReviewIndex(0);
+      else if(key==='End') setReviewIndex(reviewSnapshots.length-1);
+      else if(key==='ArrowLeft') setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1);
+      else setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1);
+      return;
+    }
+    if(key==='f'||key==='F'){
+      if(gameView.hidden||!state) return;
+      e.preventDefault(); flipBoard(); return;
+    }
+    if(key==='m'||key==='M'){
+      e.preventDefault();
+      appearance.muted=!appearance.muted;
+      scheduleSave(); applyTheme();
+      toast(appearance.muted?'Sound muted':'Sound on');
+    }
+  });
+
+  on('boardLight', 'input',()=>{ appearance.boardLight=$('boardLight').value; appearance.boardPreset='custom'; scheduleSave(); applyTheme(); });
+  on('boardDark', 'input',()=>{ appearance.boardDark=$('boardDark').value; appearance.boardPreset='custom'; scheduleSave(); applyTheme(); });
+  makeDropZone($('boardTextureZone'),ALLOWED.image.extensions,async file=>{
+    const old=appearance.boardTexture;
+    const key=await storeAsset(file,'image');
+    if(!key) return;
+    if(old) await removeAsset(old);
+    appearance.boardTexture=key; scheduleSave(); applyTheme();
+  });
+  on('muteSound', 'change',()=>{ appearance.muted=$('muteSound').checked; scheduleSave(); applyTheme(); syncSoundToggle(); });
+  function syncSoundToggle(){
+    const b=$('soundToggleBtn'); if(!b) return;
+    b.textContent=appearance.muted?'Sound: Off':'Sound: On';
+    b.setAttribute('aria-pressed',String(!appearance.muted));
+  }
+  if($('soundToggleBtn')) on('soundToggleBtn', 'click',()=>{
+    appearance.muted=!appearance.muted;
+    const el_muteSound=$('muteSound'); if(el_muteSound) el_muteSound.checked=!!appearance.muted;
+    syncSoundToggle(); scheduleSave();
+    if(!appearance.muted) sound('start');
+    toast(appearance.muted?'Sound muted':'Sound on');
+  });
+  syncSoundToggle();
+  on('hapticsToggle', 'change',()=>{ appearance.haptics=$('hapticsToggle').checked; scheduleSave(); applyTheme(); });
+  document.querySelectorAll('[data-bg-preset]').forEach(btn=>btn.addEventListener('click',()=>{
+    const name=btn.getAttribute('data-bg-preset');
+    appearance.bgPreset=name;
+    if(BG_PRESETS[name]&&BG_PRESETS[name].charAt(0)==='#') appearance.bgColor=BG_PRESETS[name];
+    scheduleSave(); applyTheme();
+  }));
+  on('bgColor', 'input',()=>{ appearance.bgColor=$('bgColor').value; appearance.bgPreset='custom'; scheduleSave(); applyTheme(); });
+  makeDropZone($('bgImageZone'),ALLOWED.image.extensions,async file=>{
+    const old=appearance.bgImage;
+    const key=await storeAsset(file,'image');
+    if(!key) return;
+    if(old) await removeAsset(old);
+    appearance.bgImage=key; scheduleSave(); applyTheme();
+  });
+  on('darkness', 'input',()=>{ appearance.darkness=parseInt($('darkness').value,10)||0; scheduleSave(); applyTheme(); });
+  on('resetThemeBtn', 'click',async()=>{
+    clearTimeout(saveTimer);
+    assetURLs.forEach((promise,key)=>revokeAsset(key));
+    assetURLs.clear();
+    await dbClear('assets');
+    await dbDelete('settings','appearance');
+    appearance=defaultAppearance();
+    await applyTheme();
+    toast('Appearance reset to default');
+  });
+
+  // The server computes deep evaluations on a worker pool. Poll lightly and
+  // only apply a result that matches the position currently on the board.
+  async function pollEval(){
+    if(!state||gameView.hidden) return;
+    let path='';
+    if(mode==='online'&&roomId) path='/api/eval?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId);
+    else if(mode==='ai'&&gameId) path='/api/eval?gameId='+encodeURIComponent(gameId);
+    if(!path) return;
+    try{
+      const d=await api(path);
+      if(!d.ok||!d.evaluation||d.fen!==state.fen) return;
+      // Deep analysis may arrive after a snapshot was recorded; refresh it so
+      // blunder badges are computed from the real evaluation of that ply.
+      let updated=false;
+      reviewSnapshots.forEach(snap=>{
+        if(snap.fen===d.fen){ snap.evaluation=JSON.parse(JSON.stringify(d.evaluation)); updated=true; }
+      });
+      if(updated) recomputeBadges();
+      // Review snapshots own the eval bar while the user is stepping plies.
+      if(viewState) return;
+      if(d.evaluation.pending){ $('evalMeta').textContent='…'; return; }
+      state.evaluation=d.evaluation;
+      renderEval(d.evaluation);
+    }catch(e){}
+  }
+  setInterval(pollEval,CONFIG.timers.pollEval);
+
+  setInterval(async()=>{
+    if(mode!=='ai'||!gameId) return;
+    try{
+      const d=await api('/api/state?gameId='+encodeURIComponent(gameId));
+      if(!d.ok||!d.state) return;
+      const changed=!state||d.state.moves.length!==state.moves.length||
+        d.state.status!==state.status||d.state.turn!==state.turn;
+      if(changed&&d.state.moves.length>= (state?state.moves.length:0)) applyState(d.state);
+    }catch(e){}
+  },CONFIG.timers.pollAI);
+  // Fast fallback only while no EventSource is connected. An open SSE stream
+  // pushes moves instantly, so polling is completely disabled in that case.
+  setInterval(async()=>{
+    if(mode!=='online'||!roomId) return;
+    const open=(directStream&&directStream.readyState===1)||
+      (transport instanceof InternalTransport&&transport.es&&transport.es.readyState===1);
+    if(open) return;
+    try{
+      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId));
+      if(d.ok&&d.state&&(!roomState||d.state.version!==roomState.version)) handleRoomState(d.state,null);
+    }catch(e){}
+  },CONFIG.timers.pollRoom);
+
+  async function init(){
+    installPieceSymbols();
+    await loadAppearance();
+    migrateFallback().catch(()=>{});
+    await applyTheme();
+    try{ config=await api('/api/config'); }catch(e){}
+    const transport=$('transportLabel');
+    if(transport) transport.textContent=config.transportMode+(config.ablyKeyConfigured?' (key configured)':'');
+    if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+      navigator.serviceWorker.register('/sw.js').catch(()=>{});
+    }
+    if(PAGE==='play'){
+      arrangeCompactToolbars();
+      showMenu();
+          const params=new URLSearchParams(location.search);
+      const id=params.get('room');
+      if(id) await autoJoinRoom(id);
+      const arena=params.get('arena');
+      if(arena){ window.location.href='/tournaments?arena='+encodeURIComponent(arena); }
+    }else if(PAGE==='tournaments'){
+      refreshArenaList();
+      setInterval(()=>{ refreshArenaList(); },5000);
+      const params=new URLSearchParams(location.search);
+      const arena=params.get('arena');
+      if(arena) await joinArena(arena);
+    }else if(PAGE==='archive'){
+      renderArchive(); renderEcoStats();
+    }
+    document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.nav===PAGE));
+  }
+  init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
+  // Flush a pending theme save when the page is hidden/closed.
+  window.addEventListener('pagehide',()=>{ clearTimeout(saveTimer); if(fallbackLoadedAppearance) return; dbSet('settings','appearance',appearance).catch(()=>{}); });
+
+  function initPuzzlesPage(){
+    (async()=>{
+      try{
+        const r=await fetch('/puzzles.json'); puzzleList=await r.json(); puzzleIndex=0;
+        if(puzzleList.length) startPuzzle(puzzleList[0]);
+      }catch(e){ toast('Puzzles unavailable offline'); }
+    })();
+  }
+  function initEditorPage(){
+    if($('editorModal')) openEditor();
+    on('editorPlayBtn','click',()=>editorStart('game'));
+    on('editorAnalyzeBtn','click',()=>{
+      const fen=$('editorFen').value.trim();
+      if(!fen){ toast('FEN gerekli'); return; }
+      const handoff={moves:[],variant:$('editorVariant').value||'standard',fen:fen,pgn:''};
+      try{ sessionStorage.setItem('gs-analysis-handoff',JSON.stringify(handoff)); }catch(e){}
+      window.location.href='/analysis';
+    });
+  }
+  function initSettingsPage(){ applyTheme(); }
+  window.GS = {
+    $: $, api: api, toast: toast, on: on, PAGE: PAGE, APP: APP, CONFIG: CONFIG,
+    parseFENBoard: parseFENBoard, makePieceEl: makePieceEl,
+    applyEvalBar: applyEvalBar, evalLabel: evalLabel,
+    dbGet: dbGet, dbSet: dbSet, dbDelete: dbDelete, openThemeDB: openThemeDB,
+    idbDone: idbDone, dbFallback: dbFallback,
+    safeStorageGet: safeStorageGet, safeStorageSet: safeStorageSet,
+    pgnStartFen: pgnStartFen, showMenu: showMenu,
+    initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
+    syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,
+    get orientation(){ return orientation; }, set orientation(v){ orientation=v; },
+    get mode(){ return mode; }, set mode(v){ mode=v; },
+    get appearance(){ return appearance; }
+  };
+})();

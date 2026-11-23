@@ -1,0 +1,694 @@
+(function(){
+  const S=window.GS;
+  with(S){
+  // Analysis Studio (server engine + interactive review)
+  // -------------------------------------------------------------------------
+  let analysisResult=null;
+
+  // -------------------------------------------------------------------------
+  // Interactive two-sided live analysis board
+  // -------------------------------------------------------------------------
+  let analysis=null, analysisOrientation='w', analysisSelected=null;
+  let analysisAbort=null, analysisTimer=null, analysisArrows=3, analysisLines=[];
+  let lastRenderedAnalysisMoveCount=-1, analysisNoteEditorOpen=false;
+  try{ analysisArrows=Math.max(0,Math.min(3,parseInt(safeStorageGet('satranc-analysis-arrows')||'3',10)||0)); }catch(e){}
+
+  function extractPgnMoves(pgn){
+    const text=String(pgn||'').replace(/\r/g,'');
+    const out=[]; let inMoves=false;
+    for(const line of text.split('\n')){
+      const t=line.trim();
+      if(!t){ if(inMoves) break; continue; }
+      if(t.startsWith('[')) continue;
+      inMoves=true;
+      for(let tok of t.split(/\s+/)){
+        if(tok.startsWith('{')||tok.startsWith(';')) break;
+        if(tok.includes('.')){ tok=tok.slice(tok.indexOf('.')+1); if(!tok) continue; }
+        if(['1-0','0-1','1/2-1/2','*'].includes(tok)) continue;
+        out.push(tok);
+      }
+    }
+    return out;
+  }
+  function analysisNode(id){ return analysis&&analysis.nodes[id]||null; }
+  function analysisCurrent(){ return analysisNode(analysis?analysis.currentNodeId:null); }
+  function analysisSnap(){ return analysisCurrent(); }
+  function analysisNewId(){ return 'n'+(++analysis.idSeq); }
+  function analysisCreateNode(parent,info){
+    const id=analysisNewId();
+    const node={
+      id:id,parentId:parent?parent.id:null,
+      san:info.san||'',uci:info.uci||'',fen:info.fen||'',
+      board:parseFENBoard(info.fen||''),legalMoves:info.legalMoves||[],
+      lastMove:info.lastMove||null,
+      ply:parent?parent.ply+1:0,
+      color:parent?(parent.color==='w'?'b':'w'):'',
+      children:[],comment:'',nag:''
+    };
+    analysis.nodes[id]=node;
+    if(parent) parent.children.push(id);
+    return node;
+  }
+  function analysisRoot(){ return analysis?analysis.nodes.root:null; }
+  function analysisMainLine(){
+    const out=[]; let node=analysisRoot();
+    while(node&&node.children.length){ node=analysisNode(node.children[0]); if(node) out.push(node); }
+    return out;
+  }
+  function analysisGoto(id){
+    if(!analysis||!analysis.nodes[id]) return;
+    const n=analysis.nodes[id];
+    if(!n.board) n.board=parseFENBoard(n.fen||'');
+    if(!n.children) n.children=[];
+    analysis.currentNodeId=id; analysisSelected=null;
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
+  }
+  function analysisFindChild(parent,uci){
+    if(!parent) return null;
+    for(const id of parent.children){ const c=analysisNode(id); if(c&&c.uci===uci) return c; }
+    return null;
+  }
+  function analysisIsSubvariation(node){
+    if(!node||!node.parentId) return false;
+    const p=analysisNode(node.parentId);
+    return !!(p&&p.children[0]!==node.id);
+  }
+  function analysisPathNodes(){
+    const out=[]; let n=analysisCurrent();
+    while(n){ out.unshift(n); n=n.parentId?analysisNode(n.parentId):null; }
+    return out;
+  }
+  function analysisXY(sq){
+    const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
+    return analysisOrientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
+  }
+  function analysisArrow(svg,a,color,width){
+    const p=analysisXY(a.from), q=analysisXY(a.to);
+    const mx=p.x+0.5, my=p.y+0.5, tx=q.x+0.5, ty=q.y+0.5;
+    const dx=tx-mx, dy=ty-my, len=Math.hypot(dx,dy)||1, ux=dx/len, uy=dy/len;
+    const ex=tx-ux*0.34, ey=ty-uy*0.34;
+    svg.appendChild(svgNode('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':width,'stroke-linecap':'round','stroke-opacity':'0.92'}));
+    const sx=tx-ux*0.34, sy=ty-uy*0.34, px=-uy, py=ux;
+    const pts=[[tx,ty],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
+    svg.appendChild(svgNode('polygon',{points:pts,fill:color,'fill-opacity':'0.92'}));
+  }
+  function svgNode(tag,attrs){
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));
+    return el;
+  }
+  function renderAnalysisArrows(){
+    const svg=$('analysisEngineOverlay'); if(!svg) return;
+    svg.innerHTML='';
+    if(!analysis||analysisArrows<=0) return;
+    const colors=['#27c98a','#5b9dff','#f0b429'], widths=[0.14,0.11,0.09];
+    analysisLines.slice(0,analysisArrows).forEach((line,i)=>{
+      const m=String(line.move||'');
+      if(m.length<4) return;
+      analysisArrow(svg,{from:m.slice(0,2),to:m.slice(2,4)},colors[i],widths[i]);
+    });
+  }
+  function renderAnalysisAnnotations(){
+    const svg=$('analysisAnnoOverlay'); if(!svg) return;
+    svg.innerHTML='';
+    (APP.annotations.arrows||[]).forEach(a=>analysisArrow(svg,a,a.color||'#ff5a3c',0.10));
+    (APP.annotations.squares||[]).forEach(a=>{
+      const p=analysisXY(a.sq);
+      svg.appendChild(svgNode('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
+    });
+  }
+  function renderLiveBoard(){
+    const el=$('analysisBoard'), snap=analysisSnap(); if(!el||!snap) return;
+    el.innerHTML='';
+    const flip=analysisOrientation==='b';
+    const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected).map(m=>m.to):[]);
+    for(let row=0;row<8;row++){
+      for(let col=0;col<8;col++){
+        const rank=flip?row:7-row, file=flip?7-col:col;
+        const sq=String.fromCharCode(97+file)+String(rank+1), pc=snap.board[rank*8+file]||0;
+        const cell=document.createElement('div');
+        cell.className='sq '+((rank+file)%2===0?'dark':'light');
+        cell.dataset.sq=sq;
+        if(snap.lastMove&&(snap.lastMove.from===sq||snap.lastMove.to===sq)) cell.classList.add('last');
+        if(sq===analysisSelected) cell.classList.add('selected');
+        if(targets.includes(sq)) cell.classList.add(pc!==0?'capture':'target');
+        if(col===0){ const c=document.createElement('span'); c.className='coord coord-rank'; c.textContent=String(rank+1); cell.appendChild(c); }
+        if(row===7){ const c=document.createElement('span'); c.className='coord coord-file'; c.textContent=String.fromCharCode(97+file); cell.appendChild(c); }
+        if(pc!==0) cell.appendChild(makePieceEl(pc));
+        el.appendChild(cell);
+      }
+    }
+    $('analysisTopLabel').textContent=flip?'Beyaz':'Siyah';
+    $('analysisBottomLabel').textContent=flip?'Siyah':'Beyaz';
+    renderAnalysisArrows(); renderAnalysisAnnotations();
+  }
+  function analysisToken(node,label){
+    const cell=document.createElement('span');
+    cell.className='move-cell'+(analysis.currentNodeId===node.id?' active-move':'');
+    cell.textContent=label+(node.nag||'');
+    cell.title='Hamle '+(node.ply||'')+' — git';
+    cell.addEventListener('click',()=>analysisGoto(node.id));
+    return cell;
+  }
+  function analysisNote(node){
+    if(!node||!node.comment) return null;
+    const box=document.createElement('div'); box.className='analysis-note';
+    box.textContent='{ '+node.comment+' }'; return box;
+  }
+  function renderVariationInline(host,parent,childId,depth){
+    if(depth>8) return;
+    let node=analysisNode(childId); if(!node) return;
+    const wrap=document.createElement('span'); wrap.className='variation-inline';
+    wrap.textContent=' ( ';
+    let first=true;
+    while(node){
+      if(!first) wrap.appendChild(document.createTextNode(' '));
+      if(first&&node.color==='b') wrap.appendChild(document.createTextNode(Math.ceil(node.ply/2)+'... '));
+      if(node.color==='w') wrap.appendChild(document.createTextNode(Math.ceil(node.ply/2)+'. '));
+      wrap.appendChild(analysisToken(node,node.san));
+      if(node.comment) wrap.appendChild(document.createTextNode(' '+node.comment));
+      for(let i=1;i<node.children.length;i++) renderVariationInline(wrap,node,node.children[i],depth+1);
+      first=false;
+      node=node.children.length?analysisNode(node.children[0]):null;
+    }
+    wrap.appendChild(document.createTextNode(' )'));
+    host.appendChild(wrap);
+  }
+  function renderVariationBlocks(host,node){
+    for(let i=1;i<node.children.length;i++){
+      const block=document.createElement('div'); block.className='variation-block';
+      renderVariationInline(block,node,node.children[i],0);
+      host.appendChild(block);
+    }
+  }
+  function renderLiveMoves(){
+    const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
+    const count=analysisMainLine().length;
+    const prevScroll=host.scrollTop;
+    const nearBottom=host.scrollHeight-host.clientHeight-prevScroll<=40;
+    const grew=count!==lastRenderedAnalysisMoveCount;
+    host.innerHTML='';
+    const line=analysisMainLine();
+    for(let i=0;i<line.length;i+=2){
+      const white=line[i], black=line[i+1];
+      const row=document.createElement('div'); row.className='hrow';
+      const num=document.createElement('span'); num.className='num'; num.textContent=(Math.floor(i/2)+1)+'.';
+      const w=white?analysisToken(white,white.san):document.createElement('span');
+      const b=black?analysisToken(black,black.san):document.createElement('span');
+      row.append(num,w,b); host.appendChild(row);
+      if(white&&white.comment){ const n=analysisNote(white); if(n) host.appendChild(n); }
+      if(white&&white.children.length>1) renderVariationBlocks(host,white);
+      if(black&&black.comment){ const n=analysisNote(black); if(n) host.appendChild(n); }
+      if(black&&black.children.length>1) renderVariationBlocks(host,black);
+    }
+    host.scrollTop=(grew&&nearBottom)?host.scrollHeight:prevScroll;
+    lastRenderedAnalysisMoveCount=count;
+    const cur=analysisCurrent();
+    $('analysisStatus').textContent=!cur||cur.id==='root'?'Başlangıç pozisyonu':('Hamle '+(cur.ply||0));
+  }
+  function updateAnalysisEval(cp,mate){
+    const label=evalLabel(cp,mate);
+    const te=$('analysisEvalText'); if(te){ te.textContent=label; te.title=label+' (White perspective)'; }
+    applyEvalBar($('analysisEvalFill'),cp,mate,analysisOrientation!=='b');
+  }
+  function scheduleAnalysis(){
+    if(analysisAbort){ analysisAbort.abort(); analysisAbort=null; }
+    clearTimeout(analysisTimer);
+    analysisLines=[]; renderAnalysisArrows();
+    analysisTimer=setTimeout(requestLiveAnalysis,120);
+  }
+  async function requestLiveAnalysis(){
+    const snap=analysisSnap(); if(!snap||!analysis||mode!=='analysis') return;
+    if(analysisAbort) analysisAbort.abort();
+    analysisAbort=new AbortController();
+    const ctrl=analysisAbort;
+    try{
+      const d=await api('/api/analyze/position',{
+        fen:snap.fen,variant:analysis.variant||'standard',multiPv:analysisArrows,budgetMs:200
+      },{signal:ctrl.signal});
+      if(ctrl.signal.aborted||!d||!d.ok) return;
+      updateAnalysisEval(d.evalCp||0,d.mateIn||0);
+      analysisLines=d.lines||[];
+      $('analysisEvalMeta').textContent=analysisArrows?('m'+analysisLines.length):'kapalı';
+      renderAnalysisArrows();
+    }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='—'; }
+  }
+  async function analysisMove(from,to,promo,uciOverride){
+    const parent=analysisCurrent(); if(!parent||!analysis) return;
+    analysisSelected=null;
+    const uci=uciOverride||(from+to+(promo||'')).toLowerCase();
+    const existing=analysisFindChild(parent,uci);
+    if(existing){ analysisGoto(existing.id); return; }
+    try{
+      const body=uciOverride&&uciOverride.indexOf(':san:')===0
+        ?{fen:parent.fen,san:uciOverride.slice(5)}
+        :{fen:parent.fen,from:from,to:to,promo:promo||''};
+      const d=await api('/api/analysis/move',body);
+      if(!d.ok){ toast(d.error||'Geçersiz hamle'); renderLiveBoard(); return; }
+      const node=analysisCreateNode(parent,{
+        fen:d.fen,legalMoves:d.legalMoves,san:d.san,
+        uci:d.uci||uci,lastMove:{from:from||d.uci.slice(0,2),to:to||d.uci.slice(2,4)}
+      });
+      analysisGoto(node.id);
+    }catch(e){ toast('Hamle uygulanamadı'); renderLiveBoard(); }
+  }
+  async function handleAnalysisTap(sq){
+    const snap=analysisSnap(); if(!snap) return;
+    const pc=snap.board[idxOf(sq)]||0, turn=(snap.fen.split(' ')[1]||'w');
+    const mine=turn==='w'?pc>0:pc<0;
+    const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected):[]);
+    if(analysisSelected===null){
+      if(!mine||!(snap.legalMoves||[]).some(m=>m.from===sq)) return;
+      analysisSelected=sq; renderLiveBoard(); return;
+    }
+    if(sq===analysisSelected){ analysisSelected=null; renderLiveBoard(); return; }
+    const target=targets.find(m=>m.to===sq);
+    if(target){
+      let promo='';
+      const rank=parseInt(sq[1],10);
+      const srcPc=snap.board[idxOf(analysisSelected)]||0;
+      if(Math.abs(srcPc)===1&&(rank===1||rank===8)) promo='q';
+      analysisMove(analysisSelected,sq,promo); return;
+    }
+    if(mine&&(snap.legalMoves||[]).some(m=>m.from===sq)){ analysisSelected=sq; renderLiveBoard(); return; }
+    analysisSelected=null; renderLiveBoard();
+  }
+  function setAnalysisIndex(i){
+    // Kept for compatibility: interpret i as a ply in the main line.
+    if(!analysis) return;
+    const line=analysisMainLine();
+    analysisGoto(i<=0?'root':(line[Math.min(i,line.length)-1]||line[line.length-1]||analysisRoot()).id);
+  }
+  function analysisStepBack(){
+    const n=analysisCurrent(); if(!n||!n.parentId) return;
+    analysisGoto(n.parentId);
+  }
+  function analysisStepForward(){
+    const n=analysisCurrent(); if(!n||!n.children.length) return;
+    analysisGoto(n.children[0]);
+  }
+  function analysisStepEnd(){
+    let n=analysisCurrent(); if(!n) return;
+    while(n.children.length) n=analysisNode(n.children[0]);
+    analysisGoto(n.id);
+  }
+  async function resetLiveAnalysis(variant){
+    const fen=await api('/api/analysis/move',{fen:'',from:'',to:''});
+    const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const legal=fen&&fen.legalMoves||[];
+    analysis={variant:variant||'standard',startFen:start,pgn:'',idSeq:0,
+      nodes:{root:{id:'root',parentId:null,san:'',uci:'',fen:start,
+        board:parseFENBoard(start),legalMoves:legal,lastMove:null,ply:0,color:'',
+        children:[],comment:'',nag:''}},
+      currentNodeId:'root'};
+    analysisLines=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
+  }
+  async function analysisApplySAN(parent,san,meta){
+    try{
+      const cleanSan=String(san||'').replace(/[!?]+$/,'');
+      const d=await api('/api/analysis/move',{fen:parent.fen,san:cleanSan});
+      if(!d.ok) return null;
+      const node=analysisCreateNode(parent,{
+        fen:d.fen,legalMoves:d.legalMoves,san:d.san,uci:d.uci||'',
+        lastMove:{from:d.uci.slice(0,2),to:d.uci.slice(2,4)}
+      });
+      if(meta&&meta.comment) node.comment=meta.comment;
+      if(meta&&meta.nag) node.nag=meta.nag;
+      return node;
+    }catch(e){ return null; }
+  }
+  async function loadLiveFromMoves(moves,variant,startFen,pgn,parsedTree,savedTree,currentNodeId,idSeq){
+    await resetLiveAnalysis(variant);
+    if(savedTree&&savedTree.root){
+      analysis.nodes=JSON.parse(JSON.stringify(savedTree));
+      analysis.idSeq=idSeq||Object.keys(analysis.nodes).length;
+      analysis.currentNodeId=analysis.nodes[currentNodeId||'root']?currentNodeId:'root';
+      lastRenderedAnalysisMoveCount=-1;
+      analysisGoto(analysis.currentNodeId);
+      return;
+    }
+    if(startFen&&startFen!==analysis.startFen){
+      const init=await api('/api/analysis/move',{fen:startFen,from:'',to:''});
+      if(init&&init.ok){
+        analysis.startFen=init.fen;
+        const root=analysisRoot(); root.fen=init.fen; root.board=parseFENBoard(init.fen); root.legalMoves=init.legalMoves||[];
+      }
+    }
+    if(parsedTree&&parsedTree.length){
+      await analysisBuildTree(analysisRoot(),parsedTree);
+    }else if(moves&&moves.length){
+      let parent=analysisRoot();
+      for(const mv of moves){
+        const node=await analysisApplySAN(parent,mv);
+        if(!node) break;
+        parent=node;
+      }
+    }
+    analysis.pgn=pgn||'';
+    analysisGoto(analysisRoot().id);
+  }
+  // ---- PGN variation/comment parsing and tree builders ----
+  function parsePgnTree(pgn){
+    const text=String(pgn||'').replace(/\r/g,'').split('\n').filter(l=>!l.trim().startsWith('[')).join('\n');
+    let i=0;
+    const readSeq=inVar=>{
+      const seq=[];
+      while(i<text.length){
+        if(/\s/.test(text[i])){ i++; continue; }
+        if(inVar&&text[i]===')'){ i++; break; }
+        if(text[i]==='('){ i++; const v=readSeq(true); if(seq.length&&v.length) seq[seq.length-1].variations.push(v); continue; }
+        if(text[i]==='{'){
+          const end=text.indexOf('}',i+1);
+          const c=end<0?text.slice(i+1):text.slice(i+1,end);
+          i=end<0?text.length:end+1;
+          if(seq.length) seq[seq.length-1].comment=(seq[seq.length-1].comment?seq[seq.length-1].comment+' ':'')+c.trim();
+          continue;
+        }
+        if(text[i]===';'){ while(i<text.length&&text[i]!=='\n') i++; continue; }
+        if(text[i]==='$'){
+          i++;
+          let num=''; while(i<text.length&&/\d/.test(text[i])){ num+=text[i]; i++; }
+          if(seq.length&&num) seq[seq.length-1].nag='$'+num;
+          continue;
+        }
+        const numMove=/^(\d+)\.(\.\.)?/.exec(text.slice(i));
+        if(numMove){ i+=numMove[0].length; continue; }
+        const result=/^(1-0|0-1|1\/2-1\/2|\*)/.exec(text.slice(i));
+        if(result){ i+=result[0].length; continue; }
+        const start=i;
+        while(i<text.length&&!/[\s(){}]/.test(text[i])) i++;
+        const tok=text.slice(start,i);
+        if(!tok){ i++; continue; }
+        if(/^[!?]+$/.test(tok)){ if(seq.length) seq[seq.length-1].nag=tok; continue; }
+        const embedded=tok.match(/[!?]+$/);
+        seq.push({san:tok,nag:embedded?embedded[0]:'',comment:'',variations:[]});
+      }
+      return seq;
+    };
+    return readSeq(false);
+  }
+  async function analysisBuildTree(parent,seq){
+    let cur=parent;
+    for(const item of seq){
+      const base=cur;
+      const clean=String(item.san||'').replace(/[!?]+$/,'');
+      const node=await analysisApplySAN(base,clean,{comment:item.comment,nag:item.nag});
+      if(!node) break;
+      for(const v of (item.variations||[])) await analysisBuildTree(base,v);
+      cur=node;
+    }
+  }
+  function pgnMoveText(node){
+    return node.san+(node.nag||'')+(node.comment?' {'+node.comment+'}':'');
+  }
+  function pgnLine(node,isFirst){
+    let out='',cur=node,first=isFirst;
+    while(cur){
+      if(first&&cur.color==='b') out+=Math.ceil(cur.ply/2)+'... ';
+      if(cur.color==='w') out+=Math.ceil(cur.ply/2)+'. ';
+      out+=pgnMoveText(cur)+' ';
+      for(let i=1;i<cur.children.length;i++){
+        const v=analysisNode(cur.children[i]);
+        if(v) out+='( '+pgnLine(v,true)+') ';
+      }
+      first=false;
+      cur=cur.children.length?analysisNode(cur.children[0]):null;
+    }
+    return out.trim();
+  }
+  function analysisToPGN(){
+    if(!analysis) return '';
+    const root=analysisRoot(), first=root.children.length?analysisNode(root.children[0]):null;
+    const tags=['[Event "Live Analysis"]','[Site "go-satranc"]','[Date "'+new Date().toISOString().slice(0,10)+'"]',
+      '[White "Analysis"]','[Black "Analysis"]','[Result "*"]'];
+    if(analysis.variant&&analysis.variant!=='standard') tags.push('[Variant "'+analysis.variant+'"]');
+    if(analysis.startFen&&analysis.startFen!=='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+      tags.push('[FEN "'+analysis.startFen+'"]');
+    return tags.join('\n')+'\n\n'+(first?pgnLine(first,true):'')+'\n';
+  }
+  function exportAnalysisPGN(){
+    const text=analysisToPGN();
+    const ta=$('analysisTreePgn'); if(ta) ta.value=text;
+    try{
+      navigator.clipboard.writeText(text).then(()=>toast('PGN kopyalandı')).catch(()=>toast('PGN hazır'));
+    }catch(e){ toast('PGN hazır'); }
+  }
+  async function importAnalysisPGN(){
+    const ta=$('analysisTreePgn');
+    const text=ta&&ta.value.trim()||'';
+    if(!text){ toast('Önce PGN yapıştırın'); return; }
+    const fen=pgnStartFen(text)||'';
+    const tagVariant=/\[Variant\s+"([^"]+)"\]/i.exec(text);
+    const parsed=parsePgnTree(text);
+    await loadLiveFromMoves([],tagVariant?tagVariant[1]:(analysis&&analysis.variant||'standard'),fen,text,parsed);
+    toast('PGN yüklendi');
+  }
+
+  // ---- Move action bar ----
+  let analysisDraftNag='';
+  function renderAnalysisActionBar(){
+    const node=analysisCurrent(), root=!node||node.id==='root';
+    const note=$('analysisNoteBtn'), del=$('analysisDeleteBtn'), promo=$('analysisPromoteBtn');
+    if(note) note.disabled=root;
+    if(del) del.disabled=root;
+    if(promo) promo.hidden=root||!analysisIsSubvariation(node);
+    const editor=$('analysisNoteEditor');
+    if(editor&&analysisNoteEditorOpen&&root){ editor.hidden=true; analysisNoteEditorOpen=false; }
+  }
+  function toggleAnalysisNoteEditor(){
+    const node=analysisCurrent(); if(!node||node.id==='root') return;
+    const editor=$('analysisNoteEditor'); if(!editor) return;
+    analysisNoteEditorOpen=!analysisNoteEditorOpen;
+    editor.hidden=!analysisNoteEditorOpen;
+    if(analysisNoteEditorOpen){
+      analysisDraftNag=node.nag||'';
+      const input=$('analysisNoteInput'); if(input) input.value=node.comment||'';
+      editor.querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b.dataset.nag===analysisDraftNag));
+    }
+  }
+  function saveAnalysisNote(){
+    const node=analysisCurrent(); if(!node||node.id==='root') return;
+    const input=$('analysisNoteInput');
+    node.comment=input?input.value.trim():'';
+    node.nag=analysisDraftNag||'';
+    analysisNoteEditorOpen=false;
+    const editor=$('analysisNoteEditor'); if(editor) editor.hidden=true;
+    renderLiveMoves(); renderAnalysisActionBar(); toast('Not kaydedildi');
+  }
+  function deleteAnalysisMove(){
+    const node=analysisCurrent(); if(!node||!node.parentId) return;
+    const parent=analysisNode(node.parentId);
+    if(parent) parent.children=parent.children.filter(id=>id!==node.id);
+    const remove=id=>{
+      const n=analysisNode(id); if(!n) return;
+      n.children.forEach(remove); delete analysis.nodes[id];
+    };
+    remove(node.id);
+    analysisGoto(parent.id);
+    toast('Hamle silindi');
+  }
+  function promoteAnalysisVariation(){
+    const node=analysisCurrent(); if(!node||!node.parentId) return;
+    const parent=analysisNode(node.parentId); if(!parent||parent.children[0]===node.id) return;
+    parent.children=[node.id].concat(parent.children.filter(id=>id!==node.id));
+    renderLiveMoves(); renderAnalysisActionBar(); toast('Ana varyant yapıldı');
+  }
+
+  function showAnalysisView(){
+    showMenu();
+    menuView.hidden=true; gameView.hidden=false;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=true;
+    ['roomPanel','reactionBar','chatPills','chatBox','puzzleBar','reviewBar'].forEach(id=>{ const el=$(id); if(el) el.hidden=true; });
+    $('analysisView').hidden=false;
+    mode='analysis';
+  }
+  function openLiveAnalysis(moves,variant,startFen,pgn,tree,currentNodeId,idSeq){
+    showAnalysisView();
+    analysisOrientation='w'; analysisSelected=null;
+    if(moves&&moves.length||tree) loadLiveFromMoves(moves,variant||'standard',startFen,pgn,null,tree,currentNodeId,idSeq);
+    else resetLiveAnalysis(variant||'standard');
+  }
+  function closeLiveAnalysis(){
+    if(analysisAbort) analysisAbort.abort();
+    $('analysisView').hidden=true;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
+    mode='ai'; showMenu();
+  }
+  function applyArrowPreference(){
+    try{ safeStorageSet('satranc-analysis-arrows',String(analysisArrows)); }catch(e){}
+    if($('analysisArrows')) $('analysisArrows').value=String(analysisArrows);
+    const cycle=$('analysisArrowsCycleBtn'); if(cycle) cycle.textContent='Oklar: '+analysisArrows;
+    renderAnalysisArrows(); scheduleAnalysis();
+  }
+  function toggleAnalysisSound(){
+    appearance.muted=!appearance.muted;
+    const mute=$('muteSound'); if(mute) mute.checked=!!appearance.muted;
+    syncSoundToggle(); scheduleSave();
+    toast(appearance.muted?'Ses kapalı':'Ses açık');
+  }
+  async function saveNamedAnalysis(){
+    const name=($('analysisSaveName').value||'').trim();
+    if(!name){ toast('Analiz için bir ad girin'); return; }
+    if(!analysis) return;
+    const rec={id:'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
+      name:name,created:Date.now(),variant:analysis.variant||'standard',
+      startFen:analysis.startFen,pgn:analysis.pgn||analysisToPGN(),
+      moves:analysisMainLine().map(n=>n.san).filter(Boolean),
+      tree:analysis.nodes,currentNodeId:analysis.currentNodeId,idSeq:analysis.idSeq};
+    try{ await dbSet('saved_analyses',rec.id,rec); toast('Analiz kaydedildi'); $('analysisSaveName').value=''; renderSavedAnalyses(); }
+    catch(e){ toast('Kaydedilemedi'); }
+  }
+  async function renderSavedAnalyses(){
+    const host=$('savedAnalysesList'); if(!host) return;
+    let all=[];
+    try{
+      const db=await openThemeDB();
+      if(db) all=await idbDone(db.transaction('saved_analyses','readonly').objectStore('saved_analyses').getAll());
+      else all=Array.from(dbFallback.saved_analyses.values());
+    }catch(e){ host.textContent='Liste alınamadı'; return; }
+    if(!all.length){ host.textContent='Henüz kayıt yok'; return; }
+    all.sort((a,b)=>b.created-a.created);
+    host.innerHTML='';
+    all.forEach(a=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='1fr auto';
+      const info=document.createElement('span');
+      const moveCount=a.tree?Object.keys(a.tree).filter(k=>k!=='root').length:((a.moves||[]).length);
+      info.textContent=a.name+' · '+new Date(a.created).toLocaleDateString()+' · '+moveCount+' hamle';
+      const actions=document.createElement('span');
+      const load=document.createElement('button'); load.className='secondary small'; load.textContent='Yükle';
+      load.onclick=()=>openLiveAnalysis(a.moves,a.variant,a.startFen,a.pgn,a.tree,a.currentNodeId,a.idSeq);
+      const ren=document.createElement('button'); ren.className='secondary small'; ren.textContent='Yeniden Adlandır';
+      ren.onclick=async()=>{
+        const v=prompt('Yeni ad:',a.name); if(!v||!v.trim()) return;
+        a.name=v.trim(); await dbSet('saved_analyses',a.id,a); renderSavedAnalyses();
+      };
+      const del=document.createElement('button'); del.className='secondary small'; del.textContent='Sil';
+      del.onclick=async()=>{ await dbDelete('saved_analyses',a.id); renderSavedAnalyses(); };
+      actions.append(load,ren,del); row.append(info,actions); host.appendChild(row);
+    });
+  }
+
+  // Dedicated-page overrides: no view swapping on a dedicated URL.
+  function showAnalysisView(){ }
+  function closeLiveAnalysis(){ window.location.href='/'; }
+  function analysisIdxOf(sq){ return (sq.charCodeAt(0)-97)+(parseInt(sq[1],10)-1)*8; }
+
+  let analysisDrag=null, analysisSuppressClick=false;
+  const analysisBoard=$('analysisBoard');
+  if(analysisBoard){
+    analysisBoard.addEventListener('click',e=>{
+      if(analysisSuppressClick){ analysisSuppressClick=false; return; }
+      const cell=e.target.closest('.sq'); if(!cell) return;
+      handleAnalysisTap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
+    });
+    analysisBoard.addEventListener('contextmenu',e=>{
+      e.preventDefault(); analysisSelected=null; analysisDrag=null; renderLiveBoard();
+    });
+    analysisBoard.addEventListener('pointerdown',e=>{
+      if(analysisDrag) return;
+      if(e.pointerType==='mouse'&&e.button!==0) return;
+      const cell=e.target.closest('.sq'); if(!cell) return;
+      const snap=analysisSnap(); if(!snap) return;
+      const from=cell.dataset.sq, pc=snap.board[analysisIdxOf(from)]||0;
+      const turn=(snap.fen.split(' ')[1]||'w');
+      if((turn==='w')!==(pc>0)) return;
+      if(!(snap.legalMoves||[]).some(m=>m.from===from)) return;
+      analysisDrag={from:from,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,ghost:null};
+      try{ analysisBoard.setPointerCapture(e.pointerId); }catch(err){}
+    });
+    analysisBoard.addEventListener('pointermove',e=>{
+      if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
+      const dx=e.clientX-analysisDrag.x, dy=e.clientY-analysisDrag.y;
+      if(!analysisDrag.moved&&Math.hypot(dx,dy)<6) return;
+      if(!analysisDrag.moved){
+        analysisDrag.moved=true;
+        const snap=analysisSnap();
+        const ghost=document.createElement('div'); ghost.className='drag-ghost';
+        ghost.appendChild(makePieceEl(snap?snap.board[analysisIdxOf(analysisDrag.from)]||0:1));
+        document.body.appendChild(ghost); analysisDrag.ghost=ghost;
+      }
+      analysisDrag.ghost.style.left=(e.clientX-26)+'px';
+      analysisDrag.ghost.style.top=(e.clientY-26)+'px';
+    });
+    analysisBoard.addEventListener('pointerup',async e=>{
+      if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
+      const drag=analysisDrag; analysisDrag=null;
+      try{ analysisBoard.releasePointerCapture(drag.id); }catch(err){}
+      if(drag.ghost) drag.ghost.remove();
+      if(!drag.moved) return;
+      analysisSuppressClick=true;
+      setTimeout(()=>{ analysisSuppressClick=false; },150);
+      const under=document.elementFromPoint(e.clientX,e.clientY);
+      const cell=under&&under.closest?under.closest('.sq'):null;
+      if(cell&&cell.dataset.sq){
+        const snap=analysisSnap();
+        const src=snap?snap.board[analysisIdxOf(drag.from)]||0:0;
+        const rank=parseInt(cell.dataset.sq.slice(1),10);
+        const promo=Math.abs(src)===1&&(rank===1||rank===8)?'q':'';
+        await analysisMove(drag.from,cell.dataset.sq,promo);
+      }
+    });
+    analysisBoard.addEventListener('pointercancel',()=>{ analysisDrag=null; });
+    analysisBoard.addEventListener('lostpointercapture',()=>{ analysisDrag=null; });
+  }
+
+  function bindAnalysisControls(){
+    on('analysisMenuBtn','click',()=>{ window.location.href='/'; });
+    on('analysisFirstBtn','click',()=>analysisGoto('root'));
+    on('analysisPrevBtn','click',analysisStepBack);
+    on('analysisNextBtn','click',analysisStepForward);
+    on('analysisLastBtn','click',analysisStepEnd);
+    on('analysisResetBtn','click',()=>resetLiveAnalysis(analysis?analysis.variant:'standard'));
+    on('analysisSettingsBtn','click',()=>{
+      const p=$('analysisSettingsPanel'); if(!p) return;
+      p.hidden=!p.hidden; if(!p.hidden) renderSavedAnalyses();
+    });
+    on('analysisArrows','change',e=>{ analysisArrows=parseInt(e.target.value,10)||0; applyArrowPreference(); });
+    on('analysisFlipBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+    on('analysisFlipCompactBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+    on('analysisArrowsCycleBtn','click',()=>{ analysisArrows=(analysisArrows+1)%4; applyArrowPreference(); });
+    on('analysisSoundBtn','click',toggleAnalysisSound);
+    on('analysisSaveBtn','click',saveNamedAnalysis);
+    on('analysisNoteBtn','click',toggleAnalysisNoteEditor);
+    on('analysisDeleteBtn','click',deleteAnalysisMove);
+    on('analysisPromoteBtn','click',promoteAnalysisVariation);
+    on('analysisNoteSaveBtn','click',saveAnalysisNote);
+    on('analysisNoteCancelBtn','click',()=>{ analysisNoteEditorOpen=false; const ed=$('analysisNoteEditor'); if(ed) ed.hidden=true; });
+    on('analysisNagClearBtn','click',()=>{
+      analysisDraftNag='';
+      const ed=$('analysisNoteEditor'); if(ed) ed.querySelectorAll('[data-nag]').forEach(b=>b.classList.remove('active'));
+    });
+    const ed=$('analysisNoteEditor');
+    if(ed) ed.querySelectorAll('[data-nag]').forEach(btn=>{
+      btn.addEventListener('click',()=>{
+        analysisDraftNag=btn.dataset.nag;
+        ed.querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b===btn));
+      });
+    });
+    on('analysisPgnImportBtn','click',importAnalysisPGN);
+    on('analysisPgnExportBtn','click',exportAnalysisPGN);
+    on('analysisTreePgnLoadBtn','click',()=>{
+      const ta=$('analysisTreePgn');
+      const text=ta&&ta.value.trim()||''; if(!text) return;
+      const parsed=parsePgnTree(text);
+      loadLiveFromMoves([],'standard',pgnStartFen(text),text,parsed.length?parsed:null);
+    });
+  }
+  async function initAnalysis(){
+    if(!document.body||document.body.dataset.page!=='analysis') return;
+    mode='analysis';
+    const cycle=$('analysisArrowsCycleBtn'); if(cycle) cycle.textContent='Oklar: '+analysisArrows;
+    bindAnalysisControls();
+    await resetLiveAnalysis('standard');
+    let handoff=null;
+    try{ handoff=JSON.parse(sessionStorage.getItem('gs-analysis-handoff')||'null'); }catch(e){}
+    if(handoff&&(handoff.moves||[]).length){
+      await loadLiveFromMoves(handoff.moves,handoff.variant||'standard',handoff.fen||'',handoff.pgn||'');
+      try{ sessionStorage.removeItem('gs-analysis-handoff'); }catch(e){}
+    }
+  }
+  initAnalysis();
+  }
+})();
