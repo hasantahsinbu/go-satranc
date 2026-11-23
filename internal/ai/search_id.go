@@ -11,9 +11,21 @@ import (
 // best move from the last fully completed iteration. It checks deadline and
 // cancellation at every node so bullet (1+0) searches never overrun clocks.
 func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
+	return iterativeDeepening(pos, cfg, deadline, cancel, nil)
+}
+
+// iterativeDeepening is the shared implementation. excluded root moves are
+// skipped so multi-PV analysis can request distinct candidate lines.
+func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool) SearchResult {
 	StartSearch()
 	root := pos.Clone()
-	moves := chess.GenerateLegalMoves(&root)
+	all := chess.GenerateLegalMoves(&root)
+	moves := make([]chess.Move, 0, len(all))
+	for _, m := range all {
+		if !excluded[m] {
+			moves = append(moves, m)
+		}
+	}
 	if len(moves) == 0 {
 		return SearchResult{}
 	}

@@ -130,6 +130,88 @@ func accuracyFor(losses []int) float64 {
 	return acc
 }
 
+// handleAnalysisMove applies a move to a detached FEN so the interactive
+// analysis board can explore both sides without touching a live game.
+func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
+	var req AnalysisMoveRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "invalid JSON"})
+		return
+	}
+	fen := strings.TrimSpace(req.FEN)
+	pos := chess.NewGame()
+	if fen != "" {
+		p, err := chess.FromFEN(fen)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		pos = p
+	}
+	resp := AnalysisMoveResponse{OK: true, FEN: pos.FEN()}
+	uci := strings.ToLower(strings.TrimSpace(req.From + req.To))
+	if req.From != "" || req.To != "" {
+		mv, ok := parseUCIMove(&pos, uci+strings.ToLower(req.Promo))
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
+			return
+		}
+		resp.SAN = chess.MoveToSAN(&pos, mv)
+		chess.MakeMove(&pos, mv)
+		resp.FEN = pos.FEN()
+	}
+	resp.LegalMoves = make([]MoveJSON, 0, 64)
+	for _, m := range chess.GenerateLegalMoves(&pos) {
+		resp.LegalMoves = append(resp.LegalMoves, MoveJSON{
+			From: chess.SquareName(m.From), To: chess.SquareName(m.To), SAN: chess.MoveToSAN(&pos, m),
+		})
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
+	var req AnalyzePositionRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AnalyzePositionResponse{Error: "invalid JSON"})
+		return
+	}
+	variant := chess.NormalizeVariant(req.Variant)
+	fen := strings.TrimSpace(req.FEN)
+	var pos chess.Position
+	if fen != "" {
+		p, err := chess.FromFEN(fen)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, AnalyzePositionResponse{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		pos = p
+	} else {
+		switch variant {
+		case string(chess.VariantKOTH):
+			pos = chess.NewKOTHGame()
+		case string(chess.VariantAtomic):
+			pos = chess.NewAtomicGame()
+		case string(chess.VariantThreeCheck):
+			pos = chess.NewThreeCheckGame()
+		case string(chess.VariantChess960):
+			pos = chess.Chess960StartPosition(518)
+		default:
+			pos = chess.NewGame()
+		}
+	}
+	budget := time.Duration(req.BudgetMS) * time.Millisecond
+	if budget <= 0 {
+		budget = 200 * time.Millisecond
+	}
+	if budget > 500*time.Millisecond {
+		budget = 500 * time.Millisecond
+	}
+	result := ai.AnalyzePosition(&pos, variant, req.MultiPV, budget)
+	writeJSON(w, http.StatusOK, AnalyzePositionResponse{
+		OK: true, EvalCp: result.EvalCp, MateIn: result.MateIn, Lines: result.Lines,
+	})
+}
+
 func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	var req AnalyzeRequest
 	if err := decode(r, &req); err != nil {

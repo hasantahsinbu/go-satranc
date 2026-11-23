@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 
+	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
 )
 
@@ -349,6 +350,37 @@ type AnalyzeResponse struct {
 	Plies         []AnalyzePly `json:"plies"`
 	WhiteAccuracy float64      `json:"whiteAccuracy"`
 	BlackAccuracy float64      `json:"blackAccuracy"`
+}
+
+type AnalyzePositionRequest struct {
+	FEN      string `json:"fen"`
+	Variant  string `json:"variant"`
+	MultiPV  int    `json:"multiPv"`
+	BudgetMS int    `json:"budgetMs,omitempty"`
+}
+
+type AnalyzePositionResponse struct {
+	OK     bool               `json:"ok"`
+	Error  string             `json:"error,omitempty"`
+	EvalCp int                `json:"evalCp"`
+	MateIn int                `json:"mateIn"`
+	Lines  []ai.CandidateLine `json:"lines"`
+}
+
+type AnalysisMoveRequest struct {
+	FEN     string `json:"fen"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Promo   string `json:"promo"`
+	Variant string `json:"variant,omitempty"`
+}
+
+type AnalysisMoveResponse struct {
+	OK         bool       `json:"ok"`
+	Error      string     `json:"error,omitempty"`
+	FEN        string     `json:"fen"`
+	SAN        string     `json:"san,omitempty"`
+	LegalMoves []MoveJSON `json:"legalMoves"`
 }
 
 type ConfigResponse struct {

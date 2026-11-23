@@ -67,7 +67,8 @@
    .eval-bar { position:relative; width:13px; flex:1; border-radius:7px; background:#292e39; overflow:hidden; box-shadow:inset 0 0 0 1px #ffffff12; }
    .eval-fill { position:absolute; left:0; right:0; bottom:0; background:#f2f4f7; transition:height .35s ease, background .35s ease; }
     .board-wrap { position:relative; display:flex; justify-content:center; flex:1 1 auto; min-width:0; aspect-ratio:1 / 1; }
-   #boardOverlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:7; overflow:visible; }
+   #boardOverlay, #analysisEngineOverlay, #analysisAnnoOverlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:7; overflow:visible; }
+   #analysisAnnoOverlay { z-index:8; }
     .board { display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr);
             width:100%; height:100%; background:var(--dark);
              border-radius:10px; overflow:hidden; touch-action:none; box-shadow:0 8px 24px #0006; }
@@ -343,6 +344,7 @@
       <input id="analysisFen" spellcheck="false" placeholder="Leave blank for the standard start">
       <div class="row" style="margin-top:8px">
         <button id="analysisRunBtn">Run Analysis</button>
+        <button id="analysisLoadLiveBtn" class="secondary small">PGN/FEN Yükle</button>
         <button id="analysisArchiveBtn" class="secondary small">Load last archived game</button>
       </div>
       <div id="analysisSummary" class="muted" style="margin-top:8px"></div>
@@ -518,6 +520,53 @@
       <textarea id="pgn" readonly></textarea>
       <button id="copyPgn" class="secondary small">Copy PGN</button>
     </details>
+
+    <section id="analysisView" hidden>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Canlı Analiz</h2>
+        <button id="analysisMenuBtn" class="secondary small">Menü</button>
+      </div>
+      <div class="game-surface" style="margin-top:8px">
+        <div class="player-bar"><span class="player-role" id="analysisTopLabel">Siyah</span><span id="analysisEvalTextTop" class="pill">0.0</span></div>
+        <div class="board-area">
+          <div class="eval-col">
+            <div id="analysisEvalText" class="eval-text">0.0</div>
+            <div id="analysisEvalBar" class="eval-bar"><div id="analysisEvalFill" class="eval-fill"></div></div>
+            <div id="analysisEvalMeta" class="eval-text">analiz…</div>
+          </div>
+          <div class="board-wrap">
+            <div id="analysisBoard" class="board"></div>
+            <svg id="analysisEngineOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <svg id="analysisAnnoOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+          </div>
+        </div>
+        <div class="player-bar"><span class="player-role" id="analysisBottomLabel">Beyaz</span><span id="analysisStatus" class="muted">Hamle seçin</span></div>
+      </div>
+      <div class="review-bar" style="margin-top:8px">
+        <button id="analysisFirstBtn" class="secondary small" title="Başa dön">|&lt;</button>
+        <button id="analysisPrevBtn" class="secondary small" title="Geri">&lt;</button>
+        <button id="analysisNextBtn" class="secondary small" title="İleri">&gt;</button>
+        <button id="analysisLastBtn" class="secondary small" title="Sona git">&gt;|</button>
+        <button id="analysisResetBtn" class="secondary small">Sıfırla</button>
+        <button id="analysisSettingsBtn" class="small">Ayarlar</button>
+      </div>
+      <div id="analysisSettingsPanel" class="panel" hidden style="margin-top:8px">
+        <label>Motor Okları / Hamle Sayısı
+          <select id="analysisArrows">
+            <option value="0">Kapalı</option><option value="1">1 — En iyi</option>
+            <option value="2">2 — İkinci</option><option value="3" selected>3 — Üçüncü</option>
+          </select>
+        </label>
+        <button id="analysisFlipBtn" class="secondary small" style="margin-top:6px">Tahtayı Çevir</button>
+        <div class="divider"></div>
+        <label>Analizi Kaydet (Ad Vererek)<input id="analysisSaveName" type="text" maxlength="60" placeholder="Açılış Hazırlığım"></label>
+        <button id="analysisSaveBtn" class="secondary small" style="margin-top:6px">Kaydet</button>
+        <div class="divider"></div>
+        <h3>Kayıtlı Analizler</h3>
+        <div id="savedAnalysesList" class="muted">Henüz kayıt yok</div>
+      </div>
+      <div id="liveAnalysisMoves" class="history" style="margin-top:8px"></div>
+    </section>
   </main>
 </div>
 
@@ -883,8 +932,9 @@
   function settings(){
     return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,variant:$('variant')?$('variant').value:'standard'});
   }
-  async function api(path,body){
-    const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+   async function api(path,body,opts){
+     const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+     if(opts&&opts.signal) opt.signal=opts.signal;
     const r=await fetch(path,opt);
     let data=null;
     try{ data=await r.json(); }
@@ -1082,7 +1132,7 @@
   let themeGen=0;
 
   let themeDBPromise=null;
-  const dbFallback={settings:new Map(),assets:new Map(),games:new Map(),ecoStats:new Map(),puzzleRush:new Map()};
+  const dbFallback={settings:new Map(),assets:new Map(),games:new Map(),ecoStats:new Map(),puzzleRush:new Map(),saved_analyses:new Map()};
   function openThemeDB(){
     if(!window.indexedDB) return Promise.resolve(null);
     if(themeDBPromise) return themeDBPromise;
@@ -1095,7 +1145,7 @@
         resolve(db);
       };
       try{
-        const req=indexedDB.open('go-satranc-theme',3);
+        const req=indexedDB.open('go-satranc-theme',4);
         req.onupgradeneeded=()=>{
           const db=req.result;
           // v1 -> v2 stores are created only if absent; existing data survives.
@@ -1105,6 +1155,8 @@
           // v3: opening stats and Puzzle Rush high scores.
           if(!db.objectStoreNames.contains('ecoStats')) db.createObjectStore('ecoStats',{keyPath:'eco'});
           if(!db.objectStoreNames.contains('puzzleRush')) db.createObjectStore('puzzleRush',{keyPath:'id'});
+          // v4: named analysis sessions.
+          if(!db.objectStoreNames.contains('saved_analyses')) db.createObjectStore('saved_analyses',{keyPath:'id'});
         };
         req.onblocked=()=>finish(null);
         req.onsuccess=()=>{
@@ -1196,11 +1248,13 @@
       for(const [key,value] of dbFallback.games) await dbSet('games',key,value);
       for(const [key,value] of dbFallback.ecoStats) await dbSet('ecoStats',key,value);
       for(const [key,value] of dbFallback.puzzleRush) await dbSet('puzzleRush',key,value);
+      for(const [key,value] of dbFallback.saved_analyses) await dbSet('saved_analyses',key,value);
       dbFallback.settings.clear();
       dbFallback.assets.clear();
       dbFallback.games.clear();
       dbFallback.ecoStats.clear();
       dbFallback.puzzleRush.clear();
+      dbFallback.saved_analyses.clear();
       if(fallbackLoadedAppearance){
         fallbackLoadedAppearance=false;
         const saved=await dbGet('settings','appearance');
@@ -1599,6 +1653,8 @@
   function showMenu(){
     gameView.hidden=true;
     menuView.hidden=false;
+    const av=$('analysisView'); if(av) av.hidden=true;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
     $('connPill').hidden=true;
     $('openingBadge').hidden=true;
     statusPill.textContent='New game';
@@ -2094,6 +2150,281 @@
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
+
+  // -------------------------------------------------------------------------
+  // Interactive two-sided live analysis board
+  // -------------------------------------------------------------------------
+  let analysis=null, analysisOrientation='w', analysisSelected=null;
+  let analysisAbort=null, analysisTimer=null, analysisArrows=3, analysisLines=[];
+  try{ analysisArrows=Math.max(0,Math.min(3,parseInt(safeStorageGet('satranc-analysis-arrows')||'3',10)||0)); }catch(e){}
+
+  function extractPgnMoves(pgn){
+    const text=String(pgn||'').replace(/\r/g,'');
+    const out=[]; let inMoves=false;
+    for(const line of text.split('\n')){
+      const t=line.trim();
+      if(!t){ if(inMoves) break; continue; }
+      if(t.startsWith('[')) continue;
+      inMoves=true;
+      for(let tok of t.split(/\s+/)){
+        if(tok.startsWith('{')||tok.startsWith(';')) break;
+        if(tok.includes('.')){ tok=tok.slice(tok.indexOf('.')+1); if(!tok) continue; }
+        if(['1-0','0-1','1/2-1/2','*'].includes(tok)) continue;
+        out.push(tok);
+      }
+    }
+    return out;
+  }
+  function analysisSnap(){ return analysis&&analysis.snapshots[analysis.index]||null; }
+  function analysisXY(sq){
+    const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
+    return analysisOrientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
+  }
+  function analysisArrow(svg,a,color,width){
+    const p=analysisXY(a.from), q=analysisXY(a.to);
+    const mx=p.x+0.5, my=p.y+0.5, tx=q.x+0.5, ty=q.y+0.5;
+    const dx=tx-mx, dy=ty-my, len=Math.hypot(dx,dy)||1, ux=dx/len, uy=dy/len;
+    const ex=tx-ux*0.34, ey=ty-uy*0.34;
+    svg.appendChild(svgNode('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':width,'stroke-linecap':'round','stroke-opacity':'0.92'}));
+    const sx=tx-ux*0.34, sy=ty-uy*0.34, px=-uy, py=ux;
+    const pts=[[tx,ty],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
+    svg.appendChild(svgNode('polygon',{points:pts,fill:color,'fill-opacity':'0.92'}));
+  }
+  function svgNode(tag,attrs){
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));
+    return el;
+  }
+  function renderAnalysisArrows(){
+    const svg=$('analysisEngineOverlay'); if(!svg) return;
+    svg.innerHTML='';
+    if(!analysis||analysisArrows<=0) return;
+    const colors=['#27c98a','#5b9dff','#f0b429'], widths=[0.14,0.11,0.09];
+    analysisLines.slice(0,analysisArrows).forEach((line,i)=>{
+      const m=String(line.move||'');
+      if(m.length<4) return;
+      analysisArrow(svg,{from:m.slice(0,2),to:m.slice(2,4)},colors[i],widths[i]);
+    });
+  }
+  function renderAnalysisAnnotations(){
+    const svg=$('analysisAnnoOverlay'); if(!svg) return;
+    svg.innerHTML='';
+    (APP.annotations.arrows||[]).forEach(a=>analysisArrow(svg,a,a.color||'#ff5a3c',0.10));
+    (APP.annotations.squares||[]).forEach(a=>{
+      const p=analysisXY(a.sq);
+      svg.appendChild(svgNode('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
+    });
+  }
+  function renderLiveBoard(){
+    const el=$('analysisBoard'), snap=analysisSnap(); if(!el||!snap) return;
+    el.innerHTML='';
+    const flip=analysisOrientation==='b';
+    const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected).map(m=>m.to):[]);
+    for(let row=0;row<8;row++){
+      for(let col=0;col<8;col++){
+        const rank=flip?row:7-row, file=flip?7-col:col;
+        const sq=String.fromCharCode(97+file)+String(rank+1), pc=snap.board[rank*8+file]||0;
+        const cell=document.createElement('div');
+        cell.className='sq '+((rank+file)%2===0?'dark':'light');
+        cell.dataset.sq=sq;
+        if(snap.lastMove&&(snap.lastMove.from===sq||snap.lastMove.to===sq)) cell.classList.add('last');
+        if(sq===analysisSelected) cell.classList.add('selected');
+        if(targets.includes(sq)) cell.classList.add(pc!==0?'capture':'target');
+        if(col===0){ const c=document.createElement('span'); c.className='coord coord-rank'; c.textContent=String(rank+1); cell.appendChild(c); }
+        if(row===7){ const c=document.createElement('span'); c.className='coord coord-file'; c.textContent=String.fromCharCode(97+file); cell.appendChild(c); }
+        if(pc!==0) cell.appendChild(makePieceEl(pc));
+        el.appendChild(cell);
+      }
+    }
+    $('analysisTopLabel').textContent=flip?'Beyaz':'Siyah';
+    $('analysisBottomLabel').textContent=flip?'Siyah':'Beyaz';
+    renderAnalysisArrows(); renderAnalysisAnnotations();
+  }
+  function renderLiveMoves(){
+    const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
+    host.innerHTML='';
+    analysis.snapshots.slice(1).forEach((snap,i)=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='34px 1fr';
+      const num=document.createElement('span'); num.className='num'; num.textContent=String(Math.floor(i/2)+1)+(i%2===0?'.':'…');
+      const mv=document.createElement('span'); mv.textContent=snap.san||'';
+      if(i+1===analysis.index) row.classList.add('active-move');
+      row.onclick=()=>setAnalysisIndex(i+1);
+      row.append(num,mv); host.appendChild(row);
+    });
+    $('analysisStatus').textContent=analysis.index===0?'Başlangıç pozisyonu':'Hamle '+(analysis.index)+' / '+(analysis.snapshots.length-1);
+  }
+  function updateAnalysisEval(cp,mate){
+    const text=mate?('M'+Math.abs(mate)):(cp/100).toFixed(1);
+    const top=mate?('Mat '+mate):(cp/100).toFixed(1);
+    const te=$('analysisEvalText'); if(te) te.textContent=text;
+    const tt=$('analysisEvalTextTop'); if(tt) tt.textContent=top;
+    const fill=$('analysisEvalFill');
+    if(fill){
+      const whiteBottom=analysisOrientation!=='b';
+      fill.style.top=whiteBottom?'auto':'0'; fill.style.bottom=whiteBottom?'0':'auto';
+      const pct=Math.max(2,Math.min(98,50-cp/20));
+      fill.style.height=Math.abs(50-pct)+'%';
+    }
+  }
+  function scheduleAnalysis(){
+    if(analysisAbort){ analysisAbort.abort(); analysisAbort=null; }
+    clearTimeout(analysisTimer);
+    analysisLines=[]; renderAnalysisArrows();
+    analysisTimer=setTimeout(requestLiveAnalysis,120);
+  }
+  async function requestLiveAnalysis(){
+    const snap=analysisSnap(); if(!snap||!analysis||mode!=='analysis') return;
+    if(analysisAbort) analysisAbort.abort();
+    analysisAbort=new AbortController();
+    const ctrl=analysisAbort;
+    try{
+      const d=await api('/api/analyze/position',{
+        fen:snap.fen,variant:analysis.variant||'standard',multiPv:analysisArrows,budgetMs:200
+      },{signal:ctrl.signal});
+      if(ctrl.signal.aborted||!d||!d.ok) return;
+      updateAnalysisEval(d.evalCp||0,d.mateIn||0);
+      analysisLines=d.lines||[];
+      $('analysisEvalMeta').textContent=analysisArrows?('Motor: '+analysisLines.length+' hat'):'Motor okları kapalı';
+      renderAnalysisArrows();
+    }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='Motor kullanılamıyor'; }
+  }
+  function snapshotFromMove(fen,legalMoves,prev,san){
+    return {fen:fen,board:parseFENBoard(fen),legalMoves:legalMoves||[],
+      moves:(prev.moves||[]).concat(san?[san]:[]),
+      lastMove:prev.lastMove,san:san||''};
+  }
+  async function analysisMove(from,to,promo){
+    const snap=analysisSnap(); if(!snap) return;
+    analysisSelected=null;
+    try{
+      const d=await api('/api/analysis/move',{fen:snap.fen,from:from,to:to,promo:promo||''});
+      if(!d.ok){ toast(d.error||'Geçersiz hamle'); renderLiveBoard(); return; }
+      analysis.snapshots=analysis.snapshots.slice(0,analysis.index+1);
+      const prev=analysis.snapshots[analysis.index];
+      const next=snapshotFromMove(d.fen,d.legalMoves,prev,d.san);
+      next.lastMove={from:from,to:to};
+      analysis.snapshots.push(next); analysis.index++;
+      renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+    }catch(e){ toast('Hamle uygulanamadı'); renderLiveBoard(); }
+  }
+  async function handleAnalysisTap(sq){
+    const snap=analysisSnap(); if(!snap) return;
+    const pc=snap.board[idxOf(sq)]||0, turn=(snap.fen.split(' ')[1]||'w');
+    const mine=turn==='w'?pc>0:pc<0;
+    const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected):[]);
+    if(analysisSelected===null){
+      if(!mine||!(snap.legalMoves||[]).some(m=>m.from===sq)) return;
+      analysisSelected=sq; renderLiveBoard(); return;
+    }
+    if(sq===analysisSelected){ analysisSelected=null; renderLiveBoard(); return; }
+    const target=targets.find(m=>m.to===sq);
+    if(target){
+      let promo='';
+      const rank=parseInt(sq[1],10);
+      const srcPc=snap.board[idxOf(analysisSelected)]||0;
+      if(Math.abs(srcPc)===1&&(rank===1||rank===8)) promo='q';
+      analysisMove(analysisSelected,sq,promo); return;
+    }
+    if(mine&&(snap.legalMoves||[]).some(m=>m.from===sq)){ analysisSelected=sq; renderLiveBoard(); return; }
+    analysisSelected=null; renderLiveBoard();
+  }
+  function setAnalysisIndex(i){
+    if(!analysis) return;
+    analysis.index=Math.max(0,Math.min(analysis.snapshots.length-1,i));
+    analysisSelected=null; renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+  }
+  async function resetLiveAnalysis(variant){
+    const fen=await api('/api/analysis/move',{fen:'',from:'',to:''});
+    const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const legal=fen&&fen.legalMoves||[];
+    analysis={variant:variant||'standard',startFen:start,pgn:'',index:0,
+      snapshots:[{fen:start,board:parseFENBoard(start),legalMoves:legal,moves:[],lastMove:null,san:''}]};
+    analysisLines=[]; updateAnalysisEval(0,0);
+    renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+  }
+  async function loadLiveFromMoves(moves,variant,startFen,pgn){
+    await resetLiveAnalysis(variant);
+    if(!moves||!moves.length) return;
+    for(const mv of moves){
+      const snap=analysisSnap();
+      try{
+        const d=await api('/api/analysis/move',{fen:snap.fen,from:mv.slice(0,2),to:mv.slice(2,4),promo:mv.slice(4)||''});
+        if(!d.ok) break;
+        const prev=analysis.snapshots[analysis.index];
+        const next=snapshotFromMove(d.fen,d.legalMoves,prev,d.san);
+        next.lastMove={from:mv.slice(0,2),to:mv.slice(2,4)};
+        analysis.snapshots.push(next); analysis.index++;
+      }catch(e){ break; }
+    }
+    analysis.pgn=pgn||'';
+    renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+  }
+  function showAnalysisView(){
+    showMenu();
+    menuView.hidden=true; gameView.hidden=false;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=true;
+    ['roomPanel','reactionBar','chatPills','chatBox','puzzleBar','reviewBar'].forEach(id=>{ const el=$(id); if(el) el.hidden=true; });
+    $('analysisView').hidden=false;
+    mode='analysis';
+  }
+  function openLiveAnalysis(moves,variant,startFen,pgn){
+    showAnalysisView();
+    analysisOrientation='w'; analysisSelected=null;
+    if(moves&&moves.length) loadLiveFromMoves(moves,variant||'standard',startFen,pgn);
+    else resetLiveAnalysis(variant||'standard');
+  }
+  function closeLiveAnalysis(){
+    if(analysisAbort) analysisAbort.abort();
+    $('analysisView').hidden=true;
+    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
+    mode='ai'; showMenu();
+  }
+  function applyArrowPreference(){
+    try{ safeStorageSet('satranc-analysis-arrows',String(analysisArrows)); }catch(e){}
+    if($('analysisArrows')) $('analysisArrows').value=String(analysisArrows);
+    renderAnalysisArrows(); scheduleAnalysis();
+  }
+  async function saveNamedAnalysis(){
+    const name=($('analysisSaveName').value||'').trim();
+    if(!name){ toast('Analiz için bir ad girin'); return; }
+    if(!analysis) return;
+    const rec={id:'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
+      name:name,created:Date.now(),variant:analysis.variant||'standard',
+      startFen:analysis.startFen,pgn:analysis.pgn||'',
+      moves:analysis.snapshots.slice(1).map(s=>s.san).filter(Boolean)};
+    try{ await dbSet('saved_analyses',rec.id,rec); toast('Analiz kaydedildi'); $('analysisSaveName').value=''; renderSavedAnalyses(); }
+    catch(e){ toast('Kaydedilemedi'); }
+  }
+  async function renderSavedAnalyses(){
+    const host=$('savedAnalysesList'); if(!host) return;
+    let all=[];
+    try{
+      const db=await openThemeDB();
+      if(db) all=await idbDone(db.transaction('saved_analyses','readonly').objectStore('saved_analyses').getAll());
+      else all=Array.from(dbFallback.saved_analyses.values());
+    }catch(e){ host.textContent='Liste alınamadı'; return; }
+    if(!all.length){ host.textContent='Henüz kayıt yok'; return; }
+    all.sort((a,b)=>b.created-a.created);
+    host.innerHTML='';
+    all.forEach(a=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='1fr auto';
+      const info=document.createElement('span');
+      info.textContent=a.name+' · '+new Date(a.created).toLocaleDateString()+' · '+((a.moves||[]).length)+' hamle';
+      const actions=document.createElement('span');
+      const load=document.createElement('button'); load.className='secondary small'; load.textContent='Yükle';
+      load.onclick=()=>openLiveAnalysis(a.moves,a.variant,a.startFen,a.pgn);
+      const ren=document.createElement('button'); ren.className='secondary small'; ren.textContent='Yeniden Adlandır';
+      ren.onclick=async()=>{
+        const v=prompt('Yeni ad:',a.name); if(!v||!v.trim()) return;
+        a.name=v.trim(); await dbSet('saved_analyses',a.id,a); renderSavedAnalyses();
+      };
+      const del=document.createElement('button'); del.className='secondary small'; del.textContent='Sil';
+      del.onclick=async()=>{ await dbDelete('saved_analyses',a.id); renderSavedAnalyses(); };
+      actions.append(load,ren,del); row.append(info,actions); host.appendChild(row);
+    });
+  }
   async function renderEcoStats(){
     const host=$('ecoStatsTable'); if(!host) return;
     try{
@@ -2177,13 +2508,9 @@
     const moves=(captured.moves&&captured.moves.length?captured.moves:(state&&state.moves||[])).slice();
     const variant=captured.variant||(state&&state.variant)||'standard';
     const fen=captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'';
-    showMenu();
-    const ap=$('analysisPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'});
-    $('analysisPgn').value=captured.pgn||(state&&state.pgn)||'';
-    $('analysisFen').value=fen;
-    if(moves.length) runAnalysis('',fen,variant,moves);
-    else if($('analysisPgn').value.trim()) runAnalysis($('analysisPgn').value.trim(),fen,variant,[]);
-    else toast('No moves available for analysis');
+    const pgn=captured.pgn||(state&&state.pgn)||'';
+    $('analysisPgn').value=pgn; $('analysisFen').value=fen;
+    openLiveAnalysis(moves,variant,fen,pgn);
   }
 
   function loadArchivedGame(g){
@@ -2464,6 +2791,7 @@
   // Board input
   // -------------------------------------------------------------------------
   async function handleSquareTap(sq){
+    if(mode==='analysis'){ await handleAnalysisTap(sq); return; }
     if(mode==='puzzle'){ handlePuzzleTap(sq); return; }
     if(moveInFlight) return;
     if(!APP.annotations.arrowMode&&(APP.annotations.arrows.length||APP.annotations.squares.length)) clearAnnotations();
@@ -2527,6 +2855,7 @@
   });
 
   async function commitDrag(from,to){
+    if(mode==='analysis'){ analysisSelected=null; await analysisMove(from,to); return; }
     if(moveInFlight) return;
     if(!state||state.status!=='playing'||viewState) return;
     if(mode==='online'&&roomState&&!roomState.matchStarted) return;
@@ -3598,10 +3927,12 @@
   $('reviewPrev').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
   $('reviewNext').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
   $('analyzePostBtn').addEventListener('click',openAnalysisFromGame);
-  $('menuAnalysisBtn').addEventListener('click',()=>{
-    const ap=$('analysisPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'});
-    if(finishedGameCapture&&finishedGameCapture.moves&&finishedGameCapture.moves.length) openAnalysisFromGame();
-    else renderEcoStats();
+  $('menuAnalysisBtn').addEventListener('click',()=>openLiveAnalysis());
+  $('analysisLoadLiveBtn').addEventListener('click',()=>{
+    const raw=$('analysisPgn').value.trim(), fen=$('analysisFen').value.trim();
+    const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):
+      (raw?extractPgnMoves(raw):[]);
+    openLiveAnalysis(moves,$('variant').value||'standard',fen,raw);
   });
   $('analysisRunBtn').addEventListener('click',()=>{
     const raw=$('analysisPgn').value.trim();
@@ -3609,6 +3940,20 @@
     runAnalysis(moves.length?'':raw,$('analysisFen').value.trim(),$('variant').value,moves);
   });
   $('analysisArchiveBtn').addEventListener('click',loadArchivedAnalysis);
+  $('analysisMenuBtn').addEventListener('click',closeLiveAnalysis);
+  $('analysisFirstBtn').addEventListener('click',()=>setAnalysisIndex(0));
+  $('analysisPrevBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.index-1:0));
+  $('analysisNextBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.index+1:0));
+  $('analysisLastBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.snapshots.length-1:0));
+  $('analysisResetBtn').addEventListener('click',()=>resetLiveAnalysis(analysis?analysis.variant:'standard'));
+  $('analysisSettingsBtn').addEventListener('click',()=>{
+    const p=$('analysisSettingsPanel'); if(!p) return;
+    p.hidden=!p.hidden;
+    if(!p.hidden) renderSavedAnalyses();
+  });
+  $('analysisArrows').addEventListener('change',e=>{ analysisArrows=parseInt(e.target.value,10)||0; applyArrowPreference(); });
+  $('analysisFlipBtn').addEventListener('click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+  $('analysisSaveBtn').addEventListener('click',saveNamedAnalysis);
   renderEcoStats();
   $('reviewLast').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('reviewToggle').addEventListener('click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
