@@ -25,9 +25,19 @@ func TestEmbeddedManifest(t *testing.T) {
 }
 
 func TestEmbeddedServiceWorker(t *testing.T) {
-	for _, token := range []string{"install", "activate", "fetch", "/api/", "go-satranc-v11", "url.pathname", "allSettled"} {
-		if !strings.Contains(serviceWorkerJS, token) {
+	data, err := webFS.ReadFile("web/sw.js")
+	if err != nil {
+		t.Fatalf("sw.js not embedded: %v", err)
+	}
+	sw := string(data)
+	for _, token := range []string{"install", "activate", "fetch", "/api/", "go-satranc-v12", "url.pathname", "allSettled", "safePut"} {
+		if !strings.Contains(sw, token) {
 			t.Fatalf("service worker missing %q", token)
+		}
+	}
+	for _, route := range []string{"/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/shared.css", "/shared.js", "/analysis.js"} {
+		if !strings.Contains(sw, "'"+route+"'") {
+			t.Fatalf("service worker does not precache %q", route)
 		}
 	}
 }

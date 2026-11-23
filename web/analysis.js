@@ -1,5 +1,6 @@
 (function(){
   const S=window.GS;
+  if(!S) return;
   with(S){
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
@@ -11,6 +12,7 @@
   let analysis=null, analysisOrientation='w', analysisSelected=null;
   let analysisAbort=null, analysisTimer=null, analysisArrows=3, analysisLines=[];
   let lastRenderedAnalysisMoveCount=-1, analysisNoteEditorOpen=false;
+  let analysisLastEval={cp:0,mate:0};
   try{ analysisArrows=Math.max(0,Math.min(3,parseInt(safeStorageGet('satranc-analysis-arrows')||'3',10)||0)); }catch(e){}
 
   function extractPgnMoves(pgn){
@@ -42,7 +44,7 @@
       board:parseFENBoard(info.fen||''),legalMoves:info.legalMoves||[],
       lastMove:info.lastMove||null,
       ply:parent?parent.ply+1:0,
-      color:parent?(parent.color==='w'?'b':'w'):'',
+      color:parent?((parent.fen.split(' ')[1]||'w')==='w'?'w':'b'):'',
       children:[],comment:'',nag:''
     };
     analysis.nodes[id]=node;
@@ -227,7 +229,8 @@
         fen:snap.fen,variant:analysis.variant||'standard',multiPv:analysisArrows,budgetMs:200
       },{signal:ctrl.signal});
       if(ctrl.signal.aborted||!d||!d.ok) return;
-      updateAnalysisEval(d.evalCp||0,d.mateIn||0);
+      analysisLastEval={cp:d.evalCp||0,mate:d.mateIn||0};
+      updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate);
       analysisLines=d.lines||[];
       $('analysisEvalMeta').textContent=analysisArrows?('m'+analysisLines.length):'kapalı';
       renderAnalysisArrows();
@@ -254,7 +257,7 @@
   }
   async function handleAnalysisTap(sq){
     const snap=analysisSnap(); if(!snap) return;
-    const pc=snap.board[idxOf(sq)]||0, turn=(snap.fen.split(' ')[1]||'w');
+    const pc=snap.board[analysisIdxOf(sq)]||0, turn=(snap.fen.split(' ')[1]||'w');
     const mine=turn==='w'?pc>0:pc<0;
     const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected):[]);
     if(analysisSelected===null){
@@ -266,7 +269,7 @@
     if(target){
       let promo='';
       const rank=parseInt(sq[1],10);
-      const srcPc=snap.board[idxOf(analysisSelected)]||0;
+      const srcPc=snap.board[analysisIdxOf(analysisSelected)]||0;
       if(Math.abs(srcPc)===1&&(rank===1||rank===8)) promo='q';
       analysisMove(analysisSelected,sq,promo); return;
     }
@@ -293,7 +296,7 @@
     analysisGoto(n.id);
   }
   async function resetLiveAnalysis(variant){
-    const fen=await api('/api/analysis/move',{fen:'',from:'',to:''});
+    const fen=await api('/api/analysis/move',{fen:'',from:'',to:'',variant:variant||'standard'});
     const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const legal=fen&&fen.legalMoves||[];
     analysis={variant:variant||'standard',startFen:start,pgn:'',idSeq:0,
@@ -307,7 +310,7 @@
   async function analysisApplySAN(parent,san,meta){
     try{
       const cleanSan=String(san||'').replace(/[!?]+$/,'');
-      const d=await api('/api/analysis/move',{fen:parent.fen,san:cleanSan});
+      const d=await api('/api/analysis/move',{fen:parent.fen,san:cleanSan,variant:analysis.variant||'standard'});
       if(!d.ok) return null;
       const node=analysisCreateNode(parent,{
         fen:d.fen,legalMoves:d.legalMoves,san:d.san,uci:d.uci||'',
@@ -324,12 +327,14 @@
       analysis.nodes=JSON.parse(JSON.stringify(savedTree));
       analysis.idSeq=idSeq||Object.keys(analysis.nodes).length;
       analysis.currentNodeId=analysis.nodes[currentNodeId||'root']?currentNodeId:'root';
+      analysis.startFen=startFen||(analysis.nodes.root&&analysis.nodes.root.fen)||analysis.startFen;
+      analysis.pgn=pgn||analysis.pgn||'';
       lastRenderedAnalysisMoveCount=-1;
       analysisGoto(analysis.currentNodeId);
       return;
     }
     if(startFen&&startFen!==analysis.startFen){
-      const init=await api('/api/analysis/move',{fen:startFen,from:'',to:''});
+      const init=await api('/api/analysis/move',{fen:startFen,from:'',to:'',variant:variant||'standard'});
       if(init&&init.ok){
         analysis.startFen=init.fen;
         const root=analysisRoot(); root.fen=init.fen; root.board=parseFENBoard(init.fen); root.legalMoves=init.legalMoves||[];
@@ -533,7 +538,7 @@
     if(!analysis) return;
     const rec={id:'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
       name:name,created:Date.now(),variant:analysis.variant||'standard',
-      startFen:analysis.startFen,pgn:analysis.pgn||analysisToPGN(),
+      startFen:analysis.startFen,pgn:analysisToPGN(),
       moves:analysisMainLine().map(n=>n.san).filter(Boolean),
       tree:analysis.nodes,currentNodeId:analysis.currentNodeId,idSeq:analysis.idSeq};
     try{ await dbSet('saved_analyses',rec.id,rec); toast('Analiz kaydedildi'); $('analysisSaveName').value=''; renderSavedAnalyses(); }
@@ -646,8 +651,8 @@
       p.hidden=!p.hidden; if(!p.hidden) renderSavedAnalyses();
     });
     on('analysisArrows','change',e=>{ analysisArrows=parseInt(e.target.value,10)||0; applyArrowPreference(); });
-    on('analysisFlipBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
-    on('analysisFlipCompactBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); });
+    on('analysisFlipBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate); });
+    on('analysisFlipCompactBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate); });
     on('analysisArrowsCycleBtn','click',()=>{ analysisArrows=(analysisArrows+1)%4; applyArrowPreference(); });
     on('analysisSoundBtn','click',toggleAnalysisSound);
     on('analysisSaveBtn','click',saveNamedAnalysis);
@@ -669,12 +674,6 @@
     });
     on('analysisPgnImportBtn','click',importAnalysisPGN);
     on('analysisPgnExportBtn','click',exportAnalysisPGN);
-    on('analysisTreePgnLoadBtn','click',()=>{
-      const ta=$('analysisTreePgn');
-      const text=ta&&ta.value.trim()||''; if(!text) return;
-      const parsed=parsePgnTree(text);
-      loadLiveFromMoves([],'standard',pgnStartFen(text),text,parsed.length?parsed:null);
-    });
   }
   async function initAnalysis(){
     if(!document.body||document.body.dataset.page!=='analysis') return;
@@ -689,7 +688,7 @@
     try{ handoff=JSON.parse(sessionStorage.getItem('pendingAnalysisGame')||'null'); }catch(e){}
     if(handoff){
       const moves=(handoff.moves||[]).slice();
-      if(moves.length||handoff.pgn){
+      if(moves.length||handoff.pgn||handoff.startFen||handoff.fen){
         await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'');
         await analysisStepEnd();
       }

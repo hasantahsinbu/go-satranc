@@ -180,7 +180,12 @@
   // Generic helpers
   // -------------------------------------------------------------------------
   function toast(msg){
-    const el=$('toast'); el.textContent=msg; el.hidden=false;
+    let el=$('toast');
+    if(!el){
+      el=document.createElement('div'); el.id='toast'; el.className='toast'; el.hidden=true;
+      document.body.appendChild(el);
+    }
+    el.textContent=msg; el.hidden=false;
     clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.hidden=true,CONFIG.timers.toast);
   }
   function floatEvent(payload,type){
@@ -979,18 +984,18 @@
 
   // Exactly one of the two views is ever displayed.
   function showMenu(){
-    gameView.hidden=true;
-    menuView.hidden=false;
+    if(gameView) gameView.hidden=true;
+    if(menuView) menuView.hidden=false;
     const av=$('analysisView'); if(av) av.hidden=true;
-    const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
-    $('connPill').hidden=true;
-    $('openingBadge').hidden=true;
-    statusPill.textContent='New game';
+    const surface=gameView&&gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
+    const cp=$('connPill'); if(cp) cp.hidden=true;
+    const ob=$('openingBadge'); if(ob) ob.hidden=true;
+    if(statusPill) statusPill.textContent='New game';
     freezeClocks();
   }
   function showGame(){
-    menuView.hidden=true;
-    gameView.hidden=false;
+    if(menuView) menuView.hidden=true;
+    if(gameView) gameView.hidden=false;
   }
 
   // The countdown is a clearable interval. On any terminal transition we bake
@@ -1283,6 +1288,7 @@
     return isYou?('You ('+(color==='w'?'White':'Black')+')'):'Opponent';
   }
   function renderCapturedInto(capEl,advEl,roleEl,list,white,advantage,isYou){
+    if(!capEl||!advEl||!roleEl) return;
     roleEl.textContent=roleText(white?'w':'b',isYou);
     capEl.innerHTML='';
     (list||[]).forEach(t=>{
@@ -1519,9 +1525,11 @@
   function renderAnalysisResult(r){
     analysisResult=r;
     const summary=$('analysisSummary');
+    if(!summary) return;
     if(!r||!r.ok){ summary.textContent=r&&r.error||'Analysis failed'; return; }
     summary.textContent='White accuracy '+r.whiteAccuracy.toFixed(1)+'%  ·  Black accuracy '+r.blackAccuracy.toFixed(1)+'%  ·  '+(r.plies||[]).length+' plies';
-    const chart=$('analysisChart'); chart.innerHTML=''; chart.hidden=false;
+    const chart=$('analysisChart'); if(!chart) return;
+    chart.innerHTML=''; chart.hidden=false;
     const max=Math.max(200,...(r.plies||[]).map(p=>Math.min(Math.abs(p.centipawns),800)));
     (r.plies||[]).forEach(p=>{
       const bar=document.createElement('div'); bar.className='bar'+(p.color==='b'?' black':'');
@@ -1529,7 +1537,8 @@
       bar.title='Move '+(p.ply)+' '+p.san+': '+(p.centipawns/100).toFixed(2);
       chart.appendChild(bar);
     });
-    const list=$('analysisMoves'); list.innerHTML='';
+    const list=$('analysisMoves'); if(!list) return;
+    list.innerHTML='';
     (r.plies||[]).forEach(p=>{
       const row=document.createElement('div'); row.className='hrow';
       row.style.gridTemplateColumns='32px 1fr 1fr 56px';
@@ -1556,8 +1565,8 @@
       if(!all.length){ toast('No archived games'); return; }
       all.sort((a,b)=>String(b.id).localeCompare(String(a.id)));
       const g=all[0];
-      $('analysisPgn').value=g.pgn||g.moves.join(' ');
-      $('analysisFen').value='';
+      const ta=$('analysisPgn'); if(ta) ta.value=g.pgn||g.moves.join(' ');
+      const fe=$('analysisFen'); if(fe) fe.value='';
       await runAnalysis(g.pgn||g.moves.join(' '),g.fen||'',g.variant||'standard');
     }catch(e){ toast('Could not load archive'); }
   }
@@ -2554,8 +2563,9 @@
       }else{
         gameId=d.gameId;
         orientation=d.state.playerColor==='b'?'b':'w';
-        showGame(); roomPanel.hidden=true;
-        $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
+        showGame();
+        if(roomPanel) roomPanel.hidden=true;
+        ['reactionBar','chatPills','chatBox'].forEach(id=>{ const el=$(id); if(el) el.hidden=true; });
         APP.game.reset(); APP.review.reset();
         applyState(d.state);
       }
@@ -2632,17 +2642,20 @@
     renderBoard(); renderCaptured(); renderEval();
   }
   function showPuzzleUI(on){
-    $('puzzlePrompt').hidden=!on;
-    $('puzzleBar').hidden=!on;
+    const pp=$('puzzlePrompt'); if(pp) pp.hidden=!on;
+    const pb=$('puzzleBar'); if(pb) pb.hidden=!on;
+    const rb=$('reviewBar');
+    const ng=$('newGameBtn');
     if(on){
-      $('reviewBar').hidden=true;
+      if(rb) rb.hidden=true;
       const oc=$('onlineControls')||$('inGameControls');
       if(oc) oc.hidden=true;
-      $('newGameBtn').parentElement.hidden=true;
-      $('clockTop').textContent='∞'; $('clockBottom').textContent='∞';
+      if(ng&&ng.parentElement) ng.parentElement.hidden=true;
+      const ct=$('clockTop'); if(ct) ct.textContent='∞';
+      const cb=$('clockBottom'); if(cb) cb.textContent='∞';
     }else{
-      $('reviewBar').hidden=false;
-      $('newGameBtn').parentElement.hidden=false;
+      if(rb) rb.hidden=false;
+      if(ng&&ng.parentElement) ng.parentElement.hidden=false;
     }
   }
   function startPuzzle(p){
@@ -3033,7 +3046,11 @@
   on('menuAnalysisBtn', 'click',()=>{ window.location.href='/analysis'; });
 
   function setActiveNav(key){
-    document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.nav===key));
+    document.querySelectorAll('.nav-item').forEach(b=>{
+      const route=b.getAttribute('href');
+      const match=key?(b.dataset.nav===key||route===(key==='play'?'/':'/'+key)):(route===location.pathname);
+      b.classList.toggle('active',!!match);
+    });
   }
   function closeMobileNav(){
     const m=$('mobileNav'); if(!m) return;
@@ -3043,26 +3060,6 @@
   function navigateTo(key){
     closeMobileNav();
     setActiveNav(key);
-    switch(key){
-      case 'play':
-        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
-        window.scrollTo({top:0,behavior:'smooth'}); break;
-      case 'analysis': openLiveAnalysis(); break;
-      case 'puzzles':
-        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
-        $('puzzleBtn').click(); break;
-      case 'tournaments':
-        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
-        const ap=$('arenaPanel'); if(ap) ap.scrollIntoView({behavior:'smooth',block:'start'}); break;
-      case 'editor':
-        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
-        openEditor(); break;
-      case 'archive':
-        if(mode==='analysis') closeLiveAnalysis(); else showMenu();
-        renderArchive();
-        const ar=$('archivePanel'); if(ar) ar.scrollIntoView({behavior:'smooth',block:'start'}); break;
-      case 'settings': openThemeModal(); break;
-    }
   }
   document.querySelectorAll('.nav-item').forEach(link=>{
     link.addEventListener('click',e=>{
@@ -3140,16 +3137,19 @@
   document.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey) return;
     const key=e.key;
+    const tm=$('themeModal'), em=$('editorModal');
+    const modalOpen=!!(tm&&!tm.hidden)||!!(em&&!em.hidden&&PAGE!=='editor')||
+      !!(promoModal&&!promoModal.hidden)||!!(drawModal&&!drawModal.hidden);
     if(key==='Escape'){
-      if(!$('themeModal').hidden){ closeThemeModal(); return; }
-      if(!$('editorModal').hidden){ $('editorModal').hidden=true; return; }
-      if(!promoModal.hidden){ closePromo(); return; }
-      if(!drawModal.hidden){ drawModal.hidden=true; return; }
+      if(tm&&!tm.hidden){ closeThemeModal(); return; }
+      if(em&&!em.hidden&&PAGE!=='editor'){ em.hidden=true; return; }
+      if(promoModal&&!promoModal.hidden){ closePromo(); return; }
+      if(drawModal&&!drawModal.hidden){ drawModal.hidden=true; return; }
       if(premoveQueue.length||premoveFrom){ clearPremoveQueue(); toast('Premove canceled'); }
       if(APP.annotations.arrows.length||APP.annotations.squares.length) clearAnnotations();
       return;
     }
-    if(!$('themeModal').hidden||!$('editorModal').hidden||!promoModal.hidden||!drawModal.hidden) return;
+    if(modalOpen) return;
     if(isTypingTarget(e.target)) return;
     if(key==='ArrowLeft'||key==='ArrowRight'||key==='Home'||key==='End'){
       if(!state||state.status==='playing'||!reviewSnapshots.length) return;
@@ -3161,7 +3161,7 @@
       return;
     }
     if(key==='f'||key==='F'){
-      if(gameView.hidden||!state) return;
+      if(!gameView||gameView.hidden||!state) return;
       e.preventDefault(); flipBoard(); return;
     }
     if(key==='m'||key==='M'){
@@ -3174,7 +3174,8 @@
 
   on('boardLight', 'input',()=>{ appearance.boardLight=$('boardLight').value; appearance.boardPreset='custom'; scheduleSave(); applyTheme(); });
   on('boardDark', 'input',()=>{ appearance.boardDark=$('boardDark').value; appearance.boardPreset='custom'; scheduleSave(); applyTheme(); });
-  makeDropZone($('boardTextureZone'),ALLOWED.image.extensions,async file=>{
+  const boardTextureZone=$('boardTextureZone');
+  if(boardTextureZone) makeDropZone(boardTextureZone,ALLOWED.image.extensions,async file=>{
     const old=appearance.boardTexture;
     const key=await storeAsset(file,'image');
     if(!key) return;
@@ -3203,7 +3204,8 @@
     scheduleSave(); applyTheme();
   }));
   on('bgColor', 'input',()=>{ appearance.bgColor=$('bgColor').value; appearance.bgPreset='custom'; scheduleSave(); applyTheme(); });
-  makeDropZone($('bgImageZone'),ALLOWED.image.extensions,async file=>{
+  const bgImageZone=$('bgImageZone');
+  if(bgImageZone) makeDropZone(bgImageZone,ALLOWED.image.extensions,async file=>{
     const old=appearance.bgImage;
     const key=await storeAsset(file,'image');
     if(!key) return;
@@ -3300,7 +3302,7 @@
     }else if(PAGE==='archive'){
       renderArchive(); renderEcoStats();
     }
-    document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.nav===PAGE));
+    setActiveNav(PAGE);
   }
   init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.
@@ -3316,7 +3318,6 @@
   }
   function initEditorPage(){
     if($('editorModal')) openEditor();
-    on('editorPlayBtn','click',()=>editorStart('game'));
     on('editorAnalyzeBtn','click',()=>{
       const fen=$('editorFen').value.trim();
       if(!fen){ toast('FEN gerekli'); return; }

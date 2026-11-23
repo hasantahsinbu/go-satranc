@@ -140,6 +140,16 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 	}
 	fen := strings.TrimSpace(req.FEN)
 	pos := chess.NewGame()
+	switch chess.NormalizeVariant(req.Variant) {
+	case string(chess.VariantKOTH):
+		pos = chess.NewKOTHGame()
+	case string(chess.VariantAtomic):
+		pos = chess.NewAtomicGame()
+	case string(chess.VariantThreeCheck):
+		pos = chess.NewThreeCheckGame()
+	case string(chess.VariantChess960):
+		pos = chess.Chess960StartPosition(518)
+	}
 	if fen != "" {
 		p, err := chess.FromFEN(fen)
 		if err != nil {
@@ -257,6 +267,12 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	budget := time.Duration(req.BudgetMS) * time.Millisecond
 	if budget <= 0 {
 		budget = defaultAnalysisBudget
+	}
+	if budget > 500*time.Millisecond {
+		budget = 500 * time.Millisecond
+	}
+	if len(tokens) > 400 {
+		tokens = tokens[:400]
 	}
 	cfg := ai.Analysis
 	cfg.TimeBudget = budget

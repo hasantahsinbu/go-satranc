@@ -195,7 +195,7 @@ func APIHandler(mgr *Manager) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/stream") && r.Method == http.MethodGet:
 			handleRoomStream(w, r, mgr)
 		default:
-			http.NotFound(w, r)
+			writeJSON(w, http.StatusNotFound, APIError{Error: "unknown endpoint"})
 		}
 	})
 }

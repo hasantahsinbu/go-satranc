@@ -356,16 +356,23 @@ func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-
 }
 
 // Analyze converts a search score into a White-perspective Evaluation.
+func applyTempoFallback(ev Evaluation, cfg Level, stm chess.Color) Evaluation {
+	if ev.Centipawns == 0 && ev.Mate == 0 && cfg.Weights.TempoBonus != 0 {
+		ev.Centipawns = cfg.Weights.TempoBonus
+		if stm == chess.Black {
+			ev.Centipawns = -ev.Centipawns
+		}
+	}
+	return ev
+}
+
 func Analyze(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) (Evaluation, SearchResult) {
 	res := SearchDetailed(pos, cfg, deadline, cancel)
 	ev := FromScore(res.Score, pos.STM)
 	// A symmetric position can legitimately score zero under a tight,
 	// load-sensitive budget. The profile's tempo bonus guarantees the caller
 	// still receives a meaningful side-to-move evaluation.
-	if ev.Centipawns == 0 && ev.Mate == 0 && cfg.Weights.TempoBonus != 0 {
-		ev.Centipawns = cfg.Weights.TempoBonus
-	}
-	return ev, res
+	return applyTempoFallback(ev, cfg, pos.STM), res
 }
 
 // SearchWithScore finds the best move and the engine's score for the current

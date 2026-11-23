@@ -52,22 +52,22 @@
     </div>
   </header>
   <nav id="topNav" class="top-nav" aria-label="Ana menü">
-      <a class="nav-item active" href="/">Oyna</a>
-      <a class="nav-item" href="/analysis">Analiz</a>
-      <a class="nav-item" href="/puzzles">Bulmacalar</a>
-      <a class="nav-item" href="/tournaments">Turnuvalar</a>
-      <a class="nav-item" href="/editor">Editör</a>
-      <a class="nav-item" href="/archive">Arşiv</a>
-      <a class="nav-item" href="/settings">Ayarlar</a>
+      <a class="nav-item active" data-nav="play" href="/">Oyna</a>
+      <a class="nav-item" data-nav="analysis" href="/analysis">Analiz</a>
+      <a class="nav-item" data-nav="puzzles" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item" data-nav="tournaments" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" data-nav="editor" href="/editor">Editör</a>
+      <a class="nav-item" data-nav="archive" href="/archive">Arşiv</a>
+      <a class="nav-item" data-nav="settings" href="/settings">Ayarlar</a>
   </nav>
   <div id="mobileNav" class="mobile-nav" hidden>
-      <a class="nav-item active" href="/">Oyna</a>
-      <a class="nav-item" href="/analysis">Analiz</a>
-      <a class="nav-item" href="/puzzles">Bulmacalar</a>
-      <a class="nav-item" href="/tournaments">Turnuvalar</a>
-      <a class="nav-item" href="/editor">Editör</a>
-      <a class="nav-item" href="/archive">Arşiv</a>
-      <a class="nav-item" href="/settings">Ayarlar</a>
+      <a class="nav-item active" data-nav="play" href="/">Oyna</a>
+      <a class="nav-item" data-nav="analysis" href="/analysis">Analiz</a>
+      <a class="nav-item" data-nav="puzzles" href="/puzzles">Bulmacalar</a>
+      <a class="nav-item" data-nav="tournaments" href="/tournaments">Turnuvalar</a>
+      <a class="nav-item" data-nav="editor" href="/editor">Editör</a>
+      <a class="nav-item" data-nav="archive" href="/archive">Arşiv</a>
+      <a class="nav-item" data-nav="settings" href="/settings">Ayarlar</a>
   </div>
   <div id="menuView" class="view">
     <div id="expiredNotice" class="banner" hidden>Room expired or closed</div>
@@ -269,6 +269,28 @@
 
   </main>
 
+</div>
+
+<div id="promoModal" class="modal" hidden>
+  <div class="card">
+    <h2>Promote pawn</h2>
+    <div class="promo-grid">
+      <button data-promo="q" aria-label="Queen">Q</button>
+      <button data-promo="r" aria-label="Rook">R</button>
+      <button data-promo="b" aria-label="Bishop">B</button>
+      <button data-promo="n" aria-label="Knight">N</button>
+    </div>
+    <button id="promoCancelBtn" class="secondary small">Cancel</button>
+  </div>
+</div>
+<div id="drawModal" class="modal" hidden>
+  <div class="card">
+    <h2>Draw offer</h2>
+    <div class="row">
+      <button id="acceptDrawBtn">Accept</button>
+      <button id="declineDrawBtn" class="secondary">Decline</button>
+    </div>
+  </div>
 </div>
 <script src="/shared.js"></script>
 
