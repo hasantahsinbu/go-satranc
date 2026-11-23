@@ -99,6 +99,7 @@
                      transition:color .25s ease, border-color .25s ease; }
     .outcome-strip.finished { color:var(--accent); border-color:var(--accent); }
     .outcome-strip.draw { color:var(--muted); }
+    .clock.berserk { color:#ffb06b; border-color:#ffb06b; }
     .eval-chart { display:flex; align-items:flex-end; gap:1px; height:56px; margin-top:8px; padding:4px; border:1px solid var(--line); border-radius:8px; background:#131720; overflow:hidden; }
     .eval-chart .bar { flex:1 1 0; min-width:2px; background:var(--accent); opacity:.8; border-radius:2px 2px 0 0; }
     .eval-chart .bar.black { background:#e06c75; }
@@ -291,6 +292,8 @@
         <option value="standard" selected>Standard</option>
         <option value="chess960">Chess960 (Fischer Random)</option>
         <option value="threecheck">Three-Check</option>
+        <option value="koth">King of the Hill</option>
+        <option value="atomic">Atomic</option>
       </select>
       <button id="startBtn">Start game vs AI</button>
       <button id="editorBtn" class="secondary">Board Editor</button>
@@ -307,6 +310,8 @@
       <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
         <input id="publicRoom" type="checkbox" style="width:auto"> List this table in the public lobby
       </label>
+      <label for="roomBestOf">Match series (private tables)</label>
+      <select id="roomBestOf"><option value="1">Single game</option><option value="3">Best of 3</option><option value="5">Best of 5</option></select>
       <button id="createRoomBtn" class="secondary">Create online table</button>
       <button id="menuThemeBtn" class="secondary">Customize appearance</button>
 
@@ -358,10 +363,17 @@
       </div>
       <div class="row" style="margin-top:6px">
         <label style="margin:0;flex:1">Duration<select id="arenaDuration"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option></select></label>
-        <label style="margin:0;flex:1">Variant<select id="arenaVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option></select></label>
+        <label style="margin:0;flex:1">Variant<select id="arenaVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">King of the Hill</option><option value="atomic">Atomic</option></select></label>
       </div>
+      <div class="row" style="margin-top:6px">
+        <label style="margin:0;flex:1">Format<select id="tournamentFormat"><option value="arena">Arena</option><option value="round_robin">Round Robin</option></select></label>
+        <label style="margin:0;flex:1">Join password<input id="tournamentPassword" type="password" maxlength="24" placeholder="Optional"></label>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted)">
+        <input id="tournamentBerserk" type="checkbox" style="width:auto"> Allow Berserk (halve clock for a win bonus)
+      </label>
       <label style="margin-top:6px">Player name<input id="arenaPlayerName" type="text" maxlength="24" placeholder="Nickname"></label>
-      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Create Arena</button>
+      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Create Tournament</button>
       <div class="divider"></div>
       <label for="arenaCode">Join by code</label>
       <div class="row">
@@ -371,6 +383,14 @@
       <div id="arenaList" class="muted" style="margin-top:8px">Loading…</div>
       <div id="arenaLive" hidden style="margin-top:10px">
         <div class="row"><span id="arenaInfo" class="muted"></span><button id="arenaLeaveBtn" class="secondary small">Leave</button></div>
+        <div id="arenaHostControls" class="row" style="margin-top:6px" hidden>
+          <button id="tournamentStartBtn" class="secondary small">Start Early</button>
+          <button id="tournamentSettingsBtn" class="secondary small">Save Settings</button>
+          <button id="tournamentEndBtn" class="secondary small">End</button>
+        </div>
+        <div id="arenaKickRow" class="row" style="margin-top:6px" hidden>
+          <select id="arenaKickPlayer"></select><button id="arenaKickBtn" class="secondary small">Kick</button>
+        </div>
         <div id="arenaPairings" class="muted" style="margin-top:6px"></div>
         <div id="arenaLeaderboard" class="history" style="margin-top:6px"></div>
       </div>
@@ -433,6 +453,8 @@
           <button id="arrowModeBtn" class="secondary" aria-pressed="false" title="Draw arrows on the board">Arrows: Off</button>
           <button id="soundToggleBtn" class="secondary" aria-pressed="true" title="Toggle sound">Sound: On</button>
           <button id="giftTimeBtn" class="secondary" hidden title="Give your opponent 15 seconds">+15s</button>
+          <button id="berserkBtn" class="secondary" hidden title="Halve your clock for a tournament win bonus">Berserk</button>
+          <span id="seriesBadge" class="pill" hidden></span>
           <button id="arenaBackBtn" class="secondary" hidden>Back to Arena</button>
           <button id="leaveTableBtn" class="secondary">Leave Table</button>
           <button id="newGameBtn" class="secondary">Menu</button>
@@ -534,7 +556,7 @@
     <div id="editorPalette" class="editor-palette"></div>
     <div class="row" style="margin-top:8px">
       <label style="margin:0;flex:1">Side to move<select id="editorSide"><option value="w">White</option><option value="b">Black</option></select></label>
-      <label style="margin:0;flex:1">Variant<select id="editorVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option></select></label>
+      <label style="margin:0;flex:1">Variant<select id="editorVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">King of the Hill</option><option value="atomic">Atomic</option></select></label>
     </div>
     <div id="editorCastling" class="editor-castling"></div>
     <div class="row" style="margin-top:8px">
@@ -2782,7 +2804,20 @@
       if(rs.role==='spectator') statusPill.textContent='Spectating · '+rs.roomId;
       const timed=rs.game.clocks&&!rs.game.clocks.unlimited;
       $('giftTimeBtn').hidden=!(mode==='online'&&!spectatorId&&rs.matchStarted&&rs.status==='playing'&&timed);
+      renderSeriesBadge(rs.game.series);
+      const eligible=mode==='online'&&!spectatorId&&arenaState&&arenaState.allowBerserk&&
+        rs.matchStarted&&rs.status==='playing'&&timed&&rs.game.moves.length<2;
+      $('berserkBtn').hidden=!eligible;
+      $('clockTop').classList.toggle('berserk',!!rs.game.berserkBlack);
+      $('clockBottom').classList.toggle('berserk',!!rs.game.berserkWhite);
     }
+  }
+
+  function renderSeriesBadge(s){
+    const el=$('seriesBadge'); if(!el) return;
+    el.hidden=!s;
+    if(!s) return;
+    el.textContent='Bo'+s.bestOf+' · '+s.whiteWins+'–'+s.blackWins+(s.draws?' ('+s.draws+')':'')+' · first to '+s.target;
   }
 
   // -------------------------------------------------------------------------
@@ -2812,6 +2847,18 @@
     pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
       .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
     $('arenaLive').hidden=false;
+    const isHost=st.hostId===me;
+    $('arenaHostControls').hidden=!isHost;
+    $('arenaKickRow').hidden=!isHost;
+    const sel=$('arenaKickPlayer');
+    if(sel&&isHost){
+      sel.innerHTML='';
+      (st.players||[]).filter(p=>p.id!==me).forEach(p=>{
+        const o=document.createElement('option'); o.value=p.id; o.textContent=p.name; sel.appendChild(o);
+      });
+    }
+    if(isHost&&$('tournamentFormat')) $('tournamentFormat').value=st.format||'arena';
+    if(isHost&&$('tournamentBerserk')) $('tournamentBerserk').checked=!!st.allowBerserk;
   }
   async function refreshArenaList(){
     try{
@@ -2832,12 +2879,14 @@
   }
   async function createArena(){
     const tc=timeControl();
-    const d=await api('/api/arena/create',{
+    const d=await api('/api/tournaments',{
       name:$('arenaName').value.trim()||'Arena',
       durationMinutes:parseInt($('arenaDuration').value,10)||15,
       baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
       variant:$('arenaVariant').value,maxPlayers:parseInt($('arenaMaxPlayers').value,10)||8,
-      isPublic:true,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()
+      isPublic:true,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim(),
+      format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
+      allowBerserk:$('tournamentBerserk').checked,hostId:arenaPlayerId()
     });
     if(!d.ok||d.error){ toast(d.error||'Could not create arena'); return; }
     arenaId=d.id; arenaCode=d.code;
@@ -3238,7 +3287,7 @@
   }
   async function createRoom(){
     const d=await api('/api/room/create',Object.assign({side:$('onlineSide').value,
-      isPublic:$('publicRoom').checked},timeControl()));
+      isPublic:$('publicRoom').checked,bestOf:parseInt($('roomBestOf').value,10)||1},timeControl()));
     if(!d.ok||d.error){ toast(d.error||'Could not create table'); return; }
     seatToken=d.seatToken||null;
     saveSeatSession(d.roomId,seatToken,'host');
@@ -3299,6 +3348,7 @@
     APP.session.reset();
     $('connPill').hidden=true;
     $('friendBanner').hidden=true;
+    $('berserkBtn').hidden=true; $('seriesBadge').hidden=true;
     $('reactionBar').hidden=true; $('chatPills').hidden=true;
     drawModal.hidden=true;
     if(location.search) history.replaceState(null,'',location.pathname);
@@ -3355,6 +3405,31 @@
   $('arenaCreateBtn').addEventListener('click',createArena);
   $('arenaJoinBtn').addEventListener('click',()=>joinArena());
   $('arenaLeaveBtn').addEventListener('click',leaveArena);
+  async function tournamentHostAction(action,target){
+    if(!arenaId) return;
+    const d=await api('/api/tournaments/'+encodeURIComponent(arenaId)+'/'+action,{
+      action:action,target:target||'',hostId:arenaPlayerId()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Action failed'); return; }
+    if(d.state) renderArenaState(d.state);
+    toast('Tournament updated');
+  }
+  $('tournamentStartBtn').addEventListener('click',()=>tournamentHostAction('start'));
+  $('tournamentEndBtn').addEventListener('click',()=>tournamentHostAction('end'));
+  $('arenaKickBtn').addEventListener('click',()=>tournamentHostAction('kick',$('arenaKickPlayer').value));
+  $('tournamentSettingsBtn').addEventListener('click',async()=>{
+    if(!arenaId) return;
+    const tc=timeControl();
+    const d=await api('/api/tournaments/'+encodeURIComponent(arenaId)+'/settings',{
+      format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
+      allowBerserk:$('tournamentBerserk').checked,baseSeconds:tc.baseSeconds,
+      incSeconds:tc.incrementSeconds,variant:$('arenaVariant').value,
+      hostId:arenaPlayerId(),playerId:arenaPlayerId()
+    });
+    if(!d.ok||d.error){ toast(d.error||'Settings failed'); return; }
+    if(d.state) renderArenaState(d.state);
+    toast('Settings saved');
+  });
   async function backToArena(){
     if(!arenaId){ returnToMenu(); return; }
     if(mode==='online'&&roomId){
@@ -3512,6 +3587,15 @@
   });
   $('chatInput').addEventListener('keydown',e=>{
     if(e.key==='Enter'){ e.preventDefault(); $('chatSendBtn').click(); }
+  });
+  $('berserkBtn').addEventListener('click',async()=>{
+    if(!roomId) return;
+    const d=await api('/api/games/'+encodeURIComponent(roomId)+'/berserk',
+      {roomId:roomId,clientId:seatToken||clientId});
+    if(!d.ok||d.error){ toast(d.error||'Berserk unavailable'); return; }
+    $('berserkBtn').hidden=true;
+    toast('Berserk! Clock halved, win bonus armed');
+    refreshState();
   });
   $('giftTimeBtn').addEventListener('click',async()=>{
     if(!roomId) return;
