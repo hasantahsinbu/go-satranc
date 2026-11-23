@@ -66,6 +66,11 @@ type Arena struct {
 	Pairings        []*arenaPairing
 	Status          string
 	lastPairingTime time.Time
+	Format          string
+	Password        string
+	AllowBerserk    bool
+	HostID          string
+	kicked          map[string]bool
 }
 
 type ArenaManager struct {
@@ -119,11 +124,21 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 		code = realtime.RoomID()
 	}
 	now := time.Now()
+	format := req.Format
+	if format != "round_robin" {
+		format = "arena"
+	}
+	hostID := req.HostID
+	if hostID == "" {
+		hostID = req.PlayerID
+	}
 	a := &Arena{
 		ID: id, Code: code, Name: req.Name, Duration: time.Duration(req.DurationMinutes) * time.Minute,
 		StartedAt: now, EndsAt: now.Add(time.Duration(req.DurationMinutes) * time.Minute),
 		Settings: s, MaxPlayers: req.MaxPlayers, IsPublic: req.IsPublic,
 		Players: make(map[string]*arenaPlayer), Status: "open",
+		Format: format, Password: req.Password, AllowBerserk: req.AllowBerserk,
+		HostID: hostID, kicked: make(map[string]bool),
 	}
 	m.mu.Lock()
 	m.arenas[id] = a
@@ -139,6 +154,10 @@ func (m *ArenaManager) resolve(identifier string) *Arena {
 }
 
 func (m *ArenaManager) Join(identifier, playerID, name string) (*Arena, error) {
+	return m.JoinWithPassword(identifier, playerID, name, "")
+}
+
+func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password string) (*Arena, error) {
 	a := m.resolve(identifier)
 	if a == nil {
 		return nil, errors.New("arena not found")
@@ -147,6 +166,14 @@ func (m *ArenaManager) Join(identifier, playerID, name string) (*Arena, error) {
 		name = "Guest-" + playerID
 	}
 	m.mu.Lock()
+	if a.kicked[playerID] {
+		m.mu.Unlock()
+		return nil, errors.New("you were kicked from this tournament")
+	}
+	if a.Password != "" && password != a.Password && playerID != a.HostID {
+		m.mu.Unlock()
+		return nil, errors.New("invalid tournament password")
+	}
 	if a.Status != "open" && a.Status != "running" {
 		m.mu.Unlock()
 		return nil, errors.New("arena has finished")
@@ -205,6 +232,86 @@ func (m *ArenaManager) ProvisionSeat(arenaID, roomID, playerID string) (clientID
 	pair.BlackClientID = seat.ID
 	pair.BlackToken = seat.Token
 	return seat.ID, seat.Token, "black", nil
+}
+
+// UpdateSettings applies host-controlled tournament settings.
+func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.arenas[identifier]
+	if a == nil {
+		return errors.New("tournament not found")
+	}
+	if a.HostID != "" && req.HostID != "" && req.HostID != a.HostID {
+		return errors.New("only the host may change settings")
+	}
+	if req.Name != "" {
+		a.Name = req.Name
+	}
+	if req.Format == "arena" || req.Format == "round_robin" {
+		a.Format = req.Format
+	}
+	if req.Password != "" {
+		a.Password = req.Password
+	}
+	if req.AllowBerserk != nil {
+		a.AllowBerserk = *req.AllowBerserk
+	}
+	if req.MaxPlayers >= 4 && req.MaxPlayers <= 16 {
+		a.MaxPlayers = req.MaxPlayers
+	}
+	if req.DurationMin > 0 {
+		a.Duration = time.Duration(req.DurationMin) * time.Minute
+		a.EndsAt = a.StartedAt.Add(a.Duration)
+	}
+	if req.BaseSeconds > 0 {
+		a.Settings.BaseSeconds = req.BaseSeconds
+	}
+	if req.IncSeconds >= 0 {
+		a.Settings.IncrementSeconds = req.IncSeconds
+	}
+	if req.Variant != "" && chess.IsVariantValid(req.Variant) {
+		a.Settings.Variant = req.Variant
+	}
+	return nil
+}
+
+// HostAction handles start early, kick and end actions from the host.
+func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsRequest) error {
+	a := m.resolve(identifier)
+	if a == nil {
+		return errors.New("tournament not found")
+	}
+	m.mu.Lock()
+	if a.HostID != "" && req.HostID != "" && req.HostID != a.HostID {
+		m.mu.Unlock()
+		return errors.New("only the host may perform this action")
+	}
+	switch req.Action {
+	case "start":
+		a.Status = "running"
+		a.EndsAt = time.Now().Add(a.Duration)
+	case "end":
+		a.Status = "finished"
+		a.FinishedAt = time.Now()
+		m.broadcastLeaderboardLocked(a)
+	case "kick":
+		if req.Target == "" {
+			m.mu.Unlock()
+			return errors.New("target player required")
+		}
+		delete(a.Players, req.Target)
+		if a.kicked == nil {
+			a.kicked = make(map[string]bool)
+		}
+		a.kicked[req.Target] = true
+		m.broadcastLeaderboardLocked(a)
+	default:
+		m.mu.Unlock()
+		return errors.New("unknown host action")
+	}
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *ArenaManager) Leave(identifier, playerID string) error {
@@ -464,6 +571,8 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 		ID: a.ID, Code: a.Code, Name: a.Name, DurationMin: int(a.Duration / time.Minute),
 		EndsAt: a.EndsAt.UnixMilli(), Variant: a.Settings.Variant, Status: a.Status,
 		Players: players, Pairings: pairings, Leaderboard: append([]ArenaPlayerJSON(nil), players...),
+		Format: a.Format, AllowBerserk: a.AllowBerserk, HasPassword: a.Password != "", HostID: a.HostID,
+		BaseSeconds: a.Settings.BaseSeconds, IncSeconds: a.Settings.IncrementSeconds,
 	}
 }
 

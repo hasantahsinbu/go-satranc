@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
 )
 
@@ -42,7 +43,10 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	}
 	m.rooms = NewRoomManager(t)
 	m.arenas = NewArenaManager(t, m.rooms)
-	m.rooms.SetGameOverHook(m.arenas.recordRoomResult)
+	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
+		m.arenas.recordRoomResult(room.ID, result)
+		m.recordSeriesResult(room, result)
+	})
 	return m
 }
 
@@ -107,6 +111,54 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 
 // CleanupGames evicts finished single-player games so m.games cannot grow
 // without bound over the lifetime of the process.
+// recordSeriesResult updates a best-of series when a game finishes and starts
+// the next game with swapped colors until the target number of wins is reached.
+func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
+	room.mu.Lock()
+	if room.bestOf <= 1 {
+		room.mu.Unlock()
+		return
+	}
+	if result.Winner == chess.White {
+		room.seriesWhite++
+	} else if result.Winner == chess.Black {
+		room.seriesBlack++
+	} else {
+		room.seriesDraws++
+	}
+	target := room.bestOf/2 + 1
+	decided := room.seriesWhite >= target || room.seriesBlack >= target
+	room.seriesGame++
+	settings := room.Settings
+	hostColor := room.seriesHost
+	room.mu.Unlock()
+	if decided {
+		return
+	}
+	room.mu.Lock()
+	swapped := hostColor.Opponent()
+	room.seriesHost = swapped
+	g := room.Game
+	g.mu.Lock()
+	g.reset(settings)
+	g.multiplayer = true
+	g.playerColor = swapped
+	g.bestOf = room.bestOf
+	g.seriesWhite = room.seriesWhite
+	g.seriesBlack = room.seriesBlack
+	g.seriesDraws = room.seriesDraws
+	g.seriesGame = room.seriesGame
+	g.resumeClock()
+	g.mu.Unlock()
+	room.Started = true
+	room.DrawOfferedBy = chess.Color(0)
+	room.FinishedAt = time.Time{}
+	room.Created = time.Now()
+	room.Version++
+	room.mu.Unlock()
+	m.rooms.Broadcast(room, "series_next")
+}
+
 func (m *Manager) CleanupGames(now time.Time, ttl time.Duration) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

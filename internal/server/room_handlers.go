@@ -56,6 +56,17 @@ func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		hostColor = chess.Black
 	}
 	room, hostID := mgr.Rooms().CreateWithVisibility(s, hostColor, req.IsPublic)
+	if req.BestOf == 3 || req.BestOf == 5 {
+		room.mu.Lock()
+		room.bestOf = req.BestOf
+		room.seriesHost = hostColor
+		room.seriesGame = 1
+		room.mu.Unlock()
+		room.Game.mu.Lock()
+		room.Game.bestOf = req.BestOf
+		room.Game.seriesGame = 1
+		room.Game.mu.Unlock()
+	}
 	st, _ := mgr.Rooms().Snapshot(room.ID, hostID)
 	invite := "/?room=" + url.QueryEscape(room.ID)
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {

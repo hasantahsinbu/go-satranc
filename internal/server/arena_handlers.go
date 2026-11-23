@@ -38,7 +38,7 @@ func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
-	a, err := mgr.Arenas().Join(req.Code, req.PlayerID, req.PlayerName)
+	a, err := mgr.Arenas().JoinWithPassword(req.Code, req.PlayerID, req.PlayerName, req.Password)
 	if err != nil {
 		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
 		return
@@ -120,6 +120,69 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			return
 		}
 	}
+}
+
+func handleTournamentCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req ArenaRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	req.IsPublic = true
+	a, err := mgr.Arenas().Create(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		return
+	}
+	state, _ := mgr.Arenas().State(a.ID)
+	state.InviteURL = "/?arena=" + a.Code
+	if req.PlayerID != "" {
+		if _, err := mgr.Arenas().JoinWithPassword(a.ID, req.PlayerID, req.PlayerName, req.Password); err != nil {
+			writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+			return
+		}
+		state, _ = mgr.Arenas().State(a.ID)
+		state.InviteURL = "/?arena=" + a.Code
+	}
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+}
+
+func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/tournaments/"), "/settings")
+	var req TournamentSettingsRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Arenas().UpdateSettings(id, req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		return
+	}
+	state, _ := mgr.Arenas().State(id)
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: id, State: &state})
+}
+
+func handleTournamentAction(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/tournaments/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 2 {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid action path"})
+		return
+	}
+	var req TournamentSettingsRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	if req.Action == "" {
+		req.Action = parts[1]
+	}
+	if err := mgr.Arenas().HostAction(parts[0], req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		return
+	}
+	state, _ := mgr.Arenas().State(parts[0])
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: parts[0], State: &state})
 }
 
 func handleArenaSeat(w http.ResponseWriter, r *http.Request, mgr *Manager) {

@@ -1,0 +1,239 @@
+package server
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"go-satranc/internal/ai"
+	"go-satranc/internal/chess"
+)
+
+const defaultAnalysisBudget = 25 * time.Millisecond
+
+// parseUCIMove converts "e2e4q" into a legal chess.Move.
+func parseUCIMove(p *chess.Position, uci string) (chess.Move, bool) {
+	uci = strings.ToLower(strings.TrimSpace(uci))
+	if len(uci) < 4 || len(uci) > 5 {
+		return chess.Move{}, false
+	}
+	from, to := chess.ParseSquare(uci[:2]), chess.ParseSquare(uci[2:4])
+	if !from.Valid() || !to.Valid() {
+		return chess.Move{}, false
+	}
+	var promo chess.Piece
+	if len(uci) == 5 {
+		switch uci[4] {
+		case 'q':
+			promo = chess.Queen
+		case 'r':
+			promo = chess.Rook
+		case 'b':
+			promo = chess.Bishop
+		case 'n':
+			promo = chess.Knight
+		default:
+			return chess.Move{}, false
+		}
+	}
+	for _, m := range chess.GenerateLegalMoves(p) {
+		if m.From == from && m.To == to && m.Promo == promo {
+			return m, true
+		}
+	}
+	return chess.Move{}, false
+}
+
+// matchMove resolves a SAN or UCI token against legal moves.
+func matchMove(p *chess.Position, token string) (chess.Move, bool) {
+	t := strings.TrimSpace(token)
+	t = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(t, "#"), "+"), "!")
+	if m, ok := parseUCIMove(p, t); ok {
+		return m, true
+	}
+	for _, m := range chess.GenerateLegalMoves(p) {
+		if chess.MoveToSAN(p, m) == t {
+			return m, true
+		}
+	}
+	return chess.Move{}, false
+}
+
+// extractMovetext pulls SAN tokens out of a PGN string.
+func extractMovetext(pgn string) []string {
+	pgn = strings.ReplaceAll(pgn, "\r", "")
+	lines := strings.Split(pgn, "\n")
+	var tokens []string
+	inMoves := false
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if inMoves {
+				break
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			continue
+		}
+		inMoves = true
+		for _, tok := range strings.Fields(line) {
+			if strings.HasPrefix(tok, "{") || strings.HasPrefix(tok, ";") {
+				break
+			}
+			if strings.Contains(tok, ".") {
+				parts := strings.SplitN(tok, ".", 2)
+				if parts[1] != "" {
+					tokens = append(tokens, parts[1])
+				}
+				continue
+			}
+			if tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*" {
+				continue
+			}
+			tokens = append(tokens, tok)
+		}
+	}
+	return tokens
+}
+
+func classifyMove(loss int) string {
+	switch {
+	case loss <= 10:
+		return ""
+	case loss <= 40:
+		return "?!"
+	case loss <= 120:
+		return "?"
+	default:
+		return "??"
+	}
+}
+
+func accuracyFor(losses []int) float64 {
+	if len(losses) == 0 {
+		return 100
+	}
+	avg := 0
+	for _, l := range losses {
+		avg += l
+	}
+	avg /= len(losses)
+	acc := 100.0 - float64(avg)/5.0
+	if acc < 0 {
+		acc = 0
+	}
+	if acc > 100 {
+		acc = 100
+	}
+	return acc
+}
+
+func handleAnalyze(w http.ResponseWriter, r *http.Request) {
+	var req AnalyzeRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid JSON"})
+		return
+	}
+	variant := chess.NormalizeVariant(req.Variant)
+	fen := strings.TrimSpace(req.FEN)
+	start := chess.NewGame()
+	switch variant {
+	case string(chess.VariantKOTH):
+		start = chess.NewKOTHGame()
+	case string(chess.VariantAtomic):
+		start = chess.NewAtomicGame()
+	case string(chess.VariantThreeCheck):
+		start = chess.NewThreeCheckGame()
+	case string(chess.VariantChess960):
+		start = chess.Chess960StartPosition(518)
+	}
+	if fen != "" {
+		p, err := chess.FromFEN(fen)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		start = p
+	}
+	tokens := req.Moves
+	if len(tokens) == 0 && req.PGN != "" {
+		tokens = extractMovetext(req.PGN)
+	}
+	budget := time.Duration(req.BudgetMS) * time.Millisecond
+	if budget <= 0 {
+		budget = defaultAnalysisBudget
+	}
+	cfg := ai.Analysis
+	cfg.TimeBudget = budget
+	cfg.MaxDepth = 6
+
+	pos := start.Clone()
+	plies := make([]AnalyzePly, 0, len(tokens))
+	var whiteLosses, blackLosses []int
+	prev := evalCP(&pos, cfg, budget)
+	for i, tok := range tokens {
+		mv, ok := matchMove(&pos, tok)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "illegal move at ply " + strconv.Itoa(i+1) + ": " + tok})
+			return
+		}
+		san := chess.MoveToSAN(&pos, mv)
+		uci := moveToUCI(mv)
+		mover := pos.STM
+		chess.MakeMove(&pos, mv)
+		cur := evalCP(&pos, cfg, budget)
+		best := ai.SearchDetailed(pos, cfg, time.Now().Add(budget), nil)
+		bestUCI, bestSAN := "", ""
+		if bm, ok := parseUCIMove(&pos, moveToUCI(best.Move)); ok {
+			bestUCI = moveToUCI(bm)
+			bestSAN = chess.MoveToSAN(&pos, bm)
+		}
+		loss := 0
+		if mover == chess.White {
+			loss = prev - cur
+		} else {
+			loss = cur - prev
+		}
+		if loss < 0 {
+			loss = 0
+		}
+		if mover == chess.White {
+			whiteLosses = append(whiteLosses, loss)
+		} else {
+			blackLosses = append(blackLosses, loss)
+		}
+		plies = append(plies, AnalyzePly{
+			Ply: i + 1, Move: uci, SAN: san, Color: colorName(mover), FEN: pos.FEN(),
+			Centipawns: cur, Mate: 0,
+			BestMoveUCI: bestUCI, BestMoveSAN: bestSAN,
+			Classification: classifyMove(loss), Loss: loss,
+		})
+		prev = cur
+	}
+	writeJSON(w, http.StatusOK, AnalyzeResponse{
+		OK: true, Variant: variant, Plies: plies,
+		WhiteAccuracy: accuracyFor(whiteLosses), BlackAccuracy: accuracyFor(blackLosses),
+	})
+}
+
+func moveToUCI(m chess.Move) string {
+	s := chess.SquareName(m.From) + chess.SquareName(m.To)
+	switch m.Promo {
+	case chess.Queen:
+		s += "q"
+	case chess.Rook:
+		s += "r"
+	case chess.Bishop:
+		s += "b"
+	case chess.Knight:
+		s += "n"
+	}
+	return s
+}
+
+func evalCP(p *chess.Position, cfg ai.Level, budget time.Duration) int {
+	ev, _ := ai.Analyze(*p, cfg, time.Now().Add(budget), nil)
+	return ev.Centipawns
+}

@@ -90,6 +90,18 @@ type GameState struct {
 	PlayerColor  string         `json:"playerColor"`
 	InCheck      bool           `json:"inCheck"`
 	LegalMoves   []MoveJSON     `json:"legalMoves"`
+	BerserkWhite bool           `json:"berserkWhite,omitempty"`
+	BerserkBlack bool           `json:"berserkBlack,omitempty"`
+	Series       *SeriesState   `json:"series,omitempty"`
+}
+
+type SeriesState struct {
+	BestOf    int `json:"bestOf"`
+	Target    int `json:"targetWins"`
+	WhiteWins int `json:"whiteWins"`
+	BlackWins int `json:"blackWins"`
+	Draws     int `json:"draws"`
+	Game      int `json:"game"`
 }
 
 type RoomRequest struct {
@@ -107,6 +119,9 @@ type RoomRequest struct {
 	Action           string          `json:"action"`
 	Type             string          `json:"type"`
 	Data             json.RawMessage `json:"data"`
+	BestOf           int             `json:"bestOf"`
+	TournamentID     string          `json:"tournamentId"`
+	Berserk          bool            `json:"berserk"`
 }
 
 type RoomResponse struct {
@@ -173,6 +188,26 @@ type ArenaRequest struct {
 	IsPublic         bool   `json:"isPublic"`
 	PlayerID         string `json:"playerId"`
 	PlayerName       string `json:"playerName"`
+	Format           string `json:"format"`
+	Password         string `json:"password"`
+	AllowBerserk     bool   `json:"allowBerserk"`
+	HostID           string `json:"hostId"`
+}
+
+type TournamentSettingsRequest struct {
+	Name         string `json:"name"`
+	Format       string `json:"format"`
+	Password     string `json:"password"`
+	AllowBerserk *bool  `json:"allowBerserk"`
+	MaxPlayers   int    `json:"maxPlayers"`
+	DurationMin  int    `json:"durationMinutes"`
+	BaseSeconds  int    `json:"baseSeconds"`
+	IncSeconds   int    `json:"incSeconds"`
+	Variant      string `json:"variant"`
+	HostID       string `json:"hostId"`
+	PlayerID     string `json:"playerId"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
 }
 
 type ArenaPlayerJSON struct {
@@ -194,17 +229,23 @@ type ArenaPairingJSON struct {
 }
 
 type ArenaStateJSON struct {
-	ID          string             `json:"id"`
-	Code        string             `json:"code"`
-	Name        string             `json:"name"`
-	DurationMin int                `json:"durationMinutes"`
-	EndsAt      int64              `json:"endsAt"`
-	Variant     string             `json:"variant"`
-	Status      string             `json:"status"`
-	Players     []ArenaPlayerJSON  `json:"players"`
-	Pairings    []ArenaPairingJSON `json:"pairings"`
-	Leaderboard []ArenaPlayerJSON  `json:"leaderboard"`
-	InviteURL   string             `json:"inviteUrl,omitempty"`
+	ID           string             `json:"id"`
+	Code         string             `json:"code"`
+	Name         string             `json:"name"`
+	DurationMin  int                `json:"durationMinutes"`
+	EndsAt       int64              `json:"endsAt"`
+	Variant      string             `json:"variant"`
+	Status       string             `json:"status"`
+	Players      []ArenaPlayerJSON  `json:"players"`
+	Pairings     []ArenaPairingJSON `json:"pairings"`
+	Leaderboard  []ArenaPlayerJSON  `json:"leaderboard"`
+	InviteURL    string             `json:"inviteUrl,omitempty"`
+	Format       string             `json:"format,omitempty"`
+	AllowBerserk bool               `json:"allowBerserk,omitempty"`
+	HasPassword  bool               `json:"hasPassword,omitempty"`
+	HostID       string             `json:"hostId,omitempty"`
+	BaseSeconds  int                `json:"baseSeconds,omitempty"`
+	IncSeconds   int                `json:"incSeconds,omitempty"`
 }
 
 type ArenaResponse struct {
@@ -277,6 +318,37 @@ type StartFromFENResponse struct {
 	SeatToken string     `json:"seatToken,omitempty"`
 	State     *GameState `json:"state,omitempty"`
 	Room      *RoomState `json:"room,omitempty"`
+}
+
+type AnalyzeRequest struct {
+	PGN      string   `json:"pgn"`
+	FEN      string   `json:"fen"`
+	Moves    []string `json:"moves"`
+	Variant  string   `json:"variant"`
+	BudgetMS int      `json:"budgetMs"`
+}
+
+type AnalyzePly struct {
+	Ply            int    `json:"ply"`
+	Move           string `json:"move"`
+	SAN            string `json:"san"`
+	Color          string `json:"color"`
+	FEN            string `json:"fen"`
+	Centipawns     int    `json:"centipawns"`
+	Mate           int    `json:"mate"`
+	BestMoveUCI    string `json:"bestMoveUci,omitempty"`
+	BestMoveSAN    string `json:"bestMoveSan,omitempty"`
+	Classification string `json:"classification,omitempty"`
+	Loss           int    `json:"loss"`
+}
+
+type AnalyzeResponse struct {
+	OK            bool         `json:"ok"`
+	Error         string       `json:"error,omitempty"`
+	Variant       string       `json:"variant,omitempty"`
+	Plies         []AnalyzePly `json:"plies"`
+	WhiteAccuracy float64      `json:"whiteAccuracy"`
+	BlackAccuracy float64      `json:"blackAccuracy"`
 }
 
 type ConfigResponse struct {

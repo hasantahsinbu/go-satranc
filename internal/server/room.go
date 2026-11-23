@@ -38,6 +38,12 @@ type Room struct {
 	FinishedAt     time.Time
 	LastActivityAt time.Time
 	deleted        bool
+	bestOf         int
+	seriesWhite    int
+	seriesBlack    int
+	seriesDraws    int
+	seriesGame     int
+	seriesHost     chess.Color
 }
 
 func touchLocked(room *Room) { room.LastActivityAt = time.Now() }
@@ -55,25 +61,25 @@ type RoomManager struct {
 	rooms      map[string]*Room
 	transport  realtime.Transport
 	publishMu  sync.Mutex // serialises snapshot+publish so seq order matches state order
-	onGameOver func(roomID string, result chess.Result)
+	onGameOver func(room *Room, result chess.Result)
 }
 
 func NewRoomManager(t realtime.Transport) *RoomManager {
 	return &RoomManager{rooms: make(map[string]*Room), transport: t}
 }
 
-func (m *RoomManager) SetGameOverHook(fn func(roomID string, result chess.Result)) {
+func (m *RoomManager) SetGameOverHook(fn func(room *Room, result chess.Result)) {
 	m.mu.Lock()
 	m.onGameOver = fn
 	m.mu.Unlock()
 }
 
-func (m *RoomManager) notifyGameOver(roomID string, result chess.Result) {
+func (m *RoomManager) notifyGameOver(room *Room, result chess.Result) {
 	m.mu.RLock()
 	fn := m.onGameOver
 	m.mu.RUnlock()
 	if fn != nil {
-		fn(roomID, result)
+		fn(room, result)
 	}
 }
 
@@ -310,7 +316,7 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 	}
 	room.mu.Unlock()
 	if over {
-		m.notifyGameOver(roomID, result)
+		m.notifyGameOver(room, result)
 	}
 	m.Broadcast(room, "move")
 	return nil
@@ -395,14 +401,14 @@ func (m *RoomManager) Action(roomID, clientID, action string) error {
 	if over && room.FinishedAt.IsZero() {
 		room.FinishedAt = time.Now()
 	}
-	if over && action != "rematch" {
-		m.notifyGameOver(roomID, result)
-	}
 	if action == "rematch" {
 		room.FinishedAt = time.Time{}
 		room.Created = time.Now() // restart idle timers for the new game
 	}
 	room.mu.Unlock()
+	if over && action != "rematch" {
+		m.notifyGameOver(room, result)
+	}
 	m.Broadcast(room, note)
 	return nil
 }

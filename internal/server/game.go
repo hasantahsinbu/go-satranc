@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,16 @@ type Game struct {
 	evalGen        uint64
 	evalPending    bool
 	evalCancel     context.CancelFunc
+	berserkWhite   bool
+	berserkBlack   bool
+	berserkBonusW  int
+	berserkBonusB  int
+	tournamentID   string
+	bestOf         int
+	seriesWhite    int
+	seriesBlack    int
+	seriesDraws    int
+	seriesGame     int
 }
 
 func positionFromSettings(s Settings) chess.Position {
@@ -210,6 +221,51 @@ func (g *Game) reset(s Settings) {
 	g.evalCache = ng.evalCache
 }
 
+func (g *Game) seriesStateLocked() *SeriesState {
+	if g.bestOf <= 1 {
+		return nil
+	}
+	target := g.bestOf/2 + 1
+	return &SeriesState{
+		BestOf: g.bestOf, Target: target,
+		WhiteWins: g.seriesWhite, BlackWins: g.seriesBlack, Draws: g.seriesDraws,
+		Game: g.seriesGame,
+	}
+}
+
+// Berserk halves the caller's clock and removes their increment. It is valid
+// only before the player's second move in a tournament game that allows it.
+// The caller must hold g.mu.
+func (g *Game) Berserk(color chess.Color) error {
+	if g.result.Over {
+		return errors.New("game is over")
+	}
+	if (color == chess.White && g.berserkWhite) || (color == chess.Black && g.berserkBlack) {
+		return errors.New("berserk already used")
+	}
+	moves := 0
+	for i := range g.history {
+		if (i%2 == 0 && color == chess.White) || (i%2 == 1 && color == chess.Black) {
+			moves++
+		}
+	}
+	if moves >= 2 {
+		return errors.New("berserk is only available before your second move")
+	}
+	if g.clock.Base <= 0 {
+		return errors.New("berserk requires a timed game")
+	}
+	idx := colorIndex(color)
+	g.clock.Remaining[idx] /= 2
+	g.clock.Increment = 0
+	if color == chess.White {
+		g.berserkWhite = true
+	} else {
+		g.berserkBlack = true
+	}
+	return nil
+}
+
 func (g *Game) checkGameEnd() {
 	if g.result.Over {
 		return
@@ -335,14 +391,17 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	g.LastActivityAt = now
 	g.syncClock(now)
 	st := GameState{
-		FEN:         g.pos.FEN(),
-		Variant:     g.pos.Variant,
-		WhiteChecks: g.pos.WhiteChecks,
-		BlackChecks: g.pos.BlackChecks,
-		Turn:        colorName(g.pos.STM),
-		PlayerColor: colorName(viewer),
-		InCheck:     chess.InCheck(&g.pos),
-		Moves:       append([]string(nil), g.san...),
+		FEN:          g.pos.FEN(),
+		Variant:      g.pos.Variant,
+		WhiteChecks:  g.pos.WhiteChecks,
+		BlackChecks:  g.pos.BlackChecks,
+		Turn:         colorName(g.pos.STM),
+		PlayerColor:  colorName(viewer),
+		InCheck:      chess.InCheck(&g.pos),
+		Moves:        append([]string(nil), g.san...),
+		BerserkWhite: g.berserkWhite,
+		BerserkBlack: g.berserkBlack,
+		Series:       g.seriesStateLocked(),
 	}
 	if st.Moves == nil {
 		st.Moves = []string{}

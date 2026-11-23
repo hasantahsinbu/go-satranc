@@ -137,12 +137,23 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleArenaEvents(w, r, mgr)
 		case r.URL.Path == "/api/arena/seat" && r.Method == http.MethodPost:
 			handleArenaSeat(w, r, mgr)
+		case r.URL.Path == "/api/tournaments" && r.Method == http.MethodPost:
+			handleTournamentCreate(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/tournaments/") && strings.HasSuffix(r.URL.Path, "/settings") && r.Method == http.MethodPost:
+			handleTournamentSettings(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/tournaments/") && r.Method == http.MethodPost &&
+			!strings.HasSuffix(r.URL.Path, "/settings"):
+			handleTournamentAction(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/arenas/") && strings.HasSuffix(r.URL.Path, "/leave") && r.Method == http.MethodPost:
 			handleArenaLeave(w, r, mgr)
 		case r.URL.Path == "/api/editor/validate-fen" && r.Method == http.MethodPost:
 			handleValidateFEN(w, r)
 		case r.URL.Path == "/api/editor/start-from-fen" && r.Method == http.MethodPost:
 			handleStartFromFEN(w, r, mgr)
+		case r.URL.Path == "/api/analyze" && r.Method == http.MethodPost:
+			handleAnalyze(w, r)
+		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:
+			handleBerserk(w, r, mgr)
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
 			handleConfig(w, mgr)
 		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:
