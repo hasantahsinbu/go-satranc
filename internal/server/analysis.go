@@ -149,14 +149,25 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 		pos = p
 	}
 	resp := AnalysisMoveResponse{OK: true, FEN: pos.FEN()}
-	uci := strings.ToLower(strings.TrimSpace(req.From + req.To))
-	if req.From != "" || req.To != "" {
+	if strings.TrimSpace(req.SAN) != "" {
+		mv, ok := matchMove(&pos, req.SAN)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
+			return
+		}
+		resp.SAN = chess.MoveToSAN(&pos, mv)
+		resp.UCI = moveToUCI(mv)
+		chess.MakeMove(&pos, mv)
+		resp.FEN = pos.FEN()
+	} else if req.From != "" || req.To != "" {
+		uci := strings.ToLower(strings.TrimSpace(req.From + req.To))
 		mv, ok := parseUCIMove(&pos, uci+strings.ToLower(req.Promo))
 		if !ok {
 			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
 			return
 		}
 		resp.SAN = chess.MoveToSAN(&pos, mv)
+		resp.UCI = moveToUCI(mv)
 		chess.MakeMove(&pos, mv)
 		resp.FEN = pos.FEN()
 	}

@@ -52,6 +52,22 @@ func TestAnalysisMoveEndpoint(t *testing.T) {
 	}
 }
 
+func TestAnalysisMoveEndpointSAN(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	rec := postJSON(t, h, "/api/analysis/move", `{"fen":"","from":"","to":""}`)
+	var start AnalysisMoveResponse
+	json.Unmarshal(rec.Body.Bytes(), &start)
+	rec = postJSON(t, h, "/api/analysis/move", `{"fen":"`+start.FEN+`","san":"Nf3"}`)
+	var moved AnalysisMoveResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &moved); err != nil {
+		t.Fatal(err)
+	}
+	if !moved.OK || moved.SAN != "Nf3" || moved.UCI != "g1f3" {
+		t.Fatalf("SAN move failed: %+v", moved)
+	}
+}
+
 func TestAnalyzePositionEndpointInvalidFEN(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)

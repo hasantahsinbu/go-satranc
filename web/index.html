@@ -141,6 +141,16 @@
    .hrow .move-cell { cursor:pointer; border-radius:4px; padding:1px 4px; }
    .hrow .move-cell:hover { background:#ffffff16; }
    .hrow .move-cell.active-move { background:#5b8cff55; color:#fff; }
+   .variation-block { margin:2px 0 4px 34px; color:var(--muted); font-size:12px; line-height:1.5; }
+   .variation-inline { color:var(--muted); }
+   .variation-inline .move-cell { color:#b6e3ff; }
+   .analysis-note { margin:2px 0 4px 34px; padding:4px 8px; border-left:2px solid var(--accent);
+                    background:#ffffff08; border-radius:4px; color:var(--muted); font-size:12px; }
+   .analysis-action-bar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+   .analysis-action-bar button { width:auto; margin:0; padding:6px 9px; font-size:12px; }
+   .analysis-note-editor { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+   .analysis-note-editor input { flex:1 1 160px; width:auto; padding:7px 8px; font-size:12px; }
+   .analysis-note-editor button { width:auto; margin:0; padding:6px 8px; font-size:12px; }
    .drag-ghost { position:fixed; z-index:80; pointer-events:none; width:52px; height:52px; opacity:.9; filter:drop-shadow(0 6px 10px #000a); }
    .drag-ghost svg, .drag-ghost img { width:100%; height:100%; object-fit:contain; }
    .reaction-bar { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:10px; }
@@ -610,8 +620,31 @@
         <label>Analizi Kaydet (Ad Vererek)<input id="analysisSaveName" type="text" maxlength="60" placeholder="Açılış Hazırlığım"></label>
         <button id="analysisSaveBtn" class="secondary small" style="margin-top:6px">Kaydet</button>
         <div class="divider"></div>
+        <label>PGN / Varyasyonlar<input id="analysisTreePgn" type="text" placeholder="PGN yapıştırın veya dışa aktarın"></label>
+        <div class="row">
+          <button id="analysisPgnImportBtn" class="secondary small">PGN Yükle</button>
+          <button id="analysisPgnExportBtn" class="secondary small">PGN Dışa Aktar</button>
+        </div>
+        <div class="divider"></div>
         <h3>Kayıtlı Analizler</h3>
         <div id="savedAnalysesList" class="muted">Henüz kayıt yok</div>
+      </div>
+      <div id="analysisActionBar" class="analysis-action-bar">
+        <button id="analysisNoteBtn" class="secondary small" disabled>Not Ekle / Düzenle</button>
+        <button id="analysisDeleteBtn" class="secondary small" disabled>Hamleyi Sil</button>
+        <button id="analysisPromoteBtn" class="secondary small" hidden>Ana Varyant Yap</button>
+      </div>
+      <div id="analysisNoteEditor" class="analysis-note-editor" hidden>
+        <input id="analysisNoteInput" type="text" maxlength="240" placeholder="Notunuz…">
+        <button class="secondary small" data-nag="!">!</button>
+        <button class="secondary small" data-nag="?">?</button>
+        <button class="secondary small" data-nag="!!">!!</button>
+        <button class="secondary small" data-nag="??">??</button>
+        <button class="secondary small" data-nag="!?">!?</button>
+        <button class="secondary small" data-nag="?!">?!</button>
+        <button id="analysisNagClearBtn" class="secondary small">Temizle</button>
+        <button id="analysisNoteSaveBtn" class="small">Kaydet</button>
+        <button id="analysisNoteCancelBtn" class="secondary small">İptal</button>
       </div>
       <div id="liveAnalysisMoves" class="history" style="margin-top:8px"></div>
     </section>
@@ -2226,7 +2259,7 @@
   // -------------------------------------------------------------------------
   let analysis=null, analysisOrientation='w', analysisSelected=null;
   let analysisAbort=null, analysisTimer=null, analysisArrows=3, analysisLines=[];
-  let lastRenderedAnalysisMoveCount=-1;
+  let lastRenderedAnalysisMoveCount=-1, analysisNoteEditorOpen=false;
   try{ analysisArrows=Math.max(0,Math.min(3,parseInt(safeStorageGet('satranc-analysis-arrows')||'3',10)||0)); }catch(e){}
 
   function extractPgnMoves(pgn){
@@ -2246,7 +2279,54 @@
     }
     return out;
   }
-  function analysisSnap(){ return analysis&&analysis.snapshots[analysis.index]||null; }
+  function analysisNode(id){ return analysis&&analysis.nodes[id]||null; }
+  function analysisCurrent(){ return analysisNode(analysis?analysis.currentNodeId:null); }
+  function analysisSnap(){ return analysisCurrent(); }
+  function analysisNewId(){ return 'n'+(++analysis.idSeq); }
+  function analysisCreateNode(parent,info){
+    const id=analysisNewId();
+    const node={
+      id:id,parentId:parent?parent.id:null,
+      san:info.san||'',uci:info.uci||'',fen:info.fen||'',
+      board:parseFENBoard(info.fen||''),legalMoves:info.legalMoves||[],
+      lastMove:info.lastMove||null,
+      ply:parent?parent.ply+1:0,
+      color:parent?(parent.color==='w'?'b':'w'):'',
+      children:[],comment:'',nag:''
+    };
+    analysis.nodes[id]=node;
+    if(parent) parent.children.push(id);
+    return node;
+  }
+  function analysisRoot(){ return analysis?analysis.nodes.root:null; }
+  function analysisMainLine(){
+    const out=[]; let node=analysisRoot();
+    while(node&&node.children.length){ node=analysisNode(node.children[0]); if(node) out.push(node); }
+    return out;
+  }
+  function analysisGoto(id){
+    if(!analysis||!analysis.nodes[id]) return;
+    const n=analysis.nodes[id];
+    if(!n.board) n.board=parseFENBoard(n.fen||'');
+    if(!n.children) n.children=[];
+    analysis.currentNodeId=id; analysisSelected=null;
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
+  }
+  function analysisFindChild(parent,uci){
+    if(!parent) return null;
+    for(const id of parent.children){ const c=analysisNode(id); if(c&&c.uci===uci) return c; }
+    return null;
+  }
+  function analysisIsSubvariation(node){
+    if(!node||!node.parentId) return false;
+    const p=analysisNode(node.parentId);
+    return !!(p&&p.children[0]!==node.id);
+  }
+  function analysisPathNodes(){
+    const out=[]; let n=analysisCurrent();
+    while(n){ out.unshift(n); n=n.parentId?analysisNode(n.parentId):null; }
+    return out;
+  }
   function analysisXY(sq){
     const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
     return analysisOrientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
@@ -2311,24 +2391,69 @@
     $('analysisBottomLabel').textContent=flip?'Siyah':'Beyaz';
     renderAnalysisArrows(); renderAnalysisAnnotations();
   }
+  function analysisToken(node,label){
+    const cell=document.createElement('span');
+    cell.className='move-cell'+(analysis.currentNodeId===node.id?' active-move':'');
+    cell.textContent=label+(node.nag||'');
+    cell.title='Hamle '+(node.ply||'')+' — git';
+    cell.addEventListener('click',()=>analysisGoto(node.id));
+    return cell;
+  }
+  function analysisNote(node){
+    if(!node||!node.comment) return null;
+    const box=document.createElement('div'); box.className='analysis-note';
+    box.textContent='{ '+node.comment+' }'; return box;
+  }
+  function renderVariationInline(host,parent,childId,depth){
+    if(depth>8) return;
+    let node=analysisNode(childId); if(!node) return;
+    const wrap=document.createElement('span'); wrap.className='variation-inline';
+    wrap.textContent=' ( ';
+    let first=true;
+    while(node){
+      if(!first) wrap.appendChild(document.createTextNode(' '));
+      if(first&&node.color==='b') wrap.appendChild(document.createTextNode(Math.ceil(node.ply/2)+'... '));
+      if(node.color==='w') wrap.appendChild(document.createTextNode(Math.ceil(node.ply/2)+'. '));
+      wrap.appendChild(analysisToken(node,node.san));
+      if(node.comment) wrap.appendChild(document.createTextNode(' '+node.comment));
+      for(let i=1;i<node.children.length;i++) renderVariationInline(wrap,node,node.children[i],depth+1);
+      first=false;
+      node=node.children.length?analysisNode(node.children[0]):null;
+    }
+    wrap.appendChild(document.createTextNode(' )'));
+    host.appendChild(wrap);
+  }
+  function renderVariationBlocks(host,node){
+    for(let i=1;i<node.children.length;i++){
+      const block=document.createElement('div'); block.className='variation-block';
+      renderVariationInline(block,node,node.children[i],0);
+      host.appendChild(block);
+    }
+  }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
-    const count=analysis.snapshots.length-1;
+    const count=analysisMainLine().length;
     const prevScroll=host.scrollTop;
     const nearBottom=host.scrollHeight-host.clientHeight-prevScroll<=40;
     const grew=count!==lastRenderedAnalysisMoveCount;
     host.innerHTML='';
-    for(let ply=1;ply<analysis.snapshots.length;ply+=2){
+    const line=analysisMainLine();
+    for(let i=0;i<line.length;i+=2){
+      const white=line[i], black=line[i+1];
       const row=document.createElement('div'); row.className='hrow';
-      const num=document.createElement('span'); num.className='num'; num.textContent=((ply+1)/2)+'.';
-      const white=analysis.snapshots[ply], black=analysis.snapshots[ply+1];
-      const w=moveCell(white&&white.san||'',ply,analysis.index===ply);
-      const b=moveCell(black&&black.san||'',ply+1,analysis.index===ply+1);
+      const num=document.createElement('span'); num.className='num'; num.textContent=(Math.floor(i/2)+1)+'.';
+      const w=white?analysisToken(white,white.san):document.createElement('span');
+      const b=black?analysisToken(black,black.san):document.createElement('span');
       row.append(num,w,b); host.appendChild(row);
+      if(white&&white.comment){ const n=analysisNote(white); if(n) host.appendChild(n); }
+      if(white&&white.children.length>1) renderVariationBlocks(host,white);
+      if(black&&black.comment){ const n=analysisNote(black); if(n) host.appendChild(n); }
+      if(black&&black.children.length>1) renderVariationBlocks(host,black);
     }
     host.scrollTop=(grew&&nearBottom)?host.scrollHeight:prevScroll;
     lastRenderedAnalysisMoveCount=count;
-    $('analysisStatus').textContent=analysis.index===0?'Başlangıç pozisyonu':'Hamle '+(analysis.index)+' / '+count;
+    const cur=analysisCurrent();
+    $('analysisStatus').textContent=!cur||cur.id==='root'?'Başlangıç pozisyonu':('Hamle '+(cur.ply||0));
   }
   function updateAnalysisEval(cp,mate){
     const label=evalLabel(cp,mate);
@@ -2357,23 +2482,23 @@
       renderAnalysisArrows();
     }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='—'; }
   }
-  function snapshotFromMove(fen,legalMoves,prev,san){
-    return {fen:fen,board:parseFENBoard(fen),legalMoves:legalMoves||[],
-      moves:(prev.moves||[]).concat(san?[san]:[]),
-      lastMove:prev.lastMove,san:san||''};
-  }
-  async function analysisMove(from,to,promo){
-    const snap=analysisSnap(); if(!snap) return;
+  async function analysisMove(from,to,promo,uciOverride){
+    const parent=analysisCurrent(); if(!parent||!analysis) return;
     analysisSelected=null;
+    const uci=uciOverride||(from+to+(promo||'')).toLowerCase();
+    const existing=analysisFindChild(parent,uci);
+    if(existing){ analysisGoto(existing.id); return; }
     try{
-      const d=await api('/api/analysis/move',{fen:snap.fen,from:from,to:to,promo:promo||''});
+      const body=uciOverride&&uciOverride.indexOf(':san:')===0
+        ?{fen:parent.fen,san:uciOverride.slice(5)}
+        :{fen:parent.fen,from:from,to:to,promo:promo||''};
+      const d=await api('/api/analysis/move',body);
       if(!d.ok){ toast(d.error||'Geçersiz hamle'); renderLiveBoard(); return; }
-      analysis.snapshots=analysis.snapshots.slice(0,analysis.index+1);
-      const prev=analysis.snapshots[analysis.index];
-      const next=snapshotFromMove(d.fen,d.legalMoves,prev,d.san);
-      next.lastMove={from:from,to:to};
-      analysis.snapshots.push(next); analysis.index++;
-      renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+      const node=analysisCreateNode(parent,{
+        fen:d.fen,legalMoves:d.legalMoves,san:d.san,
+        uci:d.uci||uci,lastMove:{from:from||d.uci.slice(0,2),to:to||d.uci.slice(2,4)}
+      });
+      analysisGoto(node.id);
     }catch(e){ toast('Hamle uygulanamadı'); renderLiveBoard(); }
   }
   async function handleAnalysisTap(sq){
@@ -2398,36 +2523,227 @@
     analysisSelected=null; renderLiveBoard();
   }
   function setAnalysisIndex(i){
+    // Kept for compatibility: interpret i as a ply in the main line.
     if(!analysis) return;
-    analysis.index=Math.max(0,Math.min(analysis.snapshots.length-1,i));
-    analysisSelected=null; renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+    const line=analysisMainLine();
+    analysisGoto(i<=0?'root':(line[Math.min(i,line.length)-1]||line[line.length-1]||analysisRoot()).id);
+  }
+  function analysisStepBack(){
+    const n=analysisCurrent(); if(!n||!n.parentId) return;
+    analysisGoto(n.parentId);
+  }
+  function analysisStepForward(){
+    const n=analysisCurrent(); if(!n||!n.children.length) return;
+    analysisGoto(n.children[0]);
+  }
+  function analysisStepEnd(){
+    let n=analysisCurrent(); if(!n) return;
+    while(n.children.length) n=analysisNode(n.children[0]);
+    analysisGoto(n.id);
   }
   async function resetLiveAnalysis(variant){
     const fen=await api('/api/analysis/move',{fen:'',from:'',to:''});
     const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const legal=fen&&fen.legalMoves||[];
-    analysis={variant:variant||'standard',startFen:start,pgn:'',index:0,
-      snapshots:[{fen:start,board:parseFENBoard(start),legalMoves:legal,moves:[],lastMove:null,san:''}]};
-    analysisLines=[]; updateAnalysisEval(0,0);
-    renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+    analysis={variant:variant||'standard',startFen:start,pgn:'',idSeq:0,
+      nodes:{root:{id:'root',parentId:null,san:'',uci:'',fen:start,
+        board:parseFENBoard(start),legalMoves:legal,lastMove:null,ply:0,color:'',
+        children:[],comment:'',nag:''}},
+      currentNodeId:'root'};
+    analysisLines=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
   }
-  async function loadLiveFromMoves(moves,variant,startFen,pgn){
+  async function analysisApplySAN(parent,san,meta){
+    try{
+      const cleanSan=String(san||'').replace(/[!?]+$/,'');
+      const d=await api('/api/analysis/move',{fen:parent.fen,san:cleanSan});
+      if(!d.ok) return null;
+      const node=analysisCreateNode(parent,{
+        fen:d.fen,legalMoves:d.legalMoves,san:d.san,uci:d.uci||'',
+        lastMove:{from:d.uci.slice(0,2),to:d.uci.slice(2,4)}
+      });
+      if(meta&&meta.comment) node.comment=meta.comment;
+      if(meta&&meta.nag) node.nag=meta.nag;
+      return node;
+    }catch(e){ return null; }
+  }
+  async function loadLiveFromMoves(moves,variant,startFen,pgn,parsedTree,savedTree,currentNodeId,idSeq){
     await resetLiveAnalysis(variant);
-    if(!moves||!moves.length) return;
-    for(const mv of moves){
-      const snap=analysisSnap();
-      try{
-        const d=await api('/api/analysis/move',{fen:snap.fen,from:mv.slice(0,2),to:mv.slice(2,4),promo:mv.slice(4)||''});
-        if(!d.ok) break;
-        const prev=analysis.snapshots[analysis.index];
-        const next=snapshotFromMove(d.fen,d.legalMoves,prev,d.san);
-        next.lastMove={from:mv.slice(0,2),to:mv.slice(2,4)};
-        analysis.snapshots.push(next); analysis.index++;
-      }catch(e){ break; }
+    if(savedTree&&savedTree.root){
+      analysis.nodes=JSON.parse(JSON.stringify(savedTree));
+      analysis.idSeq=idSeq||Object.keys(analysis.nodes).length;
+      analysis.currentNodeId=analysis.nodes[currentNodeId||'root']?currentNodeId:'root';
+      lastRenderedAnalysisMoveCount=-1;
+      analysisGoto(analysis.currentNodeId);
+      return;
+    }
+    if(startFen&&startFen!==analysis.startFen){
+      const init=await api('/api/analysis/move',{fen:startFen,from:'',to:''});
+      if(init&&init.ok){
+        analysis.startFen=init.fen;
+        const root=analysisRoot(); root.fen=init.fen; root.board=parseFENBoard(init.fen); root.legalMoves=init.legalMoves||[];
+      }
+    }
+    if(parsedTree&&parsedTree.length){
+      await analysisBuildTree(analysisRoot(),parsedTree);
+    }else if(moves&&moves.length){
+      let parent=analysisRoot();
+      for(const mv of moves){
+        const node=await analysisApplySAN(parent,mv);
+        if(!node) break;
+        parent=node;
+      }
     }
     analysis.pgn=pgn||'';
-    renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+    analysisGoto(analysisRoot().id);
   }
+  // ---- PGN variation/comment parsing and tree builders ----
+  function parsePgnTree(pgn){
+    const text=String(pgn||'').replace(/\r/g,'').split('\n').filter(l=>!l.trim().startsWith('[')).join('\n');
+    let i=0;
+    const readSeq=inVar=>{
+      const seq=[];
+      while(i<text.length){
+        if(/\s/.test(text[i])){ i++; continue; }
+        if(inVar&&text[i]===')'){ i++; break; }
+        if(text[i]==='('){ i++; const v=readSeq(true); if(seq.length&&v.length) seq[seq.length-1].variations.push(v); continue; }
+        if(text[i]==='{'){
+          const end=text.indexOf('}',i+1);
+          const c=end<0?text.slice(i+1):text.slice(i+1,end);
+          i=end<0?text.length:end+1;
+          if(seq.length) seq[seq.length-1].comment=(seq[seq.length-1].comment?seq[seq.length-1].comment+' ':'')+c.trim();
+          continue;
+        }
+        if(text[i]===';'){ while(i<text.length&&text[i]!=='\n') i++; continue; }
+        if(text[i]==='$'){
+          i++;
+          let num=''; while(i<text.length&&/\d/.test(text[i])){ num+=text[i]; i++; }
+          if(seq.length&&num) seq[seq.length-1].nag='$'+num;
+          continue;
+        }
+        const numMove=/^(\d+)\.(\.\.)?/.exec(text.slice(i));
+        if(numMove){ i+=numMove[0].length; continue; }
+        const result=/^(1-0|0-1|1\/2-1\/2|\*)/.exec(text.slice(i));
+        if(result){ i+=result[0].length; continue; }
+        const start=i;
+        while(i<text.length&&!/[\s(){}]/.test(text[i])) i++;
+        const tok=text.slice(start,i);
+        if(!tok){ i++; continue; }
+        if(/^[!?]+$/.test(tok)){ if(seq.length) seq[seq.length-1].nag=tok; continue; }
+        const embedded=tok.match(/[!?]+$/);
+        seq.push({san:tok,nag:embedded?embedded[0]:'',comment:'',variations:[]});
+      }
+      return seq;
+    };
+    return readSeq(false);
+  }
+  async function analysisBuildTree(parent,seq){
+    let cur=parent;
+    for(const item of seq){
+      const base=cur;
+      const clean=String(item.san||'').replace(/[!?]+$/,'');
+      const node=await analysisApplySAN(base,clean,{comment:item.comment,nag:item.nag});
+      if(!node) break;
+      for(const v of (item.variations||[])) await analysisBuildTree(base,v);
+      cur=node;
+    }
+  }
+  function pgnMoveText(node){
+    return node.san+(node.nag||'')+(node.comment?' {'+node.comment+'}':'');
+  }
+  function pgnLine(node,isFirst){
+    let out='',cur=node,first=isFirst;
+    while(cur){
+      if(first&&cur.color==='b') out+=Math.ceil(cur.ply/2)+'... ';
+      if(cur.color==='w') out+=Math.ceil(cur.ply/2)+'. ';
+      out+=pgnMoveText(cur)+' ';
+      for(let i=1;i<cur.children.length;i++){
+        const v=analysisNode(cur.children[i]);
+        if(v) out+='( '+pgnLine(v,true)+') ';
+      }
+      first=false;
+      cur=cur.children.length?analysisNode(cur.children[0]):null;
+    }
+    return out.trim();
+  }
+  function analysisToPGN(){
+    if(!analysis) return '';
+    const root=analysisRoot(), first=root.children.length?analysisNode(root.children[0]):null;
+    const tags=['[Event "Live Analysis"]','[Site "go-satranc"]','[Date "'+new Date().toISOString().slice(0,10)+'"]',
+      '[White "Analysis"]','[Black "Analysis"]','[Result "*"]'];
+    if(analysis.variant&&analysis.variant!=='standard') tags.push('[Variant "'+analysis.variant+'"]');
+    if(analysis.startFen&&analysis.startFen!=='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+      tags.push('[FEN "'+analysis.startFen+'"]');
+    return tags.join('\n')+'\n\n'+(first?pgnLine(first,true):'')+'\n';
+  }
+  function exportAnalysisPGN(){
+    const text=analysisToPGN();
+    const ta=$('analysisTreePgn'); if(ta) ta.value=text;
+    try{
+      navigator.clipboard.writeText(text).then(()=>toast('PGN kopyalandı')).catch(()=>toast('PGN hazır'));
+    }catch(e){ toast('PGN hazır'); }
+  }
+  async function importAnalysisPGN(){
+    const ta=$('analysisTreePgn');
+    const text=ta&&ta.value.trim()||'';
+    if(!text){ toast('Önce PGN yapıştırın'); return; }
+    const fen=pgnStartFen(text)||$('analysisFen').value.trim();
+    const tagVariant=/\[Variant\s+"([^"]+)"\]/i.exec(text);
+    const parsed=parsePgnTree(text);
+    await loadLiveFromMoves([],tagVariant?tagVariant[1]:($('variant').value||'standard'),fen,text,parsed);
+    toast('PGN yüklendi');
+  }
+
+  // ---- Move action bar ----
+  let analysisDraftNag='';
+  function renderAnalysisActionBar(){
+    const node=analysisCurrent(), root=!node||node.id==='root';
+    const note=$('analysisNoteBtn'), del=$('analysisDeleteBtn'), promo=$('analysisPromoteBtn');
+    if(note) note.disabled=root;
+    if(del) del.disabled=root;
+    if(promo) promo.hidden=root||!analysisIsSubvariation(node);
+    const editor=$('analysisNoteEditor');
+    if(editor&&analysisNoteEditorOpen&&root){ editor.hidden=true; analysisNoteEditorOpen=false; }
+  }
+  function toggleAnalysisNoteEditor(){
+    const node=analysisCurrent(); if(!node||node.id==='root') return;
+    const editor=$('analysisNoteEditor'); if(!editor) return;
+    analysisNoteEditorOpen=!analysisNoteEditorOpen;
+    editor.hidden=!analysisNoteEditorOpen;
+    if(analysisNoteEditorOpen){
+      analysisDraftNag=node.nag||'';
+      const input=$('analysisNoteInput'); if(input) input.value=node.comment||'';
+      editor.querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b.dataset.nag===analysisDraftNag));
+    }
+  }
+  function saveAnalysisNote(){
+    const node=analysisCurrent(); if(!node||node.id==='root') return;
+    const input=$('analysisNoteInput');
+    node.comment=input?input.value.trim():'';
+    node.nag=analysisDraftNag||'';
+    analysisNoteEditorOpen=false;
+    const editor=$('analysisNoteEditor'); if(editor) editor.hidden=true;
+    renderLiveMoves(); renderAnalysisActionBar(); toast('Not kaydedildi');
+  }
+  function deleteAnalysisMove(){
+    const node=analysisCurrent(); if(!node||!node.parentId) return;
+    const parent=analysisNode(node.parentId);
+    if(parent) parent.children=parent.children.filter(id=>id!==node.id);
+    const remove=id=>{
+      const n=analysisNode(id); if(!n) return;
+      n.children.forEach(remove); delete analysis.nodes[id];
+    };
+    remove(node.id);
+    analysisGoto(parent.id);
+    toast('Hamle silindi');
+  }
+  function promoteAnalysisVariation(){
+    const node=analysisCurrent(); if(!node||!node.parentId) return;
+    const parent=analysisNode(node.parentId); if(!parent||parent.children[0]===node.id) return;
+    parent.children=[node.id].concat(parent.children.filter(id=>id!==node.id));
+    renderLiveMoves(); renderAnalysisActionBar(); toast('Ana varyant yapıldı');
+  }
+
   function showAnalysisView(){
     showMenu();
     menuView.hidden=true; gameView.hidden=false;
@@ -2436,10 +2752,10 @@
     $('analysisView').hidden=false;
     mode='analysis';
   }
-  function openLiveAnalysis(moves,variant,startFen,pgn){
+  function openLiveAnalysis(moves,variant,startFen,pgn,tree,currentNodeId,idSeq){
     showAnalysisView();
     analysisOrientation='w'; analysisSelected=null;
-    if(moves&&moves.length) loadLiveFromMoves(moves,variant||'standard',startFen,pgn);
+    if(moves&&moves.length||tree) loadLiveFromMoves(moves,variant||'standard',startFen,pgn,null,tree,currentNodeId,idSeq);
     else resetLiveAnalysis(variant||'standard');
   }
   function closeLiveAnalysis(){
@@ -2466,8 +2782,9 @@
     if(!analysis) return;
     const rec={id:'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
       name:name,created:Date.now(),variant:analysis.variant||'standard',
-      startFen:analysis.startFen,pgn:analysis.pgn||'',
-      moves:analysis.snapshots.slice(1).map(s=>s.san).filter(Boolean)};
+      startFen:analysis.startFen,pgn:analysis.pgn||analysisToPGN(),
+      moves:analysisMainLine().map(n=>n.san).filter(Boolean),
+      tree:analysis.nodes,currentNodeId:analysis.currentNodeId,idSeq:analysis.idSeq};
     try{ await dbSet('saved_analyses',rec.id,rec); toast('Analiz kaydedildi'); $('analysisSaveName').value=''; renderSavedAnalyses(); }
     catch(e){ toast('Kaydedilemedi'); }
   }
@@ -2486,10 +2803,11 @@
       const row=document.createElement('div'); row.className='hrow';
       row.style.gridTemplateColumns='1fr auto';
       const info=document.createElement('span');
-      info.textContent=a.name+' · '+new Date(a.created).toLocaleDateString()+' · '+((a.moves||[]).length)+' hamle';
+      const moveCount=a.tree?Object.keys(a.tree).filter(k=>k!=='root').length:((a.moves||[]).length);
+      info.textContent=a.name+' · '+new Date(a.created).toLocaleDateString()+' · '+moveCount+' hamle';
       const actions=document.createElement('span');
       const load=document.createElement('button'); load.className='secondary small'; load.textContent='Yükle';
-      load.onclick=()=>openLiveAnalysis(a.moves,a.variant,a.startFen,a.pgn);
+      load.onclick=()=>openLiveAnalysis(a.moves,a.variant,a.startFen,a.pgn,a.tree,a.currentNodeId,a.idSeq);
       const ren=document.createElement('button'); ren.className='secondary small'; ren.textContent='Yeniden Adlandır';
       ren.onclick=async()=>{
         const v=prompt('Yeni ad:',a.name); if(!v||!v.trim()) return;
@@ -4129,9 +4447,9 @@
   });
   $('analysisLoadLiveBtn').addEventListener('click',()=>{
     const raw=$('analysisPgn').value.trim(), fen=$('analysisFen').value.trim();
-    const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):
-      (raw?extractPgnMoves(raw):[]);
-    openLiveAnalysis(moves,$('variant').value||'standard',fen,raw);
+    const moves=raw.includes(',')?raw.split(',').map(s=>s.trim()).filter(Boolean):[];
+    const tree=(raw&&!raw.includes(','))?parsePgnTree(raw):null;
+    openLiveAnalysis(moves,$('variant').value||'standard',fen,raw,tree&&tree.length?tree:null);
   });
   $('analysisRunBtn').addEventListener('click',()=>{
     const raw=$('analysisPgn').value.trim();
@@ -4140,10 +4458,10 @@
   });
   $('analysisArchiveBtn').addEventListener('click',loadArchivedAnalysis);
   $('analysisMenuBtn').addEventListener('click',closeLiveAnalysis);
-  $('analysisFirstBtn').addEventListener('click',()=>setAnalysisIndex(0));
-  $('analysisPrevBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.index-1:0));
-  $('analysisNextBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.index+1:0));
-  $('analysisLastBtn').addEventListener('click',()=>setAnalysisIndex(analysis?analysis.snapshots.length-1:0));
+  $('analysisFirstBtn').addEventListener('click',()=>analysisGoto('root'));
+  $('analysisPrevBtn').addEventListener('click',analysisStepBack);
+  $('analysisNextBtn').addEventListener('click',analysisStepForward);
+  $('analysisLastBtn').addEventListener('click',analysisStepEnd);
   $('analysisResetBtn').addEventListener('click',()=>resetLiveAnalysis(analysis?analysis.variant:'standard'));
   $('analysisSettingsBtn').addEventListener('click',()=>{
     const p=$('analysisSettingsPanel'); if(!p) return;
@@ -4156,6 +4474,25 @@
   $('analysisArrowsCycleBtn').addEventListener('click',()=>{ analysisArrows=(analysisArrows+1)%4; applyArrowPreference(); });
   $('analysisSoundBtn').addEventListener('click',toggleAnalysisSound);
   $('analysisSaveBtn').addEventListener('click',saveNamedAnalysis);
+  $('analysisNoteBtn').addEventListener('click',toggleAnalysisNoteEditor);
+  $('analysisDeleteBtn').addEventListener('click',deleteAnalysisMove);
+  $('analysisPromoteBtn').addEventListener('click',promoteAnalysisVariation);
+  $('analysisNoteSaveBtn').addEventListener('click',saveAnalysisNote);
+  $('analysisNoteCancelBtn').addEventListener('click',()=>{
+    analysisNoteEditorOpen=false; const ed=$('analysisNoteEditor'); if(ed) ed.hidden=true;
+  });
+  $('analysisNagClearBtn').addEventListener('click',()=>{
+    analysisDraftNag='';
+    $('analysisNoteEditor').querySelectorAll('[data-nag]').forEach(b=>b.classList.remove('active'));
+  });
+  $('analysisNoteEditor').querySelectorAll('[data-nag]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      analysisDraftNag=btn.dataset.nag;
+      $('analysisNoteEditor').querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b===btn));
+    });
+  });
+  $('analysisPgnImportBtn').addEventListener('click',importAnalysisPGN);
+  $('analysisPgnExportBtn').addEventListener('click',exportAnalysisPGN);
   renderEcoStats();
   $('reviewLast').addEventListener('click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   $('reviewToggle').addEventListener('click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });

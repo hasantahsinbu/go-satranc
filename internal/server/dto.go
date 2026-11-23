@@ -372,6 +372,7 @@ type AnalysisMoveRequest struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
 	Promo   string `json:"promo"`
+	SAN     string `json:"san,omitempty"`
 	Variant string `json:"variant,omitempty"`
 }
 
@@ -380,6 +381,7 @@ type AnalysisMoveResponse struct {
 	Error      string     `json:"error,omitempty"`
 	FEN        string     `json:"fen"`
 	SAN        string     `json:"san,omitempty"`
+	UCI        string     `json:"uci,omitempty"`
 	LegalMoves []MoveJSON `json:"legalMoves"`
 }
 
