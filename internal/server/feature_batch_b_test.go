@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestAnalyzeEndpoint(t *testing.T) {
@@ -132,5 +133,22 @@ func TestBestOfSeriesState(t *testing.T) {
 	st, _ := mgr.Rooms().Snapshot(rr.RoomID, rr.ClientID)
 	if st.Game.Series == nil || st.Game.Series.BestOf != 3 || st.Game.Series.Target != 2 {
 		t.Fatalf("missing series state: %+v", st.Game.Series)
+	}
+}
+
+func TestBerserkOnlyAffectsClaimingSideIncrement(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	g, id := mgr.Create(Settings{BaseSeconds: 180, IncrementSeconds: 2, TimeControl: "3+2", Difficulty: "easy"})
+	rec := postJSON(t, h, "/api/games/"+id+"/berserk", `{"color":"w"}`)
+	var resp SuccessResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK {
+		t.Fatalf("berserk failed: %v %s", err, rec.Body.String())
+	}
+	g.mu.Lock()
+	whiteInc, blackInc := g.clock.Increments[0], g.clock.Increments[1]
+	g.mu.Unlock()
+	if whiteInc != 0 || blackInc != 2*time.Second {
+		t.Fatalf("berserk increments: white=%v black=%v", whiteInc, blackInc)
 	}
 }

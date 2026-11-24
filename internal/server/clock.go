@@ -15,12 +15,12 @@ func colorIndex(c chess.Color) int {
 
 // Clock is server-authoritative: the clock of Active is charged in real time.
 type Clock struct {
-	Base      time.Duration
-	Increment time.Duration
-	Remaining [2]time.Duration
-	Active    chess.Color
-	LastTick  time.Time
-	Running   bool
+	Base       time.Duration
+	Increments [2]time.Duration
+	Remaining  [2]time.Duration
+	Active     chess.Color
+	LastTick   time.Time
+	Running    bool
 }
 
 // newClockFromSeconds builds a clock from arbitrary base/increment values.
@@ -29,10 +29,10 @@ func newClockFromSeconds(baseSeconds, incrementSeconds int) Clock {
 	base := time.Duration(baseSeconds) * time.Second
 	inc := time.Duration(incrementSeconds) * time.Second
 	c := Clock{
-		Base:      base,
-		Increment: inc,
-		Active:    chess.White,
-		LastTick:  time.Now(),
+		Base:       base,
+		Increments: [2]time.Duration{inc, inc},
+		Active:     chess.White,
+		LastTick:   time.Now(),
 	}
 	if base > 0 {
 		c.Remaining[0] = base
@@ -138,9 +138,9 @@ func (g *Game) abort() {
 
 func (g *Game) switchClock() {
 	// g.pos.STM has already flipped, so Active still identifies the mover.
-	if g.clock.Increment > 0 {
-		i := colorIndex(g.clock.Active)
-		g.clock.Remaining[i] += g.clock.Increment
+	i := colorIndex(g.clock.Active)
+	if g.clock.Increments[i] > 0 {
+		g.clock.Remaining[i] += g.clock.Increments[i]
 	}
 	g.clock.Active = g.pos.STM
 	g.clock.LastTick = time.Now()

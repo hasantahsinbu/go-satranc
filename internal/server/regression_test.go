@@ -174,7 +174,7 @@ func TestCustomTimeControlWithIncrement(t *testing.T) {
 		t.Fatal("game missing")
 	}
 	g.mu.Lock()
-	base, inc := g.clock.Base, g.clock.Increment
+	base, inc := g.clock.Base, g.clock.Increments[0]
 	g.mu.Unlock()
 	if base != 180*time.Second || inc != 2*time.Second {
 		t.Fatalf("wrong custom clock: base=%v inc=%v", base, inc)
@@ -185,7 +185,7 @@ func TestCustomTimeControlWithIncrement(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &preset)
 	g2, _ := mgr.Get(preset.ID)
 	g2.mu.Lock()
-	inc2 := g2.clock.Increment
+	inc2 := g2.clock.Increments[0]
 	g2.mu.Unlock()
 	if inc2 != 2*time.Second {
 		t.Fatalf("preset 3+2 did not map increment: %v", inc2)

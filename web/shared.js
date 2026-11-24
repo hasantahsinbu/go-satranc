@@ -1696,7 +1696,7 @@
     }
     if(state.status!=='playing'){
       queuedPremove=null; premoveFrom=null;
-      if(!promoModal.hidden) closePromo();
+      if(promoModal&&!promoModal.hidden) closePromo();
     }
     const active=state.turn==='w'?'White':'Black';
     if(state.status==='playing'){
@@ -1768,23 +1768,22 @@
     });
   }
   function setDock(postGame){
-    $('inGameControls').classList.toggle('active',!postGame);
-    $('postGameControls').classList.toggle('active',postGame);
+    const ing=$('inGameControls'), post=$('postGameControls');
+    if(ing) ing.classList.toggle('active',!postGame);
+    if(post) post.classList.toggle('active',postGame);
   }
   function showOutcome(){
     if(!state) return;
-    $('outcomeText').textContent=outcomeLabel(state);
+    const ot=$('outcomeText'); if(ot) ot.textContent=outcomeLabel(state);
     const strip=$('outcomeStrip');
-    strip.classList.toggle('finished',state.status!=='draw');
-    strip.classList.toggle('draw',state.status==='draw');
+    if(strip){ strip.classList.toggle('finished',state.status!=='draw'); strip.classList.toggle('draw',state.status==='draw'); }
     setDock(true);
-    $('analyzePostBtn').hidden=false;
+    const ap=$('analyzePostBtn'); if(ap) ap.hidden=false;
     if(reviewSnapshots.length&&!viewState) setReviewIndex(reviewSnapshots.length-1);
   }
   function resetOutcome(){
-    $('outcomeText').textContent=(state&&state.turn==='b'?'Black':'White')+' to move';
-    const strip=$('outcomeStrip');
-    strip.classList.remove('finished','draw');
+    const ot=$('outcomeText'); if(ot) ot.textContent=(state&&state.turn==='b'?'Black':'White')+' to move';
+    const strip=$('outcomeStrip'); if(strip) strip.classList.remove('finished','draw');
     setDock(false);
   }
 
@@ -2603,7 +2602,7 @@
     clearInterval(puzzleRush.timer);
     saveRushScore(puzzleRush.score);
     toast('Puzzle Rush ended · '+puzzleRush.score+' points');
-    puzzleRush=null; renderRush();
+    puzzleRush=null; puzzle=null; renderRush();
   }
   function startPuzzleRush(){
     puzzleRush={started:Date.now(),score:0,strikes:0,streak:0,timer:null};
@@ -2693,7 +2692,7 @@
       if(!d.correct){
         if(puzzleRush){
           puzzleRush.strikes++; puzzleRush.streak=0; renderRush();
-          if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); returnToMenu(); return; }
+          if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); return; }
         }
         toast('Not the move — try again'); renderBoard(); return;
       }

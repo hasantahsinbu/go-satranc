@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -257,7 +258,7 @@ func (g *Game) Berserk(color chess.Color) error {
 	}
 	idx := colorIndex(color)
 	g.clock.Remaining[idx] /= 2
-	g.clock.Increment = 0
+	g.clock.Increments[idx] = 0
 	if color == chess.White {
 		g.berserkWhite = true
 	} else {
@@ -333,6 +334,24 @@ func (g *Game) applyMove(m chess.Move) bool {
 	return true
 }
 
+// legalAIMove verifies that mv is legal in pos and falls back to a safe legal
+// move when the engine returns nothing usable. The bot must never stall.
+func legalAIMove(pos *chess.Position, mv chess.Move) (chess.Move, bool) {
+	if mv != (chess.Move{}) {
+		for _, legal := range chess.GenerateLegalMoves(pos) {
+			if legal == mv {
+				return mv, true
+			}
+		}
+		log.Printf("ai: illegal engine move %s%s in %s; falling back", chess.SquareName(mv.From), chess.SquareName(mv.To), pos.FEN())
+	}
+	moves := chess.GenerateLegalMoves(pos)
+	if len(moves) == 0 {
+		return chess.Move{}, false
+	}
+	return moves[0], true
+}
+
 // maybeStartAI plays a book move instantly or spawns the engine search on a
 // cloned position. The caller must hold g.mu.
 func (g *Game) maybeStartAI() {
@@ -341,22 +360,26 @@ func (g *Game) maybeStartAI() {
 	}
 	posCopy := g.pos.Clone()
 	if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
-		g.opening = info
-		g.applyMove(mv)
-		g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
-		return
+		if valid, legal := legalAIMove(&posCopy, mv); legal {
+			g.opening = info
+			g.applyMove(valid)
+			g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+			return
+		}
 	}
 	if mv, ok := ai.BookMove(posCopy); ok {
-		g.applyMove(mv)
-		g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
-		return
+		if valid, legal := legalAIMove(&posCopy, mv); legal {
+			g.applyMove(valid)
+			g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+			return
+		}
 	}
 	level := g.level
 	gen := g.gen
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), level.TimeBudget+time.Second)
 	g.aiCancel = cancel
 	go func() {
 		deadline := time.Now().Add(level.TimeBudget)
@@ -371,7 +394,12 @@ func (g *Game) maybeStartAI() {
 		}
 		eval := ai.FromScore(res.Score, posCopy.STM)
 		g.evalCache[posCopy.Hash] = eval
-		g.applyMove(res.Move)
+		mv, legal := legalAIMove(&posCopy, res.Move)
+		if !legal {
+			log.Printf("ai: no legal reply in %s", posCopy.FEN())
+			return
+		}
+		g.applyMove(mv)
 		// applyMove already queues a fresh evaluation for the new position;
 		// storing the pre-move score here would mislabel the eval bar.
 	}()
@@ -470,7 +498,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 		Black:     g.clock.Remaining[1].Milliseconds(),
 		Active:    colorName(g.clock.Active),
 		ServerNow: now.UnixNano(),
-		Unlimited: g.clock.Base == 0 && g.clock.Increment == 0,
+		Unlimited: g.clock.Base == 0 && g.clock.Increments[0] == 0 && g.clock.Increments[1] == 0,
 		Running:   g.clock.Running,
 	}
 	if !g.result.Over && g.pos.STM == viewer {
