@@ -111,8 +111,11 @@
         </label>
         <button id="analysisFlipBtn" class="secondary small" style="margin-top:6px">Tahtayı Çevir</button>
         <div class="divider"></div>
-        <label>Analizi Kaydet (Ad Vererek)<input id="analysisSaveName" type="text" maxlength="60" placeholder="Açılış Hazırlığım"></label>
-        <button id="analysisSaveBtn" class="secondary small" style="margin-top:6px">Kaydet</button>
+        <label>Analizi Kaydet<input id="analysisSaveNameInput" type="text" maxlength="60" placeholder="Analiz adı girin..."></label>
+        <div class="row" style="margin-top:6px">
+          <button id="analysisSaveBtn" class="small">Analizi Kaydet</button>
+          <button id="analysisOverwriteBtn" class="secondary small" hidden>Üzerine Yaz</button>
+        </div>
         <div class="divider"></div>
         <label>PGN / Varyasyonlar<input id="analysisTreePgn" type="text" placeholder="PGN yapıştırın veya dışa aktarın"></label>
         <div class="row">
@@ -121,7 +124,7 @@
         </div>
         <div class="divider"></div>
         <h3>Kayıtlı Analizler</h3>
-        <div id="savedAnalysesList" class="muted">Henüz kayıt yok</div>
+        <div id="savedAnalysesList" class="muted">Henüz kayıtlı analiz yok</div>
       </div>
       <div id="analysisActionBar" class="analysis-action-bar">
         <button id="analysisNoteBtn" class="secondary small" disabled>Not Ekle / Düzenle</button>

@@ -296,6 +296,7 @@
     analysisGoto(n.id);
   }
   async function resetLiveAnalysis(variant){
+    clearLoadedIdentity();
     const fen=await api('/api/analysis/move',{fen:'',from:'',to:'',variant:variant||'standard'});
     const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const legal=fen&&fen.legalMoves||[];
@@ -532,45 +533,108 @@
     syncSoundToggle(); scheduleSave();
     toast(appearance.muted?'Ses kapalı':'Ses açık');
   }
-  async function saveNamedAnalysis(){
-    const name=($('analysisSaveName').value||'').trim();
-    if(!name){ toast('Analiz için bir ad girin'); return; }
-    if(!analysis) return;
-    const rec={id:'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
-      name:name,created:Date.now(),variant:analysis.variant||'standard',
-      startFen:analysis.startFen,pgn:analysisToPGN(),
-      moves:analysisMainLine().map(n=>n.san).filter(Boolean),
-      tree:analysis.nodes,currentNodeId:analysis.currentNodeId,idSeq:analysis.idSeq};
-    try{ await dbSet('saved_analyses',rec.id,rec); toast('Analiz kaydedildi'); $('analysisSaveName').value=''; renderSavedAnalyses(); }
-    catch(e){ toast('Kaydedilemedi'); }
+  let analysisLoadedId=null, analysisLoadedName='';
+
+  async function saveNamedAnalysisRecord(record){
+    await dbSet('saved_analyses',record.id,record);
   }
-  async function renderSavedAnalyses(){
-    const host=$('savedAnalysesList'); if(!host) return;
+  async function listNamedAnalyses(){
     let all=[];
     try{
       const db=await openThemeDB();
       if(db) all=await idbDone(db.transaction('saved_analyses','readonly').objectStore('saved_analyses').getAll());
       else all=Array.from(dbFallback.saved_analyses.values());
-    }catch(e){ host.textContent='Liste alınamadı'; return; }
-    if(!all.length){ host.textContent='Henüz kayıt yok'; return; }
-    all.sort((a,b)=>b.created-a.created);
+    }catch(e){ return []; }
+    all.sort((a,b)=>(b.updatedAt||b.created||0)-(a.updatedAt||a.created||0));
+    return all;
+  }
+  async function renameNamedAnalysis(id,newName){
+    const rec=await dbGet('saved_analyses',id);
+    if(!rec) return false;
+    rec.name=newName; rec.updatedAt=Date.now();
+    await dbSet('saved_analyses',id,rec);
+    return true;
+  }
+  async function deleteNamedAnalysis(id){
+    await dbDelete('saved_analyses',id);
+  }
+  function analysisTreeSnapshot(){
+    return JSON.parse(JSON.stringify(analysis.nodes||{}));
+  }
+  function analysisMoveCount(){
+    const t=analysis.nodes||{};
+    return Object.keys(t).filter(k=>k!=='root').length;
+  }
+  function applyLoadedIdentity(id,name){
+    analysisLoadedId=id||null; analysisLoadedName=name||'';
+    const input=$('analysisSaveNameInput'); if(input) input.value=analysisLoadedName;
+    const overwrite=$('analysisOverwriteBtn'); if(overwrite) overwrite.hidden=!analysisLoadedId;
+  }
+  function clearLoadedIdentity(){
+    analysisLoadedId=null; analysisLoadedName='';
+    const overwrite=$('analysisOverwriteBtn'); if(overwrite) overwrite.hidden=true;
+  }
+  async function saveNamedAnalysis(overwrite){
+    if(!analysis) return;
+    const input=$('analysisSaveNameInput');
+    const name=((input&&input.value)||'').trim()||analysisLoadedName||'';
+    if(!name){ toast('Analiz için bir ad girin'); return; }
+    const id=(overwrite&&analysisLoadedId)||'an:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
+    const record={
+      id:id,name:name,variant:analysis.variant||'standard',
+      startFen:analysis.startFen,pgn:analysisToPGN(),
+      tree:analysisTreeSnapshot(),currentNodeId:analysis.currentNodeId,idSeq:analysis.idSeq,
+      moveCount:analysisMoveCount(),created:(await dbGet('saved_analyses',id))?.created||Date.now(),
+      updatedAt:Date.now()
+    };
+    try{
+      await saveNamedAnalysisRecord(record);
+      applyLoadedIdentity(id,name);
+      toast(overwrite&&analysisLoadedId?'Analiz güncellendi':'Analiz kaydedildi');
+      renderSavedAnalyses();
+    }catch(e){ toast('Kaydedilemedi'); }
+  }
+  function formatSavedDate(ts){
+    try{ return new Date(ts||0).toLocaleString(); }catch(e){ return ''; }
+  }
+  async function loadSavedAnalysis(a){
+    if(!a) return;
+    const oldTree=a.tree&&a.tree.root?a.tree:null;
+    await loadLiveFromMoves(a.moves||[],a.variant||'standard',a.startFen||a.fen||'',a.pgn||'',null,oldTree,a.currentNodeId,a.idSeq);
+    applyLoadedIdentity(a.id,a.name);
+    renderLiveBoard(); renderLiveMoves(); scheduleAnalysis();
+    toast('Analiz yüklendi: '+a.name);
+  }
+  async function renderSavedAnalyses(){
+    const host=$('savedAnalysesList'); if(!host) return;
+    const all=await listNamedAnalyses();
+    if(!all.length){ host.textContent='Henüz kayıtlı analiz yok'; return; }
     host.innerHTML='';
     all.forEach(a=>{
       const row=document.createElement('div'); row.className='hrow';
       row.style.gridTemplateColumns='1fr auto';
       const info=document.createElement('span');
-      const moveCount=a.tree?Object.keys(a.tree).filter(k=>k!=='root').length:((a.moves||[]).length);
-      info.textContent=a.name+' · '+new Date(a.created).toLocaleDateString()+' · '+moveCount+' hamle';
+      const count=a.moveCount!==undefined?a.moveCount:
+        (a.tree?Object.keys(a.tree).filter(k=>k!=='root').length:((a.moves||[]).length));
+      info.textContent=a.name+' · ['+(a.variant||'standard')+'] · '+count+' hamle · '+formatSavedDate(a.updatedAt||a.created);
       const actions=document.createElement('span');
       const load=document.createElement('button'); load.className='secondary small'; load.textContent='Yükle';
-      load.onclick=()=>openLiveAnalysis(a.moves,a.variant,a.startFen,a.pgn,a.tree,a.currentNodeId,a.idSeq);
-      const ren=document.createElement('button'); ren.className='secondary small'; ren.textContent='Yeniden Adlandır';
+      load.onclick=()=>loadSavedAnalysis(a);
+      const ren=document.createElement('button'); ren.className='secondary small'; ren.textContent='Ad Değiştir';
       ren.onclick=async()=>{
-        const v=prompt('Yeni ad:',a.name); if(!v||!v.trim()) return;
-        a.name=v.trim(); await dbSet('saved_analyses',a.id,a); renderSavedAnalyses();
+        const v=prompt('Yeni analiz adı:',a.name);
+        if(!v||!v.trim()) return;
+        if(await renameNamedAnalysis(a.id,v.trim())){
+          if(analysisLoadedId===a.id) applyLoadedIdentity(a.id,v.trim());
+          toast('Ad güncellendi'); renderSavedAnalyses();
+        }else toast('Analiz bulunamadı');
       };
       const del=document.createElement('button'); del.className='secondary small'; del.textContent='Sil';
-      del.onclick=async()=>{ await dbDelete('saved_analyses',a.id); renderSavedAnalyses(); };
+      del.onclick=async()=>{
+        await deleteNamedAnalysis(a.id);
+        if(analysisLoadedId===a.id) clearLoadedIdentity();
+        toast('Analiz silindi'); renderSavedAnalyses();
+      };
       actions.append(load,ren,del); row.append(info,actions); host.appendChild(row);
     });
   }
@@ -655,7 +719,8 @@
     on('analysisFlipCompactBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate); });
     on('analysisArrowsCycleBtn','click',()=>{ analysisArrows=(analysisArrows+1)%4; applyArrowPreference(); });
     on('analysisSoundBtn','click',toggleAnalysisSound);
-    on('analysisSaveBtn','click',saveNamedAnalysis);
+    on('analysisSaveBtn','click',()=>saveNamedAnalysis(false));
+    on('analysisOverwriteBtn','click',()=>saveNamedAnalysis(true));
     on('analysisNoteBtn','click',toggleAnalysisNoteEditor);
     on('analysisDeleteBtn','click',deleteAnalysisMove);
     on('analysisPromoteBtn','click',promoteAnalysisVariation);

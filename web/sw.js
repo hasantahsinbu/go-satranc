@@ -1,4 +1,4 @@
-const CACHE='go-satranc-v13';
+const CACHE='go-satranc-v14';
 const PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
   self.skipWaiting();
