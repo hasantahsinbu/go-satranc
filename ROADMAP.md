@@ -307,7 +307,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 
 - Security headers: CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, HSTS — DONE (P7-02); Permissions-Policy added as well.
 - Audit logging for auth-relevant actions — DONE (P7-04); JSON log lines redact passwords, tokens and keys recursively.
-- Remove checked-in `satranc` binary and add `.gitignore`.
+- Remove checked-in `satranc` binary and add `.gitignore` — DONE (P7-05); local binary retained but untracked.
 - Secret scanning and dependency scanning in CI.
 - Load testing and abuse-case testing — DONE (P7-01); burst results recorded in `docs/BENCHMARKS.md`.
 
@@ -431,7 +431,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P7-02 | Security headers/CSP — DONE `[R]` (3fa6e66) | High | Small | None | `internal/server/security.go`, `security_headers_test.go`, `main.go`, `main_test.go` | `[R]` header tests on all pages + full embedded-handler smoke | CSP, `nosniff`, `DENY`, Referrer-Policy, Permissions-Policy everywhere; HSTS only for TLS/`https`; same-origin scripts, inline styles, Web Audio, IndexedDB and `/sw.js` unaffected | SW/CDN |
 | P7-03 | Graceful shutdown/drain — DONE `[R]` (85c6ef8) | High | Medium | P3 | `main.go`, `internal/server/evaluator.go`, `internal/server/manager.go`, `shutdown_test.go`, `main_test.go` | `[R]` worker-exit, idempotent evaluator stop and flush/restart tests | SIGINT/SIGTERM drains HTTP then stops sweep/clock/janitor tickers and evaluator workers; all live games/arenas flushed before exit | In-flight games |
 | P7-04 | Observability — DONE `[R]` (2e78239) | Medium | Large | P3 | `internal/server/observability.go`, `observability_test.go`, `main.go`, `accounts.go` | `[R]` redaction, counter and endpoint integration tests | JSON log lines with recursive credential redaction; `/healthz` and `/api/metrics` expose uptime, active games/rooms/arenas and request/status counters | Data volume |
-| P7-05 | Secret removal and release hygiene | High | Medium | All | CI, docs, `.gitignore` | Secret scan | Binary removed from VCS; tags/release notes created | Rollback |
+| P7-05 | Secret removal and release hygiene — DONE `[R]` | High | Medium | All | `.gitignore`, `README.md`, `release_hygiene_test.go` | `[R]` ignore/untrack and secret-scan tests | `satranc` and `/data/` ignored; binary removed from index but kept locally; zero hardcoded secret patterns; comprehensive README added (tag in P7-06) | Rollback |
 | P7-06 | Release hardening | High | Medium | All | CI, docs | Full gate | Versioned release with rollback tag | Rollback |
 
 ---
