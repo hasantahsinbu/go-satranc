@@ -59,7 +59,7 @@ Commit examples:
 
 | ID | Task | Status | Pri | Deps | Regression test / evidence | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
-| P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | pending |
+| P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | c7a422c |
 | P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | 5775600 |
 | P0-03 | Record baseline profiles | DONE | High | P0-02 | `[R]` benchmark output stored in `docs/BENCHMARKS.md` | Numbers stored with date/machine/commit | Complete | 94219cc |
 | P0-04 | CI test/vet/build/race skeleton | DONE | High | P0-01 | `[A]` CI config added; local make gates pass | `make test vet js-check build` passed; `make -n ci` valid; race job present | Complete | 97b2185 |
@@ -73,9 +73,9 @@ Commit examples:
 | P1-03 | Atomic series transition | DONE | Critical | P1-01, P1-02 | `[S]` race harness + non-race deadlock test | `room.mu` held throughout transition | `[S]` | Complete | 3bf6b2c |
 | P1-04 | Swap seat colors in Bo3/Bo5 | DONE | Critical | P1-03 | `[R]` state test reproduced unswapped seats | Both seats have correct colors and legal-move views after swap | `[R]` | Complete | 3bf6b2c |
 | P1-05 | Unified finish bookkeeping | DONE | Critical | P1-03 | `[R]` timeout hook test reproduced missing notification | Moves/actions/timeouts notify hooks exactly once | `[R]` | Complete | 2bf0e00 |
-| P1-06 | Draw precedence + 75-move rule | TODO | Critical | None | Mate-at-100 and 149/150-ply tests | Mate wins; 150 plies draw | `[S]` | Pending | — |
-| P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
-| P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
+| P1-06 | Draw precedence + 75-move rule | DONE | Critical | None | `[R]` HTTP/AI tests reproduced draw-before-mate and 50-move auto draw | Mate wins at 100; 150 plies draw; 100 claimable, not automatic | `[R]` | Complete | b8a0a20 |
+| P1-07 | Variant-aware terminal rules | DONE | High | P1-06 | `[R]` HTTP test reproduced bare-king KOTH auto-draw | KOTH bare kings not auto-drawn; Atomic bare kings remain drawn | `[R]` | Complete | 9a171e5 |
+| P1-08 | Timeouts invoke hooks; janitor order | DONE | High | P1-05 | `[R]` timeout hook test reproduced missing notification | Timeout hooks invoked; arena Tick runs before room expiry cleanup | `[R]` | Complete | 2bf0e00 |
 | P1-09 | Reset berserk flags | DONE | Medium | None | `[R]` `TestRematchClearsBerserkFlags` reproduced stale flags | New game starts fresh eligibility | `[R]` | Complete | be2b7e2 |
 | P1-10 | Request cancellation for analysis/eval | DONE | High | None | `[R]` canceled-context HTTP test reproduced long-running work | Cancelled requests return 499 promptly; search workers receive context | `[R]` | Complete | b46e2f2 |
 | P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
