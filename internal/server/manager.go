@@ -29,6 +29,7 @@ type Manager struct {
 	accounts  *AccountService
 	ratings   *RatingService
 	match     *MatchmakingService
+	metrics   *Metrics
 }
 
 func NewManager() *Manager {
@@ -50,6 +51,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		mode:      mode,
 		ablyKey:   ablyKey,
 		match:     NewMatchmakingService(),
+		metrics:   NewMetrics(),
 	}
 	m.rooms = NewRoomManager(t)
 	m.arenas = NewArenaManager(t, m.rooms)
@@ -316,7 +318,17 @@ func (m *Manager) Accounts() *AccountService        { return m.accounts }
 func (m *Manager) Ratings() *RatingService          { return m.ratings }
 func (m *Manager) Matchmaking() *MatchmakingService { return m.match }
 func (m *Manager) MatchQueue() *matchmaking.Queue   { return m.match.queue }
-func (m *Manager) Store() storage.Store             { return m.store }
+func (m *Manager) Metrics() *Metrics                { return m.metrics }
+
+func (m *Manager) GameCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.games)
+}
+
+func (m *Manager) RoomCount() int       { return m.rooms.Count() }
+func (m *Manager) ArenaCount() int      { return m.arenas.Count() }
+func (m *Manager) Store() storage.Store { return m.store }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store

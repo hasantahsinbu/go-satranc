@@ -196,6 +196,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleBerserk(w, r, mgr)
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
 			handleConfig(w, mgr)
+		case r.URL.Path == "/api/metrics" && r.Method == http.MethodGet:
+			handleMetrics(w, r, mgr)
 		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:
 			handleAblyToken(w, r, mgr)
 		case r.URL.Path == "/api/room/create" && r.Method == http.MethodPost:

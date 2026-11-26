@@ -129,6 +129,7 @@ func startBackground(ctx context.Context, mgr *server.Manager) <-chan struct{} {
 // newHandler builds the full HTTP handler including browser security headers.
 func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("/healthz", server.HealthzHandler(mgr))
 	mux.HandleFunc("/puzzles.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ai.Puzzles)
@@ -149,5 +150,5 @@ func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
 	})
 	mux.Handle("/", server.NewWebRouter(assets))
 	mux.Handle("/api/", server.APIHandler(mgr))
-	return server.SecurityHeaders(mux)
+	return server.SecurityHeaders(mgr.Metrics().Middleware(mux))
 }

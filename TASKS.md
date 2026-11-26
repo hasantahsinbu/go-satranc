@@ -152,7 +152,7 @@ Commit examples:
 | P7-01 | Load/abuse tests for rate limits | DONE | High | P1-13 | `[R]` `TestRateLimitBurstPerIPEnforcesStrictBudget` + `TestRateLimitBurstIsolatesDistinctIPsAndCredentials` | 30/200 budget under concurrent burst; JSON 429 + `Retry-After`; metrics in `docs/BENCHMARKS.md` | Complete | cbb6151 |
 | P7-02 | Security headers/CSP | DONE | High | None | `[R]` `TestSecurityHeadersOnAllPages` + `TestSecurityHeadersOnEmbeddedPages` | CSP/nosniff/DENY/Referrer/Permissions on all pages; HSTS only on secure; SW and same-origin JS unaffected | Complete | 3fa6e66 |
 | P7-03 | Graceful shutdown/drain | DONE | High | P3 | `[R]` `TestManagerFlushPersistsLiveGamesAndArenas` + `TestBackgroundWorkersStopOnCancel` + `TestEvaluatorWorkersExitOnStop` | Context-driven ticker shutdown, evaluator drain, full state flush before exit | Complete | 85c6ef8 |
-| P7-04 | Observability | TODO | Medium | P3 | Integration tests | Structured logs/metrics; no secrets | Pending | — |
+| P7-04 | Observability | DONE | Medium | P3 | `[R]` `TestStructuredLogRedactsSecrets` + `TestHealthAndMetricsEndpoints` | Redacted JSON logs; `/healthz` and `/api/metrics` with uptime, live counts and request counters | Complete | pending |
 | P7-05 | Secret removal/release hygiene | TODO | High | All | Secret scan | Binary removed; tags created | Pending | — |
 | P7-06 | Release hardening | TODO | High | All | Full gate | Versioned release with rollback | Pending | — |
 

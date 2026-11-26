@@ -253,6 +253,7 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeAuthError(w, err)
 		return
 	}
+	LogEvent("info", "auth.register", map[string]any{"username": user.Username})
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 
@@ -270,6 +271,7 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeAuthError(w, err)
 		return
 	}
+	LogEvent("info", "auth.login", map[string]any{"username": user.Username})
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 
@@ -303,10 +305,14 @@ func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeAuthError(w, err)
 		return
 	}
+	LogEvent("info", "auth.logout", map[string]any{"result": "ok"})
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true})
 }
 
 func writeAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBadCredentials) {
+		LogEvent("warn", "auth.denied", map[string]any{"result": "invalid_credentials"})
+	}
 	switch {
 	case errors.Is(err, errInvalidAccount):
 		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: err.Error()})

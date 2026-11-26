@@ -102,6 +102,12 @@ type ArenaManager struct {
 	store     storage.Store
 }
 
+func (m *ArenaManager) Count() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.arenas) / 2
+}
+
 func (m *ArenaManager) SetStore(store storage.Store) {
 	m.mu.Lock()
 	m.store = store

@@ -134,6 +134,12 @@ func (m *RoomManager) RoomForGame(gameID string) *Room {
 	return nil
 }
 
+func (m *RoomManager) Count() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.rooms)
+}
+
 func (m *RoomManager) Get(id string) (*Room, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
