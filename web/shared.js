@@ -3215,6 +3215,24 @@
     }catch(e){}
   },CONFIG.timers.pollRoom);
 
+  async function initPlayPage(){
+    arrangeCompactToolbars();
+    showMenu();
+    const params=new URLSearchParams(location.search);
+    const id=params.get('room');
+    if(id) await autoJoinRoom(id);
+    const arena=params.get('arena');
+    if(arena) window.location.href='/tournaments?arena='+encodeURIComponent(arena);
+  }
+  async function initTournamentsPage(){
+    refreshArenaList();
+    setInterval(()=>{ refreshArenaList(); },5000);
+    const arena=new URLSearchParams(location.search).get('arena');
+    if(arena) await joinArena(arena);
+  }
+  function initArchivePage(){
+    renderArchive(); renderEcoStats();
+  }
   async function init(){
     installPieceSymbols();
     await loadAppearance();
@@ -3225,23 +3243,6 @@
     if(transport) transport.textContent=config.transportMode+(config.ablyKeyConfigured?' (key configured)':'');
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
       navigator.serviceWorker.register('/sw.js').catch(()=>{});
-    }
-    if(PAGE==='play'){
-      arrangeCompactToolbars();
-      showMenu();
-          const params=new URLSearchParams(location.search);
-      const id=params.get('room');
-      if(id) await autoJoinRoom(id);
-      const arena=params.get('arena');
-      if(arena){ window.location.href='/tournaments?arena='+encodeURIComponent(arena); }
-    }else if(PAGE==='tournaments'){
-      refreshArenaList();
-      setInterval(()=>{ refreshArenaList(); },5000);
-      const params=new URLSearchParams(location.search);
-      const arena=params.get('arena');
-      if(arena) await joinArena(arena);
-    }else if(PAGE==='archive'){
-      renderArchive(); renderEcoStats();
     }
     setActiveNav(PAGE);
   }
@@ -3278,6 +3279,7 @@
     safeStorageGet: safeStorageGet, safeStorageSet: safeStorageSet,
     pgnStartFen: pgnStartFen, showMenu: showMenu,
     initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
+    initPlayPage: initPlayPage, initTournamentsPage: initTournamentsPage, initArchivePage: initArchivePage,
     syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,
     get orientation(){ return orientation; }, set orientation(v){ orientation=v; },
     get mode(){ return mode; }, set mode(v){ mode=v; },
