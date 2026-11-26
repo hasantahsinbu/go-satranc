@@ -381,7 +381,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
 | P3-00 | ADR-STORAGE-001 — DONE `[A]` (b4d56be) | Critical | Medium | None | `docs/adr/ADR-STORAGE-001.md`, `.gitignore` | ADR approved; no runtime test | CGO-free JSONL + atomic JSON snapshot storage approved; ./data ignored | Stdlib constraint |
-| P3-01 | Define storage interfaces | High | Medium | P3-00 | `internal/storage/` | Interface tests | Repos for games/users/ratings/tournaments | Over-abstraction |
+| P3-01 | Define storage interfaces — DONE `[R]` | High | Medium | P3-00 | `internal/storage/storage.go`, `storage_test.go` | Compile-time memory-store implementation test | Repos for users/sessions/games/events/ratings/tournaments/analyses | Over-abstraction |
 | P3-02 | Implement approved storage | High | Large | P3-01 | `internal/storage/...` | Migration tests | Implementation matches ADR; no unapproved dependency | Stdlib constraint |
 | P3-03 | Full session/token model | Critical | Large | P1-11..P1-14, P3-02 | `internal/server/session.go`, room/arena handlers | Authz matrix tests | Server-issued credentials required; legacy path deprecated with explicit plan | Client migration |
 | P3-04 | Persist games/events | High | Large | P3-02 | server plus storage | Recovery tests | Restart recovery works | Clock reconstruction |

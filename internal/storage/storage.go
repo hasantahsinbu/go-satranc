@@ -1,0 +1,145 @@
+// Package storage defines persistence contracts for go-satranc. Implementations
+// must use only the Go standard library unless a new ADR approves a dependency.
+package storage
+
+import "time"
+
+// User is a persisted account record.
+type User struct {
+	ID           string
+	Username     string
+	EmailHash    string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+// Session is a server-issued credential bound to a user or guest identity.
+type Session struct {
+	Token     string
+	UserID    string
+	GuestID   string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+// GameRecord is the durable metadata of a game.
+type GameRecord struct {
+	ID        string
+	Variant   string
+	WhiteID   string
+	BlackID   string
+	Result    string
+	PGN       string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// GameEvent is one append-only state event for a game.
+type GameEvent struct {
+	ID        string
+	GameID    string
+	Seq       uint64
+	Type      string
+	Payload   string
+	CreatedAt time.Time
+}
+
+// Rating is a per-user, per-variant Glicko-2 rating record.
+type Rating struct {
+	UserID     string
+	Variant    string
+	Rating     float64
+	Deviation  float64
+	Volatility float64
+	UpdatedAt  time.Time
+}
+
+// TournamentRecord is persisted tournament metadata and standings.
+type TournamentRecord struct {
+	ID        string
+	HostID    string
+	Format    string
+	Settings  string
+	Status    string
+	Standings string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// AnalysisRecord is a named saved analysis (move tree JSON).
+type AnalysisRecord struct {
+	ID        string
+	UserID    string
+	Name      string
+	Variant   string
+	Tree      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// UserRepository stores accounts.
+type UserRepository interface {
+	PutUser(User) error
+	GetUser(id string) (User, bool, error)
+	ListUsers() ([]User, error)
+	DeleteUser(id string) error
+}
+
+// SessionRepository stores server-issued credentials.
+type SessionRepository interface {
+	PutSession(Session) error
+	GetSession(token string) (Session, bool, error)
+	ListSessionsForUser(userID string) ([]Session, error)
+	DeleteSession(token string) error
+}
+
+// GameRepository stores finished and active game records.
+type GameRepository interface {
+	PutGame(GameRecord) error
+	GetGame(id string) (GameRecord, bool, error)
+	ListGames() ([]GameRecord, error)
+	DeleteGame(id string) error
+}
+
+// GameEventRepository stores append-only game event streams.
+type GameEventRepository interface {
+	AppendGameEvent(GameEvent) error
+	GameEvents(gameID string) ([]GameEvent, error)
+	GameEventsSince(gameID string, seq uint64) ([]GameEvent, error)
+}
+
+// RatingRepository stores per-variant ratings.
+type RatingRepository interface {
+	PutRating(Rating) error
+	GetRating(userID, variant string) (Rating, bool, error)
+	ListRatings(userID string) ([]Rating, error)
+}
+
+// TournamentRepository stores tournaments and standings.
+type TournamentRepository interface {
+	PutTournament(TournamentRecord) error
+	GetTournament(id string) (TournamentRecord, bool, error)
+	ListTournaments() ([]TournamentRecord, error)
+	DeleteTournament(id string) error
+}
+
+// AnalysisRepository stores named analyses.
+type AnalysisRepository interface {
+	PutAnalysis(AnalysisRecord) error
+	GetAnalysis(id string) (AnalysisRecord, bool, error)
+	ListAnalyses(userID string) ([]AnalysisRecord, error)
+	DeleteAnalysis(id string) error
+}
+
+// Store groups all repositories. A file-backed implementation and a future
+// pure-Go SQL implementation can both satisfy it.
+type Store interface {
+	UserRepository
+	SessionRepository
+	GameRepository
+	GameEventRepository
+	RatingRepository
+	TournamentRepository
+	AnalysisRepository
+	Close() error
+}
