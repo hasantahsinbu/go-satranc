@@ -234,3 +234,10 @@
 /* Dedicated-page navigation links */
 a.nav-item { display:inline-block; text-decoration:none; text-align:center; color:var(--text); }
 a.nav-item:hover { filter:brightness(1.12); }
+
+/* Accessibility: visible focus and skip link */
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.skip-link { position:absolute; left:-9999px; top:0; z-index:100; background:var(--accent); color:#fff; padding:8px 12px; border-radius:8px; }
+.skip-link:focus { left:12px; top:12px; }
+[role="grid"] { outline:none; }
+.sq[role="gridcell"]:focus { outline:2px solid var(--accent); outline-offset:-2px; z-index:9; }

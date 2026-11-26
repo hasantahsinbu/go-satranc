@@ -398,7 +398,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P4-03 | Split analysis.js imports — DONE `[R]` (53b8125) | High | Medium | P4-02 | `web/analysis.js` | node --check + audit confirm no `with(S)` | Explicit GS/Core destructuring; analysis page wiring intact | Implicit deps |
 | P4-04 | Board/arrow renderer extraction — DONE `[R]` (74564ac) | High | Medium | P4-02 | `web/board/render.js`, `shared.js`, `analysis.js`, all HTML, `main.go` | Fake-DOM smoke: 64 squares + arrow geometry | Shared GSBoard renderer used by play and analysis; CSS geometry unchanged | Geometry changes |
 | P4-05 | Page controllers — DONE `[R]` (13fae74) | Medium | Large | P4-02 | `web/pages/*.js`, `shared.js`, all HTML, `main.go` | Static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Load order |
-| P4-06 | Accessibility pass | High | Large | P4-04 | CSS plus HTML plus JS | A11y checklist | Keyboard moves, focus rings, live regions | UX regression |
+| P4-06 | Accessibility pass — DONE `[R]` | High | Large | P4-04 | `shared.css`, `shared-shell.js`, `board/render.js`, `shared.js`, `analysis.js`, HTML | Static a11y audit and JS syntax checks | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | UX regression |
 | P4-07 | Timer/state scheduler | Medium | Medium | P4-02 | `shared.js` to modules | Timer tests | Timers only active where needed | Missed updates |
 | P4-08 | SW hash versioning | Medium | Small | P4-01 | `sw.js`, build script | SW tests | Cache auto-bump | Build complexity |
 

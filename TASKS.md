@@ -120,7 +120,7 @@ Commit examples:
 | P4-03 | Split analysis.js imports | DONE | High | P4-02 | `[R]` node --check + audit: no `with(S)` | Explicit GS/Core destructuring; analysis page wiring intact | Complete | 53b8125 |
 | P4-04 | Board/arrow renderer extraction | DONE | High | P4-02 | `[R]` fake-DOM board smoke + static audit | Shared GSBoard renderer used by play and analysis | Complete | 74564ac |
 | P4-05 | Page controllers | DONE | Medium | P4-02 | `[R]` static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Complete | 13fae74 |
-| P4-06 | Accessibility pass | TODO | High | P4-04 | A11y checklist | Keyboard moves, focus rings, live regions | Pending | — |
+| P4-06 | Accessibility pass | DONE | High | P4-04 | `[R]` a11y static audit + node --check | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | Complete | pending |
 | P4-07 | Timer/state scheduler | TODO | Medium | P4-02 | Timer tests | Timers active only where needed | Pending | — |
 | P4-08 | SW hash versioning | TODO | Medium | P4-01 | SW tests | Cache auto-bump | Pending | — |
 

@@ -117,6 +117,7 @@
     if(top) top.textContent=flip?'Beyaz':'Siyah';
     if(bottom) bottom.textContent=flip?'Siyah':'Beyaz';
     renderAnalysisArrows(); renderAnalysisAnnotations();
+    if(window.GSBoard&&window.GSBoard.enableKeyboard) GSBoard.enableKeyboard(el,sq=>handleAnalysisTap(sq).catch(e=>toast((e&&e.message)||'Hamle hatası')));
   }
   function analysisToken(node,label){
     const cell=document.createElement('span');

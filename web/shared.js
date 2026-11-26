@@ -978,8 +978,9 @@
     else if(kind==='check') haptic([15,10,15]);
   }
 
-  function openThemeModal(){ const m=$('themeModal'); if(!m){ window.location.href='/settings'; return; } m.hidden=false; applyTheme(); const b=$('themeCloseBtn'); if(b) b.focus(); }
-  function closeThemeModal(){ if(PAGE==='settings'){ window.location.href='/'; return; } const m=$('themeModal'); if(m) m.hidden=true; }
+  let modalFocusReturn=null;
+  function openThemeModal(){ const m=$('themeModal'); if(!m){ window.location.href='/settings'; return; } modalFocusReturn=document.activeElement; m.hidden=false; applyTheme(); const b=$('themeCloseBtn'); if(b) b.focus(); }
+  function closeThemeModal(){ if(PAGE==='settings'){ window.location.href='/'; return; } const m=$('themeModal'); if(m) m.hidden=true; if(modalFocusReturn&&modalFocusReturn.focus) modalFocusReturn.focus(); modalFocusReturn=null; }
 
   // Exactly one of the two views is ever displayed.
   function showMenu(){
@@ -1135,6 +1136,7 @@
       premoves:!viewState?premoveQueue:[],premoveSrc:premoveFrom
     },makePieceEl);
     renderAnnotations();
+    if(window.GSBoard&&window.GSBoard.enableKeyboard) GSBoard.enableKeyboard(boardEl,sq=>handleSquareTap(sq).catch(e=>toast((e&&e.message)||'Move failed')));
   }
   function renderAnnotations(){
     const overlay=$('boardOverlay');
