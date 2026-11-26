@@ -122,7 +122,7 @@ Commit examples:
 | P4-05 | Page controllers | DONE | Medium | P4-02 | `[R]` static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Complete | 13fae74 |
 | P4-06 | Accessibility pass | DONE | High | P4-04 | `[R]` a11y static audit + node --check | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | Complete | 95c8dd9 |
 | P4-07 | Timer/state scheduler | DONE | Medium | P4-02 | `[R]` timer audit: eval/ai/room/arena/ping/rush registered | Page-aware GSTimers scheduler; only clock timer remains direct | Complete | 1c8db47 |
-| P4-08 | SW hash versioning | DONE | Medium | P4-01 | `[R]` asset-manifest route test + SW static audit | Cache version derived from SHA-256 of embedded assets | Complete | pending |
+| P4-08 | SW hash versioning | DONE | Medium | P4-01 | `[R]` asset-manifest route test + SW static audit | Cache version derived from SHA-256 of embedded assets | Complete | 88eb2ac |
 
 ## Phase 5 — Analysis/training
 
