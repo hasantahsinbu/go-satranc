@@ -386,7 +386,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P3-03 | Full session/token model — DONE `[R]` (1a0ca60) | Critical | Large | P1-11..P1-14, P3-02 | `internal/server/session.go`, `session_test.go`, room handlers, `main.go` | Issue/validate/seat-authz matrix tests | Server-issued sessions with legacy clientId compatibility | Client migration |
 | P3-04 | Persist games/events — DONE `[R]` (fb835c3) | High | Large | P3-02 | `server/game.go`, `manager.go`, `storage.go`, `game_persistence_test.go`, `main.go` | Manager-restart recovery test | Active game state and event stream survive restart | Clock reconstruction |
 | P3-05 | Persist tournaments/statistics — DONE `[R]` (f9c5d9d) | Medium | Large | P3-02, P3-03 | `server/arena.go`, `manager.go`, `tournament_persistence_test.go`, `main.go` | Manager-restart standings recovery test | Tournaments and standings survive manager restart | Schema evolution |
-| P3-06 | Glicko-2 service | Medium | Large | P3-05 | `internal/rating/` | Rating tests | Per-variant updates | Rating inflation |
+| P3-06 | Glicko-2 service — DONE `[R]` | Medium | Large | P3-05 | `internal/rating/glicko2.go`, `glicko2_test.go` | Direction, strength and idle-period tests pass | Per-variant Glicko-2 service with unit tests | Rating inflation |
 | P3-07 | SSE resume/replay | Medium | Large | P3-02 | `realtime.go`, SSE handlers | Replay tests | Last-Event-ID works | Event retention |
 
 ### PHASE 4 - Frontend modularization and UX
