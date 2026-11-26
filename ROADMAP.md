@@ -265,7 +265,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 
 - No opening explorer beyond embedded ECO book.
 - Move classifications in `/api/analyze` are simple centipawn-loss buckets; no Brilliant logic despite earlier spec wording.
-- Puzzle bank is generated and small; no uniqueness or engine-verified best move.
+- Puzzle bank is generated and small; engine-verified best move and uniqueness are now enforced by `VerifyPuzzleUnique` (P5-04).
 - No endgame practice mode or training position scheduler.
 - No spaced repetition for mistakes/openings.
 - Evaluation graph exists as a simple bar chart in an old menu helper but is not integrated into the dedicated analysis page.
@@ -276,7 +276,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 1. Move classification v2: classify by phase, material imbalance, forced-line length, and alternatives; add Brilliant only with deterministic criteria.
 2. Add evaluation graph to `/analysis` with hover-to-ply.
 3. Build an opening explorer from saved games plus ECO stats.
-4. Expand puzzle pipeline with engine verification and uniqueness checks.
+4. Expand puzzle pipeline with engine verification and uniqueness checks — DONE (P5-04).
 5. Add Review Mistakes queue from `/api/analyze` results.
 6. Add endgame drill mode with variant-aware rules.
 7. Add spaced repetition using IndexedDB scheduling fields.
@@ -409,7 +409,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P5-01 | Evaluation graph on `/analysis` — DONE `[R]` (82297ea) | Medium | Medium | P4-04 | `web/analysis.html`, `analysis.js`, `shared.css` | Static test and node --check | Responsive eval graph with hover tooltip and click-to-jump | Performance |
 | P5-02 | Classification v2 — DONE `[R]` (b063af0) | Medium | Medium | P2 | `internal/server/analysis.go`, `classification_test.go` | Deterministic brilliant/bucket tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Subjective labels |
 | P5-03 | Opening explorer — DONE `[R]` (cb425f5) | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
-| P5-04 | Puzzle verification pipeline | High | Medium | P2 | `ai/puzzles.go`, tests | Puzzle tests | Uniqueness verified | Engine cost |
+| P5-04 | Puzzle verification pipeline — DONE `[R]` | High | Medium | P2 | `internal/ai/puzzles.go`, `internal/ai/puzzle_verify_test.go` | `[R]` uniqueness tests reject wrong/ambiguous solutions | Engine best move matches solution with >=120 cp margin; non-unique puzzle removed | Engine cost |
 | P5-05 | Review mistakes queue | Medium | Medium | P5-01, P5-02 | analysis UI | Integration test | Mistakes replayable | State complexity |
 | P5-06 | Endgame practice | Low | Large | P2, P5-04 | new mode | Rule tests | Variant-aware drills | Scope |
 

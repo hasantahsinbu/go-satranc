@@ -3,6 +3,8 @@ package ai
 import (
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"go-satranc/internal/chess"
 )
@@ -106,7 +108,6 @@ func buildPuzzleBank() []Puzzle {
 	out = append(out,
 		makePuzzle("tk01", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "mateIn1", 800, "a1a8"),
 		makePuzzle("tk02", "7k/6pp/8/8/8/8/8/R6K w - - 0 1", "mateIn1", 820, "a1a8"),
-		makePuzzle("tk03", "6k1/8/5ppp/8/8/8/5PPP/R5K1 w - - 0 1", "rookLift", 1000, "a1a8"),
 	)
 	return out
 }
@@ -174,7 +175,7 @@ func PuzzleCount() int { return len(Puzzles) }
 func PuzzleByID(id string) (Puzzle, bool) {
 	for _, p := range Puzzles {
 		if p.ID == id {
-			return p, true
+			return p, serveVerifiedPuzzle(p)
 		}
 	}
 	return Puzzle{}, false
@@ -210,4 +211,68 @@ func VerifyPuzzleSolution(p Puzzle) error {
 		}
 	}
 	return nil
+}
+
+var (
+	puzzleVerifyMu sync.Mutex
+	puzzleVerified = make(map[string]bool)
+)
+
+// VerifyPuzzleUnique checks that the first solution move is the engine's best
+// move and that the next-best alternative is significantly worse. Mate
+// alternatives therefore make a puzzle ambiguous and rejected.
+func VerifyPuzzleUnique(p Puzzle) error {
+	if len(p.Solution) == 0 {
+		return fmt.Errorf("%s: empty solution", p.ID)
+	}
+	pos, err := chess.FromFEN(p.FEN)
+	if err != nil {
+		return err
+	}
+	result := AnalyzePositionWithCancel(&pos, "standard", 3, 120*time.Millisecond, nil)
+	if len(result.Lines) == 0 {
+		return fmt.Errorf("%s: engine produced no candidate line", p.ID)
+	}
+	mover := pos.STM
+	bestScore := puzzleLineScore(result.Lines[0], mover)
+	if result.Lines[0].Move != p.Solution[0] {
+		return fmt.Errorf("%s: best move %s differs from solution %s", p.ID, result.Lines[0].Move, p.Solution[0])
+	}
+	if len(result.Lines) < 2 {
+		return fmt.Errorf("%s: no alternative line to prove uniqueness", p.ID)
+	}
+	altScore := puzzleLineScore(result.Lines[1], mover)
+	if bestScore-altScore < 120 {
+		return fmt.Errorf("%s: best move not unique enough (margin %.0f)", p.ID, bestScore-altScore)
+	}
+	return VerifyPuzzleSolution(p)
+}
+
+func serveVerifiedPuzzle(p Puzzle) bool {
+	puzzleVerifyMu.Lock()
+	defer puzzleVerifyMu.Unlock()
+	if ok, cached := puzzleVerified[p.ID]; cached {
+		return ok
+	}
+	ok := VerifyPuzzleUnique(p) == nil
+	puzzleVerified[p.ID] = ok
+	return ok
+}
+
+func puzzleLineScore(line CandidateLine, mover chess.Color) float64 {
+	if line.MateIn != 0 {
+		mate := line.MateIn
+		if mover == chess.Black {
+			mate = -mate
+		}
+		if mate < 0 {
+			return -100000 - float64(-mate)*100
+		}
+		return 100000 - float64(mate)*100
+	}
+	score := float64(line.ScoreCp)
+	if mover == chess.Black {
+		score = -score
+	}
+	return score
 }
