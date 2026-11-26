@@ -346,7 +346,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Evidence | Risks |
 |---|---|---|---|---|---|---|---|---|---|
-| P1-01 | Fix arena `Status` unsynchronized read | Critical | Small | P1-15 test | `arena.go` | Targeted race test for concurrent Join/Tick/HostAction | `a.Status` read under `m.mu`; race job clean or finding stays `[S]` | `[S]` | None |
+| P1-01 | Fix arena `Status` unsynchronized read — DONE `[S]` | Critical | Small | P1-15 test | `arena.go`, `race_harness_test.go` | Targeted race harness for concurrent Join/Tick/HostAction | `a.Status` read under `m.mu`; harness passes locally; finding stays `[S]` until CI race confirms | `[S]` | None |
 | P1-02 | Fix arena `Finished` read plus dedupe | Critical | Small | P1-15 test | `arena.go` | Race test for Tick/RecordResult/Leave | Values snapshotted under lock; no double count; race job clean or stays `[S]` | `[S]` | Scoring changes |
 | P1-03 | Atomic series transition | Critical | Medium | P1-01, P1-02 | `manager.go` | Concurrent rematch/game-over test | `room.mu` held across entire transition | `[S]` | Deadlock if careless |
 | P1-04 | Swap seat colors in Bo3/Bo5 | Critical | Medium | P1-03 | `manager.go`, `room.go` | Two-game series integration test where both sides move after reset | Both seats can legally move after color swap | `[S]` | Snapshot/legalMoves bugs |

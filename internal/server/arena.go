@@ -329,11 +329,11 @@ func (m *ArenaManager) Leave(identifier, playerID string) error {
 }
 
 func (m *ArenaManager) pairIfNeeded(a *Arena) {
-	if a == nil || a.Status != "running" {
+	if a == nil {
 		return
 	}
 	m.mu.Lock()
-	if time.Since(a.lastPairingTime) < 2*time.Second {
+	if a.Status != "running" || time.Since(a.lastPairingTime) < 2*time.Second {
 		m.mu.Unlock()
 		return
 	}
