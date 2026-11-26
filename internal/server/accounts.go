@@ -1,0 +1,296 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"go-satranc/internal/storage"
+)
+
+const (
+	pbkdf2Iterations = 120000
+	pbkdf2KeyLength  = 32
+)
+
+var (
+	errInvalidAccount  = errors.New("invalid username or password")
+	errAccountConflict = errors.New("username already registered")
+	errBadCredentials  = errors.New("invalid credentials")
+	errAccountsOff     = errors.New("accounts unavailable")
+	usernamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
+)
+
+func pbkdf2Key(password, salt []byte, iterations, keyLength int) []byte {
+	h := func() hash.Hash { return sha256.New() }
+	hLen := sha256.Size
+	blocks := (keyLength + hLen - 1) / hLen
+	out := make([]byte, 0, blocks*hLen)
+	var counter [4]byte
+	for block := 1; block <= blocks; block++ {
+		mac := hmac.New(h, password)
+		_, _ = mac.Write(salt)
+		binary.BigEndian.PutUint32(counter[:], uint32(block))
+		_, _ = mac.Write(counter[:])
+		u := mac.Sum(nil)
+		t := append([]byte(nil), u...)
+		for i := 1; i < iterations; i++ {
+			mac = hmac.New(h, password)
+			_, _ = mac.Write(u)
+			u = mac.Sum(nil)
+			for j := range t {
+				t[j] ^= u[j]
+			}
+		}
+		out = append(out, t...)
+	}
+	return out[:keyLength]
+}
+
+// hashPassword returns a self-contained PBKDF2-HMAC-SHA256 hash with a fresh
+// random salt. Passwords and salts are never written to logs.
+func hashPassword(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	derived := pbkdf2Key([]byte(password), salt, pbkdf2Iterations, pbkdf2KeyLength)
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", pbkdf2Iterations,
+		hex.EncodeToString(salt), hex.EncodeToString(derived)), nil
+}
+
+func verifyPassword(encoded, password string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+	var iterations int
+	if _, err := fmt.Sscanf(parts[1], "%d", &iterations); err != nil || iterations < 1 || iterations > 10000000 {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[2])
+	if err != nil || len(salt) < 8 {
+		return false
+	}
+	want, err := hex.DecodeString(parts[3])
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	got := pbkdf2Key([]byte(password), salt, iterations, len(want))
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
+
+// AccountService owns account creation and authentication. Guest sessions are
+// left untouched: accounts are an additive sign-in option.
+type AccountService struct {
+	store    storage.UserRepository
+	sessions *SessionManager
+	mu       sync.Mutex
+}
+
+func NewAccountService(store storage.UserRepository, sessions *SessionManager) *AccountService {
+	return &AccountService{store: store, sessions: sessions}
+}
+
+func publicUser(u storage.User) PublicUser {
+	return PublicUser{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")}
+}
+
+func newUserID() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func (a *AccountService) Register(username, password, email string) (PublicUser, storage.Session, error) {
+	if a == nil || a.store == nil || a.sessions == nil {
+		return PublicUser{}, storage.Session{}, errAccountsOff
+	}
+	name := strings.ToLower(strings.TrimSpace(username))
+	if !usernamePattern.MatchString(name) || len(password) < 8 || len(password) > 200 {
+		return PublicUser{}, storage.Session{}, errInvalidAccount
+	}
+	encoded, err := hashPassword(password)
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	id, err := newUserID()
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	users, err := a.store.ListUsers()
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	for _, u := range users {
+		if strings.EqualFold(u.Username, name) {
+			return PublicUser{}, storage.Session{}, errAccountConflict
+		}
+	}
+	emailHash := ""
+	if trimmed := strings.ToLower(strings.TrimSpace(email)); trimmed != "" {
+		sum := sha256.Sum256([]byte(trimmed))
+		emailHash = hex.EncodeToString(sum[:])
+	}
+	user := storage.User{
+		ID: id, Username: name, EmailHash: emailHash,
+		PasswordHash: encoded, CreatedAt: time.Now().UTC(),
+	}
+	if err := a.store.PutUser(user); err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	sess, err := a.sessions.Issue(id, "")
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	return publicUser(user), sess, nil
+}
+
+func (a *AccountService) Login(username, password string) (PublicUser, storage.Session, error) {
+	if a == nil || a.store == nil || a.sessions == nil {
+		return PublicUser{}, storage.Session{}, errAccountsOff
+	}
+	name := strings.ToLower(strings.TrimSpace(username))
+	if name == "" || password == "" {
+		return PublicUser{}, storage.Session{}, errBadCredentials
+	}
+	users, err := a.store.ListUsers()
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	for _, u := range users {
+		if strings.EqualFold(u.Username, name) {
+			if !verifyPassword(u.PasswordHash, password) {
+				return PublicUser{}, storage.Session{}, errBadCredentials
+			}
+			sess, err := a.sessions.Issue(u.ID, "")
+			if err != nil {
+				return PublicUser{}, storage.Session{}, err
+			}
+			return publicUser(u), sess, nil
+		}
+	}
+	return PublicUser{}, storage.Session{}, errBadCredentials
+}
+
+func (a *AccountService) Current(token string) (PublicUser, error) {
+	if a == nil || a.store == nil || a.sessions == nil {
+		return PublicUser{}, errAccountsOff
+	}
+	sess, ok := a.sessions.Validate(token)
+	if !ok || sess.UserID == "" {
+		return PublicUser{}, errBadCredentials
+	}
+	u, found, err := a.store.GetUser(sess.UserID)
+	if err != nil || !found {
+		return PublicUser{}, errBadCredentials
+	}
+	return publicUser(u), nil
+}
+
+func (a *AccountService) Logout(token string) error {
+	if a == nil || a.sessions == nil {
+		return errAccountsOff
+	}
+	sess, ok := a.sessions.Validate(token)
+	if !ok {
+		return errBadCredentials
+	}
+	a.sessions.Revoke(sess.Token)
+	return nil
+}
+
+func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req AuthRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		return
+	}
+	user, sess, err := mgr.Accounts().Register(req.Username, req.Password, req.Email)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
+}
+
+func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req AuthRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		return
+	}
+	user, sess, err := mgr.Accounts().Login(req.Username, req.Password)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
+}
+
+func handleAuthMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req AuthRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		return
+	}
+	user, err := mgr.Accounts().Current(req.Token)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user})
+}
+
+func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req AuthRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := mgr.Accounts().Logout(req.Token); err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true})
+}
+
+func writeAuthError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errInvalidAccount):
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: err.Error()})
+	case errors.Is(err, errAccountConflict):
+		writeJSON(w, http.StatusConflict, AuthResponse{Error: err.Error()})
+	case errors.Is(err, errAccountsOff):
+		writeJSON(w, http.StatusServiceUnavailable, AuthResponse{Error: err.Error()})
+	default:
+		writeJSON(w, http.StatusUnauthorized, AuthResponse{Error: errBadCredentials.Error()})
+	}
+}

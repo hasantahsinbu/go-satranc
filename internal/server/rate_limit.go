@@ -53,6 +53,7 @@ func apiCredential(r *http.Request) string {
 func apiRateStrict(path string) bool {
 	switch {
 	case strings.HasPrefix(path, "/api/analyze"),
+		strings.HasPrefix(path, "/api/auth/"),
 		path == "/api/eval",
 		path == "/api/new",
 		path == "/api/newgame",

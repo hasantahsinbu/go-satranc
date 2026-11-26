@@ -61,6 +61,23 @@
   </div>
 </div>
 
+  <div id="accountPanel" class="panel" role="region" aria-label="Account">
+    <h2 style="margin:0">Hesap</h2>
+    <div id="accountStatus" class="muted" aria-live="polite">Misafir olarak oynuyorsunuz</div>
+    <div id="accountGuestControls">
+      <label>Kullanıcı adı<input id="accountUsername" type="text" maxlength="32" autocomplete="username"></label>
+      <label>E-posta (isteğe bağlı)<input id="accountEmail" type="email" maxlength="120" autocomplete="email"></label>
+      <label>Şifre<input id="accountPassword" type="password" maxlength="200" autocomplete="new-password"></label>
+      <div class="row" style="margin-top:8px">
+        <button id="accountRegisterBtn" class="small">Kayıt Ol</button>
+        <button id="accountLoginBtn" class="secondary small">Giriş Yap</button>
+      </div>
+    </div>
+    <div id="accountSignedInControls" hidden style="margin-top:8px">
+      <button id="accountLogoutBtn" class="secondary small">Çıkış Yap</button>
+    </div>
+  </div>
+
     </div>
 </div>
 <script src="/shared-shell.js"></script>
@@ -72,6 +89,7 @@
 <script src="/core/timers.js"></script>
 <script src="/board/render.js"></script>
 <script src="/shared.js"></script>
+<script src="/account.js"></script>
 <script src="/pages/settings.js"></script>
 </body>
 </html>

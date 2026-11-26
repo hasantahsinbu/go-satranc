@@ -139,7 +139,7 @@ Commit examples:
 
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
-| P6-01 | User accounts | TODO | High | P3-03 | Auth tests | Register/login/logout; no secrets logged | Pending | — |
+| P6-01 | User accounts | DONE | High | P3-03 | `[R]` `TestPasswordHashUsesSaltedPBKDF2` + `TestAuthRegisterLoginMeLogoutHTTP` | Salted PBKDF2 hashes; register/login/me/logout; no plaintext secrets in responses; guest play unchanged | Complete | pending |
 | P6-02 | Rating exposure | TODO | Medium | P3-06, P6-01 | API tests | Per-variant ratings shown | Pending | — |
 | P6-03 | Real round-robin | TODO | Medium | P1, P3-05 | Tournament tests | True schedule | Pending | — |
 | P6-04 | Enforce berserk/tournament rules | TODO | High | P1-11..P1-14, P6-01 | Authz/rule tests | Server-side eligibility | Pending | — |

@@ -1,0 +1,162 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"go-satranc/internal/storage"
+)
+
+func authRequest(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func authServer(t *testing.T, dir string) (*httptest.Server, *Manager, *storage.FileStore) {
+	t.Helper()
+	store, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManagerWithConfig("internal", "")
+	mgr.SetStore(store)
+	return httptest.NewServer(APIHandler(mgr)), mgr, store
+}
+
+func TestPasswordHashUsesSaltedPBKDF2(t *testing.T) {
+	first, err := hashPassword("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := hashPassword("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("password hashes are not salted")
+	}
+	if strings.Contains(first, "correct horse") {
+		t.Fatal("plaintext password leaked into hash")
+	}
+	if !verifyPassword(first, "correct horse battery staple") {
+		t.Fatal("correct password rejected")
+	}
+	if verifyPassword(first, "wrong password") {
+		t.Fatal("wrong password accepted")
+	}
+	if verifyPassword("not-an-encoded-hash", "x") {
+		t.Fatal("malformed hash accepted")
+	}
+}
+
+func TestAuthRegisterLoginMeLogoutHTTP(t *testing.T) {
+	srv, _, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+
+	rec := authRequest(t, srv.Config.Handler, "/api/auth/register",
+		`{"username":" Alice ","password":"supersecret","email":"Alice@Example.com"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register status %d: %s", rec.Code, rec.Body.String())
+	}
+	var reg AuthResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &reg); err != nil {
+		t.Fatal(err)
+	}
+	if !reg.OK || reg.Token == "" || reg.User == nil {
+		t.Fatalf("bad register response: %+v", reg)
+	}
+	if reg.User.Username != "alice" || reg.User.ID == "" {
+		t.Fatalf("bad public user: %+v", reg.User)
+	}
+	for _, secret := range []string{"supersecret", "passwordHash", "password_hash", "EmailHash"} {
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Fatalf("register response leaked %q: %s", secret, rec.Body.String())
+		}
+	}
+	users, err := store.ListUsers()
+	if err != nil || len(users) != 1 || users[0].PasswordHash == "supersecret" {
+		t.Fatalf("bad stored user: %+v %v", users, err)
+	}
+
+	duplicate := authRequest(t, srv.Config.Handler, "/api/auth/register", `{"username":"alice","password":"anotherpass"}`)
+	if duplicate.Code != http.StatusConflict {
+		t.Fatalf("duplicate status %d: %s", duplicate.Code, duplicate.Body.String())
+	}
+	short := authRequest(t, srv.Config.Handler, "/api/auth/register", `{"username":"bob","password":"short"}`)
+	if short.Code != http.StatusBadRequest {
+		t.Fatalf("short password status %d", short.Code)
+	}
+
+	badLogin := authRequest(t, srv.Config.Handler, "/api/auth/login", `{"username":"alice","password":"wrongpass"}`)
+	if badLogin.Code != http.StatusUnauthorized {
+		t.Fatalf("bad login status %d", badLogin.Code)
+	}
+	login := authRequest(t, srv.Config.Handler, "/api/auth/login", `{"username":"ALICE","password":"supersecret"}`)
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status %d: %s", login.Code, login.Body.String())
+	}
+	var logged AuthResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &logged); err != nil {
+		t.Fatal(err)
+	}
+	if !logged.OK || logged.Token == "" || logged.Token == reg.Token {
+		t.Fatalf("bad login response: %+v", logged)
+	}
+
+	me := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+logged.Token+`"}`)
+	if me.Code != http.StatusOK {
+		t.Fatalf("me status %d: %s", me.Code, me.Body.String())
+	}
+	var who AuthResponse
+	if err := json.Unmarshal(me.Body.Bytes(), &who); err != nil {
+		t.Fatal(err)
+	}
+	if !who.OK || who.User == nil || who.User.ID != reg.User.ID {
+		t.Fatalf("bad me response: %+v", who)
+	}
+	anon := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":""}`)
+	if anon.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous me status %d", anon.Code)
+	}
+
+	logout := authRequest(t, srv.Config.Handler, "/api/auth/logout", `{"token":"`+logged.Token+`"}`)
+	if logout.Code != http.StatusOK {
+		t.Fatalf("logout status %d: %s", logout.Code, logout.Body.String())
+	}
+	after := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+logged.Token+`"}`)
+	if after.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token still valid: %d", after.Code)
+	}
+}
+
+func TestAccountsSurviveRestartAndGuestsRemainCompatible(t *testing.T) {
+	dir := t.TempDir()
+	srv, _, store := authServer(t, dir)
+	reg := authRequest(t, srv.Config.Handler, "/api/auth/register", `{"username":"bob","password":"longenough"}`)
+	if reg.Code != http.StatusOK {
+		t.Fatalf("register status %d: %s", reg.Code, reg.Body.String())
+	}
+	srv.Close()
+	store.Close()
+
+	srv2, _, store2 := authServer(t, dir)
+	defer srv2.Close()
+	defer store2.Close()
+	login := authRequest(t, srv2.Config.Handler, "/api/auth/login", `{"username":"bob","password":"longenough"}`)
+	if login.Code != http.StatusOK {
+		t.Fatalf("login after restart status %d: %s", login.Code, login.Body.String())
+	}
+	guest := authRequest(t, srv2.Config.Handler, "/api/new", `{"variant":"standard","difficulty":"easy"}`)
+	if guest.Code != http.StatusOK {
+		t.Fatalf("guest game creation broke: %d %s", guest.Code, guest.Body.String())
+	}
+}

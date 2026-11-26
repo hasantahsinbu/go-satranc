@@ -25,6 +25,7 @@ type Manager struct {
 	ablyKey   string
 	store     storage.Store
 	sessions  *SessionManager
+	accounts  *AccountService
 }
 
 func NewManager() *Manager {
@@ -281,12 +282,14 @@ func (m *Manager) Transport() realtime.Transport { return m.transport }
 func (m *Manager) Mode() string                  { return m.mode }
 func (m *Manager) AblyKeyConfigured() bool       { return m.ablyKey != "" }
 func (m *Manager) Sessions() *SessionManager     { return m.sessions }
+func (m *Manager) Accounts() *AccountService     { return m.accounts }
 func (m *Manager) Store() storage.Store          { return m.store }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store
 	if store != nil {
 		m.sessions = NewSessionManager(store)
+		m.accounts = NewAccountService(store, m.sessions)
 		m.rooms.SetSessionManager(m.sessions)
 		m.arenas.SetStore(store)
 	}

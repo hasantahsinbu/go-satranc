@@ -457,6 +457,27 @@ type SuccessResponse struct {
 	OK bool `json:"ok"`
 }
 
+// PublicUser never carries a password hash or email hash.
+type PublicUser struct {
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	CreatedAt string `json:"createdAt,omitempty"`
+}
+
+type AuthRequest struct {
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Token    string `json:"token,omitempty"`
+}
+
+type AuthResponse struct {
+	OK    bool        `json:"ok"`
+	Error string      `json:"error,omitempty"`
+	User  *PublicUser `json:"user,omitempty"`
+	Token string      `json:"token,omitempty"`
+}
+
 type GameResponse struct {
 	OK    bool       `json:"ok"`
 	Error string     `json:"error,omitempty"`

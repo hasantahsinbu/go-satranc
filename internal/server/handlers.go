@@ -172,6 +172,14 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleEndgameDrills(w, r)
 		case r.URL.Path == "/api/endgame/verify" && r.Method == http.MethodPost:
 			handleEndgameVerify(w, r)
+		case r.URL.Path == "/api/auth/register" && r.Method == http.MethodPost:
+			handleAuthRegister(w, r, mgr)
+		case r.URL.Path == "/api/auth/login" && r.Method == http.MethodPost:
+			handleAuthLogin(w, r, mgr)
+		case r.URL.Path == "/api/auth/me" && r.Method == http.MethodPost:
+			handleAuthMe(w, r, mgr)
+		case r.URL.Path == "/api/auth/logout" && r.Method == http.MethodPost:
+			handleAuthLogout(w, r, mgr)
 		case r.URL.Path == "/api/analysis/move" && r.Method == http.MethodPost:
 			handleAnalysisMove(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:

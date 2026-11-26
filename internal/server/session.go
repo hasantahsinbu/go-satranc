@@ -49,6 +49,19 @@ func (sm *SessionManager) Issue(userID, guestID string) (storage.Session, error)
 	return sess, nil
 }
 
+// Revoke removes a session from both the local cache and durable store.
+func (sm *SessionManager) Revoke(token string) {
+	if token == "" {
+		return
+	}
+	sm.mu.Lock()
+	delete(sm.local, token)
+	sm.mu.Unlock()
+	if sm.store != nil {
+		_ = sm.store.DeleteSession(token)
+	}
+}
+
 func (sm *SessionManager) Validate(token string) (storage.Session, bool) {
 	if token == "" {
 		return storage.Session{}, false
