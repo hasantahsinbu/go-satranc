@@ -478,15 +478,24 @@ func (m *ArenaManager) Tick(now time.Time) {
 	}
 	m.mu.RUnlock()
 	for _, a := range arenas {
-		// Pull results from finished pairing rooms.
+		// Pull results from finished pairing rooms. Snapshot the mutable flag
+		// under the same lock that protects RecordResult's write.
+		type pairingSnapshot struct {
+			pair     *arenaPairing
+			roomID   string
+			finished bool
+		}
 		m.mu.RLock()
-		pairs := append([]*arenaPairing(nil), a.Pairings...)
+		pairs := make([]pairingSnapshot, 0, len(a.Pairings))
+		for _, pair := range a.Pairings {
+			pairs = append(pairs, pairingSnapshot{pair: pair, roomID: pair.RoomID, finished: pair.Finished})
+		}
 		m.mu.RUnlock()
-		for _, pair := range pairs {
-			if pair.Finished {
+		for _, snap := range pairs {
+			if snap.finished {
 				continue
 			}
-			room, ok := m.rooms.Get(pair.RoomID)
+			room, ok := m.rooms.Get(snap.roomID)
 			if !ok {
 				continue
 			}
@@ -494,7 +503,7 @@ func (m *ArenaManager) Tick(now time.Time) {
 			over, winner := room.Game.result.Over, room.Game.result.Winner
 			room.Game.mu.Unlock()
 			if over {
-				m.RecordResult(a, pair, winner, "game")
+				m.RecordResult(a, snap.pair, winner, "game")
 			}
 		}
 		m.mu.Lock()
