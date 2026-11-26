@@ -115,7 +115,7 @@ Baseline measurements and race-detector results were not produced during the rea
 - `round_robin` now uses a true circle-method schedule (P6-03); late joiners are folded into the next complete cycle.
 - `AllowBerserk` is now enforced server-side (P6-04); only active, seated tournament players may berserk when the host enables it.
 - Frontend has no automated tests, no module system, no a11y coverage.
-- No README, docs, Makefile, Dockerfile, CI, or security headers.
+- No README yet (P7-05); docs, Makefile, CI and browser security headers now exist.
 
 ---
 
@@ -305,7 +305,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 
 ### Production hardening — Phase 7
 
-- Security headers: CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, HSTS.
+- Security headers: CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, HSTS — DONE (P7-02); Permissions-Policy added as well.
 - Audit logging for auth-relevant actions.
 - Remove checked-in `satranc` binary and add `.gitignore`.
 - Secret scanning and dependency scanning in CI.
@@ -428,7 +428,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
 | P7-01 | Load/abuse testing for rate limits — DONE `[R]` (cbb6151) | High | Medium | P1-13 | `internal/server/rate_limit_load_test.go`, `docs/BENCHMARKS.md` | `[R]` 200-request concurrent burst + credential/IP isolation tests | 30 accepted / 170 JSON 429 with `Retry-After: 60`; per-IP and per-credential budgets verified; capacity metrics recorded | Harness |
-| P7-02 | Security headers/CSP | High | Small | None | `main.go` | HTTP header tests | Headers present; SW still works | SW/CDN |
+| P7-02 | Security headers/CSP — DONE `[R]` | High | Small | None | `internal/server/security.go`, `security_headers_test.go`, `main.go`, `main_test.go` | `[R]` header tests on all pages + full embedded-handler smoke | CSP, `nosniff`, `DENY`, Referrer-Policy, Permissions-Policy everywhere; HSTS only for TLS/`https`; same-origin scripts, inline styles, Web Audio, IndexedDB and `/sw.js` unaffected | SW/CDN |
 | P7-03 | Graceful shutdown/drain | High | Medium | P3 | `main.go`, workers | Shutdown tests | No goroutine leaks; in-flight games handled | In-flight games |
 | P7-04 | Observability | Medium | Large | P3 | logging/metrics | Integration tests | Structured logs plus metrics; no secret logging | Data volume |
 | P7-05 | Secret removal and release hygiene | High | Medium | All | CI, docs, `.gitignore` | Secret scan | Binary removed from VCS; tags/release notes created | Rollback |

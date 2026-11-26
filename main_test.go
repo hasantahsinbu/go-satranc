@@ -2,8 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"go-satranc/internal/server"
 )
 
 func TestEmbeddedManifest(t *testing.T) {
@@ -21,6 +25,29 @@ func TestEmbeddedManifest(t *testing.T) {
 	icon := icons[0].(map[string]any)
 	if !strings.HasPrefix(icon["src"].(string), "data:image/svg+xml,") {
 		t.Fatal("icon is not an embedded SVG")
+	}
+}
+
+func TestSecurityHeadersOnEmbeddedPages(t *testing.T) {
+	h := newHandler(server.NewManagerWithConfig("internal", ""), webFS)
+	for _, path := range []string{
+		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame",
+		"/sw.js", "/shared.css", "/shared.js", "/analysis.js", "/endgame.js", "/api/config",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d", path, rec.Code)
+		}
+		if rec.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("%s: missing CSP", path)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: missing X-Content-Type-Options", path)
+		}
+		if strings.HasSuffix(path, ".js") && !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
+			t.Errorf("%s: script content type changed: %s", path, rec.Header().Get("Content-Type"))
+		}
 	}
 }
 

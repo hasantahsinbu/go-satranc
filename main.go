@@ -75,28 +75,7 @@ func main() {
 		}
 	}()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/puzzles.json", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(ai.Puzzles)
-	})
-	mux.HandleFunc("/manifest.json", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/manifest+json")
-		_, _ = w.Write([]byte(manifestJSON))
-	})
-	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
-		data, err := webFS.ReadFile("web/sw.js")
-		if err != nil {
-			http.Error(w, "sw.js not embedded", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Service-Worker-Allowed", "/")
-		_, _ = w.Write(data)
-	})
-	mux.Handle("/", server.NewWebRouter(webFS))
-	mux.Handle("/api/", server.APIHandler(mgr))
-	srv := &http.Server{Addr: addr, Handler: mux}
+	srv := &http.Server{Addr: addr, Handler: newHandler(mgr, webFS)}
 	go func() {
 		log.Printf("go-satranc listening on http://%s (transport=%s)", addr, mgr.Mode())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -110,4 +89,30 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// newHandler builds the full HTTP handler including browser security headers.
+func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/puzzles.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ai.Puzzles)
+	})
+	mux.HandleFunc("/manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		_, _ = w.Write([]byte(manifestJSON))
+	})
+	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		data, err := assets.ReadFile("web/sw.js")
+		if err != nil {
+			http.Error(w, "sw.js not embedded", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		_, _ = w.Write(data)
+	})
+	mux.Handle("/", server.NewWebRouter(assets))
+	mux.Handle("/api/", server.APIHandler(mgr))
+	return server.SecurityHeaders(mux)
 }
