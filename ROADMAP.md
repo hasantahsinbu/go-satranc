@@ -368,7 +368,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 |---|---|---|---|---|---|---|---|---|
 | P2-01 | Repetition-aware search — DONE `[R]` (db20d75) | High | Large | P1-06 | `search.go`, `search_id.go`, `analysis.go`, `server/game.go`, `repetition_test.go` | Test reproduced search returning to repeated position | Search avoids repeating drawn positions; game hash history passed into search | TT complexity |
 | P2-02 | TT rule-state hardening — DONE `[R]` (84fe405) | High | Medium | P2-01 | `tt.go`, `search.go`, `search_id.go`, `tt_test.go` | Test reproduced reuse across rule contexts | TT keys include halfmove and repetition context | Memory |
-| P2-03 | SEE plus capture pruning — DONE `[R]` | High | Medium | None | `ai/see.go`, `see_test.go`, `search.go` | Static exchange test validated favorable/unfavorable captures | SEE used in capture ordering; bad captures pruned in quiescence | Tactical blind spots |
+| P2-03 | SEE plus capture pruning — DONE `[R]` (77fc3ac) | High | Medium | None | `ai/see.go`, `see_test.go`, `search.go` | Static exchange test validated favorable/unfavorable captures | SEE used in capture ordering; bad captures pruned in quiescence | Tactical blind spots |
 | P2-04 | PVS | Medium | Medium | P2-01, P2-02 | `search.go`, `search_id.go` | Mate/TT tests | Re-search on fail-high | Bound bugs |
 | P2-05 | Aspiration windows | Medium | Medium | P2-04 | `search_id.go` | Depth regression test | Narrow window with fallback | Fail-low handling |
 | P2-06 | Move-ordering upgrades | Medium | Small | None | `search.go` | Benchmark plus mate tests | Faster sort plus counter-move with no mate regression | Weight regression |

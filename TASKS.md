@@ -90,7 +90,7 @@ Commit examples:
 |---|---|---|---|---|---|---|---|---|
 | P2-01 | Repetition-aware search | DONE | High | P1-06 | `[R]` `TestSearchAvoidsReturningToRepeatedPosition` | Search avoids repeating drawn positions; game hash history passed into search | Complete | db20d75 |
 | P2-02 | TT rule-state hardening | DONE | High | P2-01 | `[R]` `TestTTRuleStateSeparatesDrawContexts` | TT keys include halfmove and repetition context | Complete | 84fe405 |
-| P2-03 | SEE + capture pruning | DONE | High | None | `[R]` `TestStaticExchangeEvaluation` | SEE used in capture ordering; bad captures pruned in quiescence | Complete | pending |
+| P2-03 | SEE + capture pruning | DONE | High | None | `[R]` `TestStaticExchangeEvaluation` | SEE used in capture ordering; bad captures pruned in quiescence | Complete | 77fc3ac |
 | P2-04 | PVS | TODO | Medium | P2-01, P2-02 | Mate/TT tests | Re-search on fail-high | Pending | — |
 | P2-05 | Aspiration windows | TODO | Medium | P2-04 | Depth regression | Narrow window with fallback | Pending | — |
 | P2-06 | Move-ordering upgrades | TODO | Medium | None | Benchmark plus mate tests | Faster sort, no mate regression | Pending | — |
