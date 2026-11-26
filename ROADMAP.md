@@ -112,7 +112,7 @@ Baseline measurements and race-detector results were not produced during the rea
 - Persistent accounts now exist (P6-01) alongside persisted games, ratings, tournaments and restart recovery from Phase 3; no email verification or password reset flow yet.
 - No claimable draw API; 75-move rule absent; repetition absent from search.
 - No PVS, aspiration windows, SEE, check extensions, NNUE, or tablebases.
-- `round_robin` tournament format is stored but pairing logic is identical to arena.
+- `round_robin` now uses a true circle-method schedule (P6-03); late joiners are folded into the next complete cycle.
 - `AllowBerserk` is displayed but not enforced server-side.
 - Frontend has no automated tests, no module system, no a11y coverage.
 - No README, docs, Makefile, Dockerfile, CI, or security headers.
@@ -419,7 +419,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 |---|---|---|---|---|---|---|---|---|
 | P6-01 | User accounts — DONE `[R]` (d711059) | High | Large | P3-03 | `internal/server/accounts.go`, `accounts_test.go`, `web/account.js`, `settings.html` | `[R]` salted PBKDF2 test + register/login/me/logout HTTP test | Register/login/logout persist via `internal/storage`; no plaintext secrets logged or returned; guest play unchanged | Secrets handling |
 | P6-02 | Rating exposure — DONE `[R]` (b0c08fd) | Medium | Medium | P3-06, P6-01 | `internal/server/ratings.go`, `ratings_test.go`, `web/account.js`, `index.html`, `settings.html` | `[R]` per-user/per-variant persistence + API exposure tests | `/api/ratings/me` and public `/api/ratings`; five pools shown in profile, lobby badge and game header; rated rooms update both accounts | Privacy |
-| P6-03 | Real round-robin | Medium | Large | P1, P3-05 | `arena.go` | Tournament tests | True schedule | Pairing fairness |
+| P6-03 | Real round-robin — DONE `[R]` | Medium | Large | P1, P3-05 | `internal/server/arena.go`, `round_robin_test.go` | `[R]` schedule coverage and snapshot persistence tests | Every player meets every other once via circle method; balanced colours; no overlapping live rounds; schedule survives restart | Pairing fairness |
 | P6-04 | Enforce berserk/tournament rules | High | Medium | P1-11..P1-14, P6-01 | `berserk.go`, `arena.go` | Authz/rule tests | Server-side eligibility; client flag cannot bypass | Client breaking |
 | P6-05 | Matchmaking | Low | Large | P3, P6-01 | new service | Simulation | Fair pairing by rating | Latency |
 
@@ -574,7 +574,7 @@ Parallelism: the security track (P1-11..P1-15) and correctness track (P1-03..P1-
 - Frontend modularization: large refactor risks visual regressions; keep `GS` facade and move one domain at a time.
 - NNUE/TB: high strength gain but high asset/licensing/memory cost; require `ADR-ENGINE-001`; defer until engine infrastructure is mature.
 - Glicko-2: meaningful ratings need enough games; launch with provisional ratings and per-variant pools.
-- Round-robin: scheduling fairness is more complex than arena pairing; do not claim support until actually implemented.
+- Round-robin: a fixed-player schedule is now implemented and tested (P6-03); frequent late joins still delay a participant's full cycle.
 - Race detector unavailable locally: CI must provide it; otherwise concurrency fixes cannot be runtime-confirmed.
 - API/UI stability: preserve existing behavior unless a task explicitly requires change; security tasks that change invalid-caller behavior are explicit exceptions.
 

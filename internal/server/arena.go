@@ -33,6 +33,18 @@ type arenaPlayer struct {
 	GamesPlayed  int
 }
 
+func pairKey(a, b string) string {
+	if a < b {
+		return a + "|" + b
+	}
+	return b + "|" + a
+}
+
+type arenaRoundPair struct {
+	White string `json:"white"`
+	Black string `json:"black"`
+}
+
 type arenaPairing struct {
 	ID            string
 	White         string
@@ -76,6 +88,9 @@ type Arena struct {
 	AllowBerserk    bool
 	HostID          string
 	kicked          map[string]bool
+	Rounds          [][]arenaRoundPair
+	RoundIndex      int
+	PlayedPairs     map[string]bool
 }
 
 type ArenaManager struct {
@@ -113,6 +128,9 @@ type arenaSnapshot struct {
 	AllowBerserk    bool
 	HostID          string
 	kicked          map[string]bool
+	Rounds          [][]arenaRoundPair
+	RoundIndex      int
+	PlayedPairs     map[string]bool
 }
 
 // PersistAll snapshots every live arena. Caller must not hold m.mu.
@@ -147,6 +165,7 @@ func snapshotArena(a *Arena) arenaSnapshot {
 		Players: a.Players, Pairings: a.Pairings, Status: a.Status,
 		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
 		AllowBerserk: a.AllowBerserk, HostID: a.HostID, kicked: a.kicked,
+		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs,
 	}
 }
 
@@ -189,12 +208,16 @@ func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
 		Players: snap.Players, Pairings: snap.Pairings, Status: snap.Status,
 		lastPairingTime: snap.lastPairingTime, Format: snap.Format, Password: snap.Password,
 		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, kicked: snap.kicked,
+		Rounds: snap.Rounds, RoundIndex: snap.RoundIndex, PlayedPairs: snap.PlayedPairs,
 	}
 	if a.Players == nil {
 		a.Players = make(map[string]*arenaPlayer)
 	}
 	if a.kicked == nil {
 		a.kicked = make(map[string]bool)
+	}
+	if a.PlayedPairs == nil {
+		a.PlayedPairs = make(map[string]bool)
 	}
 	m.mu.Lock()
 	m.arenas[a.ID] = a
@@ -450,6 +473,114 @@ func (m *ArenaManager) Leave(identifier, playerID string) error {
 	return nil
 }
 
+// buildRoundRobinLocked generates a complete single round-robin schedule for
+// the current players using the circle method. Already-played pairs are
+// omitted so late joiners can be folded into the next cycle fairly.
+func (m *ArenaManager) buildRoundRobinLocked(a *Arena) {
+	ids := make([]string, 0, len(a.Players))
+	for id := range a.Players {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) < 2 {
+		a.Rounds = nil
+		a.RoundIndex = 0
+		return
+	}
+	if len(ids)%2 == 1 {
+		ids = append(ids, "")
+	}
+	if a.PlayedPairs == nil {
+		a.PlayedPairs = make(map[string]bool)
+	}
+	fixed, rotating := ids[0], append([]string(nil), ids[1:]...)
+	n := len(rotating) + 1
+	rounds := make([][]arenaRoundPair, 0, n-1)
+	for round := 0; round < n-1; round++ {
+		pairs := make([]arenaRoundPair, 0, n/2)
+		for i := 0; i < n/2; i++ {
+			left, right := fixed, rotating[n-2-i]
+			if i > 0 {
+				left = rotating[i-1]
+			}
+			if left == "" || right == "" || a.PlayedPairs[pairKey(left, right)] {
+				continue
+			}
+			pairs = append(pairs, arenaRoundPair{White: left, Black: right})
+		}
+		rounds = append(rounds, pairs)
+		rotating = append([]string{rotating[len(rotating)-1]}, rotating[:len(rotating)-1]...)
+	}
+	whiteCount := make(map[string]int, len(ids))
+	for r := range rounds {
+		for i, pair := range rounds[r] {
+			if whiteCount[pair.White] <= whiteCount[pair.Black] {
+				whiteCount[pair.White]++
+				continue
+			}
+			rounds[r][i] = arenaRoundPair{White: pair.Black, Black: pair.White}
+			whiteCount[pair.Black]++
+		}
+	}
+	a.Rounds = rounds
+	a.RoundIndex = 0
+}
+
+// scheduleRoundRobinLocked starts the next unplayed round only after every
+// previous game has finished, so no player can appear in two live pairings.
+func (m *ArenaManager) scheduleRoundRobinLocked(a *Arena) {
+	if len(a.Players) < 2 {
+		return
+	}
+	if a.PlayedPairs == nil {
+		a.PlayedPairs = make(map[string]bool)
+	}
+	for _, p := range a.Pairings {
+		if !p.Finished {
+			return
+		}
+	}
+	if len(a.Rounds) == 0 || a.RoundIndex >= len(a.Rounds) {
+		m.buildRoundRobinLocked(a)
+	}
+	for a.RoundIndex < len(a.Rounds) {
+		pairs := a.Rounds[a.RoundIndex]
+		a.RoundIndex++
+		started := 0
+		for _, rp := range pairs {
+			key := pairKey(rp.White, rp.Black)
+			if a.PlayedPairs[key] {
+				continue
+			}
+			a.PlayedPairs[key] = true
+			room, hostID := m.rooms.CreateWithVisibility(a.Settings, chess.White, false)
+			room.mu.Lock()
+			hostToken := room.Host.Token
+			room.mu.Unlock()
+			pair := &arenaPairing{
+				ID: realtime.RoomID(), White: rp.White, Black: rp.Black, RoomID: room.ID,
+				WhiteClientID: hostID, WhiteToken: hostToken,
+			}
+			a.Pairings = append(a.Pairings, pair)
+			if white := a.Players[rp.White]; white != nil {
+				white.Status = "playing"
+			}
+			if black := a.Players[rp.Black]; black != nil {
+				black.Status = "playing"
+			}
+			payload := map[string]any{
+				"arenaId": a.ID, "roomId": room.ID, "white": rp.White, "black": rp.Black,
+			}
+			m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, payload))
+			m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_pairing", "arena:"+a.ID, payload))
+			started++
+		}
+		if started > 0 {
+			return
+		}
+	}
+}
+
 func (m *ArenaManager) pairIfNeeded(a *Arena) {
 	if a == nil {
 		return
@@ -467,6 +598,13 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 	}
 	if len(waiting) < 2 {
 		m.mu.Unlock()
+		return
+	}
+	if a.Format == "round_robin" {
+		a.lastPairingTime = time.Now()
+		m.scheduleRoundRobinLocked(a)
+		m.mu.Unlock()
+		m.broadcastLeaderboard(a)
 		return
 	}
 	m.rng.Shuffle(len(waiting), func(i, j int) { waiting[i], waiting[j] = waiting[j], waiting[i] })
