@@ -417,7 +417,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
-| P6-01 | User accounts — DONE `[R]` | High | Large | P3-03 | `internal/server/accounts.go`, `accounts_test.go`, `web/account.js`, `settings.html` | `[R]` salted PBKDF2 test + register/login/me/logout HTTP test | Register/login/logout persist via `internal/storage`; no plaintext secrets logged or returned; guest play unchanged | Secrets handling |
+| P6-01 | User accounts — DONE `[R]` (d711059) | High | Large | P3-03 | `internal/server/accounts.go`, `accounts_test.go`, `web/account.js`, `settings.html` | `[R]` salted PBKDF2 test + register/login/me/logout HTTP test | Register/login/logout persist via `internal/storage`; no plaintext secrets logged or returned; guest play unchanged | Secrets handling |
 | P6-02 | Rating exposure | Medium | Medium | P3-06, P6-01 | profile UI, API | API tests | Per-variant ratings shown | Privacy |
 | P6-03 | Real round-robin | Medium | Large | P1, P3-05 | `arena.go` | Tournament tests | True schedule | Pairing fairness |
 | P6-04 | Enforce berserk/tournament rules | High | Medium | P1-11..P1-14, P6-01 | `berserk.go`, `arena.go` | Authz/rule tests | Server-side eligibility; client flag cannot bypass | Client breaking |
