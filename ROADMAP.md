@@ -393,7 +393,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
-| P4-01 | Extract shared SVG/nav — DONE `[R]` | Medium | Medium | None | `web/shared-shell.js`, all HTML, `main.go` | Static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js`, routes/assets green | Route changes |
+| P4-01 | Extract shared SVG/nav — DONE `[R]` (c21cae7) | Medium | Medium | None | `web/shared-shell.js`, all HTML, `main.go` | Static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js`, routes/assets green | Route changes |
 | P4-02 | Create `core` modules | High | Large | None | `web/core/*.js` | JS syntax/smoke | `GS` facade still works | Migration regressions |
 | P4-03 | Split analysis.js imports | High | Medium | P4-02 | `analysis.js` | Analysis smoke | No `with(S)` | Implicit deps |
 | P4-04 | Board/arrow renderer extraction | High | Medium | P4-02 | `web/board/*.js` | Visual regression | One renderer both pages | Geometry changes |
