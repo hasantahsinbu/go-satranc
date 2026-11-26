@@ -309,7 +309,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 - Audit logging for auth-relevant actions.
 - Remove checked-in `satranc` binary and add `.gitignore`.
 - Secret scanning and dependency scanning in CI.
-- Load testing and abuse-case testing.
+- Load testing and abuse-case testing — DONE (P7-01); burst results recorded in `docs/BENCHMARKS.md`.
 
 ### Performance engineering
 
@@ -427,7 +427,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
-| P7-01 | Load/abuse testing for rate limits | High | Medium | P1-13 | test scripts | Load tests | Capacity documented; 429 behavior verified | Harness |
+| P7-01 | Load/abuse testing for rate limits — DONE `[R]` | High | Medium | P1-13 | `internal/server/rate_limit_load_test.go`, `docs/BENCHMARKS.md` | `[R]` 200-request concurrent burst + credential/IP isolation tests | 30 accepted / 170 JSON 429 with `Retry-After: 60`; per-IP and per-credential budgets verified; capacity metrics recorded | Harness |
 | P7-02 | Security headers/CSP | High | Small | None | `main.go` | HTTP header tests | Headers present; SW still works | SW/CDN |
 | P7-03 | Graceful shutdown/drain | High | Medium | P3 | `main.go`, workers | Shutdown tests | No goroutine leaks; in-flight games handled | In-flight games |
 | P7-04 | Observability | Medium | Large | P3 | logging/metrics | Integration tests | Structured logs plus metrics; no secret logging | Data volume |

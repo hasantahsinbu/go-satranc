@@ -149,7 +149,7 @@ Commit examples:
 
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
-| P7-01 | Load/abuse tests for rate limits | TODO | High | P1-13 | Load tests | Capacity documented | Pending | — |
+| P7-01 | Load/abuse tests for rate limits | DONE | High | P1-13 | `[R]` `TestRateLimitBurstPerIPEnforcesStrictBudget` + `TestRateLimitBurstIsolatesDistinctIPsAndCredentials` | 30/200 budget under concurrent burst; JSON 429 + `Retry-After`; metrics in `docs/BENCHMARKS.md` | Complete | pending |
 | P7-02 | Security headers/CSP | TODO | High | None | HTTP header tests | Headers present; SW works | Pending | — |
 | P7-03 | Graceful shutdown/drain | TODO | High | P3 | Shutdown tests | No goroutine leaks | Pending | — |
 | P7-04 | Observability | TODO | Medium | P3 | Integration tests | Structured logs/metrics; no secrets | Pending | — |
