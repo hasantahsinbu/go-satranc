@@ -1121,83 +1121,28 @@
   // -------------------------------------------------------------------------
   function renderBoard(){
     if(!state) return;
+    if(!window.GSBoard) return;
     const sv=viewState||state;
-    boardEl.innerHTML='';
-    const flip=orientation==='b';
     let kingSq=null;
     if(sv.inCheck){
       const wanted=sv.turn==='w'?6:-6;
       const i=sv.board.indexOf(wanted);
       if(i>=0) kingSq=String.fromCharCode(97+(i%8))+String(Math.floor(i/8)+1);
     }
-    const targets=(selected&&!viewState)?targetsFor(selected):[];
-    const last=sv.lastMove;
-    for(let row=0;row<8;row++){
-      for(let col=0;col<8;col++){
-        const rank=flip?row:7-row, file=flip?7-col:col;
-        const sq=String.fromCharCode(97+file)+String(rank+1);
-         const pc=sv.board[rank*8+file];
-        const cell=document.createElement('div');
-        cell.className='sq '+((rank+file)%2===0?'dark':'light');
-        cell.dataset.sq=sq;
-        if(last&&(last.from===sq||last.to===sq)) cell.classList.add('last');
-        if(sq===kingSq) cell.classList.add('check');
-        if(sq===selected) cell.classList.add('selected');
-        if(targets.includes(sq)) cell.classList.add(pc!==0?'capture':'target');
-         if(!viewState&&premoveQueue.length){
-           premoveQueue.forEach((m,i)=>{
-             if(m.from===sq||m.to===sq){
-               cell.classList.add('premove');
-               cell.dataset.premoveIndex=String(i+1);
-             }
-           });
-           if(premoveQueue[0].from===sq||premoveFrom===sq) cell.classList.add('premove-src');
-         }
-         if(pc!==0) cell.appendChild(makePieceEl(pc));
-         if(cell.dataset.premoveIndex){
-           const num=document.createElement('span'); num.className='premove-num';
-           num.textContent=cell.dataset.premoveIndex; cell.appendChild(num);
-         }
-        if(col===0){ const c=document.createElement('span'); c.className='coord coord-rank'; c.textContent=String(rank+1); cell.appendChild(c); }
-        if(row===7){ const c=document.createElement('span'); c.className='coord coord-file'; c.textContent=String.fromCharCode(97+file); cell.appendChild(c); }
-        boardEl.appendChild(cell);
-      }
-    }
+    GSBoard.renderSquares(boardEl,sv.board,{
+      orientation:orientation,selected:selected,targets:(selected&&!viewState)?targetsFor(selected):[],
+      lastMove:sv.lastMove,checkSq:kingSq,
+      premoves:!viewState?premoveQueue:[],premoveSrc:premoveFrom
+    },makePieceEl);
     renderAnnotations();
-  }
-
-  function annoXY(sq){
-    const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
-    return orientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
   }
   function renderAnnotations(){
     const overlay=$('boardOverlay');
-    if(!overlay) return;
-    overlay.innerHTML='';
-    const ns='http://www.w3.org/2000/svg';
-    const make=(tag,attrs)=>{
-      const el=document.createElementNS(ns,tag);
-      Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));
-      return el;
-    };
-    APP.annotations.squares.forEach(a=>{
-      const p=annoXY(a.sq);
-      overlay.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
-    });
+    if(!overlay||!window.GSBoard) return;
+    GSBoard.drawSquares(overlay,APP.annotations.squares,orientation);
     const arrows=APP.annotations.arrows.slice();
     if(APP.annotations.drawing) arrows.push(APP.annotations.drawing);
-    arrows.forEach(a=>{
-      const p=annoXY(a.from), q=annoXY(a.to);
-      const color=a.color||'#ff5a3c';
-      const mx=p.x+0.5, my=p.y+0.5, tx=q.x+0.5, ty=q.y+0.5;
-      const dx=tx-mx, dy=ty-my, len=Math.hypot(dx,dy)||1;
-      const ux=dx/len, uy=dy/len;
-      const ex=tx-ux*0.34, ey=ty-uy*0.34;
-      overlay.appendChild(make('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':'0.11','stroke-linecap':'round','stroke-opacity':'0.9'}));
-      const bx=tx, by=ty, sx=tx-ux*0.34, sy=ty-uy*0.34, px=-uy, py=ux;
-      const points=[[bx,by],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
-      overlay.appendChild(make('polygon',{points:points,fill:color}));
-    });
+    GSBoard.drawArrows(overlay,arrows,orientation,0.11);
   }
   function clearAnnotations(){ APP.annotations.reset(); }
 

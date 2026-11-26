@@ -88,68 +88,34 @@
     while(n){ out.unshift(n); n=n.parentId?analysisNode(n.parentId):null; }
     return out;
   }
-  function analysisXY(sq){
-    const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
-    return analysisOrientation==='b'?{x:7-f,y:r}:{x:f,y:7-r};
-  }
-  function analysisArrow(svg,a,color,width){
-    const p=analysisXY(a.from), q=analysisXY(a.to);
-    const mx=p.x+0.5, my=p.y+0.5, tx=q.x+0.5, ty=q.y+0.5;
-    const dx=tx-mx, dy=ty-my, len=Math.hypot(dx,dy)||1, ux=dx/len, uy=dy/len;
-    const ex=tx-ux*0.34, ey=ty-uy*0.34;
-    svg.appendChild(svgNode('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':width,'stroke-linecap':'round','stroke-opacity':'0.92'}));
-    const sx=tx-ux*0.34, sy=ty-uy*0.34, px=-uy, py=ux;
-    const pts=[[tx,ty],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
-    svg.appendChild(svgNode('polygon',{points:pts,fill:color,'fill-opacity':'0.92'}));
-  }
-  function svgNode(tag,attrs){
-    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
-    Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));
-    return el;
-  }
   function renderAnalysisArrows(){
-    const svg=$('analysisEngineOverlay'); if(!svg) return;
-    svg.innerHTML='';
-    if(!analysis||analysisArrows<=0) return;
+    const svg=$('analysisEngineOverlay');
+    if(!svg||!window.GSBoard) return;
     const colors=['#27c98a','#5b9dff','#f0b429'], widths=[0.14,0.11,0.09];
-    analysisLines.slice(0,analysisArrows).forEach((line,i)=>{
+    const arrows=(analysisLines||[]).slice(0,analysisArrows).map((line,i)=>{
       const m=String(line.move||'');
-      if(m.length<4) return;
-      analysisArrow(svg,{from:m.slice(0,2),to:m.slice(2,4)},colors[i],widths[i]);
-    });
+      if(m.length<4) return null;
+      return {from:m.slice(0,2),to:m.slice(2,4),color:colors[i],width:widths[i]};
+    }).filter(Boolean);
+    GSBoard.drawArrows(svg,arrows,analysisOrientation,0.11);
   }
   function renderAnalysisAnnotations(){
-    const svg=$('analysisAnnoOverlay'); if(!svg) return;
-    svg.innerHTML='';
-    (APP.annotations.arrows||[]).forEach(a=>analysisArrow(svg,a,a.color||'#ff5a3c',0.10));
-    (APP.annotations.squares||[]).forEach(a=>{
-      const p=analysisXY(a.sq);
-      svg.appendChild(svgNode('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
-    });
+    const svg=$('analysisAnnoOverlay');
+    if(!svg||!window.GSBoard) return;
+    GSBoard.drawSquares(svg,APP.annotations.squares||[],analysisOrientation);
+    GSBoard.drawArrows(svg,APP.annotations.arrows||[],analysisOrientation,0.10);
   }
   function renderLiveBoard(){
-    const el=$('analysisBoard'), snap=analysisSnap(); if(!el||!snap) return;
-    el.innerHTML='';
+    const el=$('analysisBoard'), snap=analysisSnap();
+    if(!el||!snap||!window.GSBoard) return;
+    const targets=analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected).map(m=>m.to):[];
+    GSBoard.renderSquares(el,snap.board,{
+      orientation:analysisOrientation,selected:analysisSelected,targets:targets,lastMove:snap.lastMove
+    },makePieceEl);
     const flip=analysisOrientation==='b';
-    const targets=(analysisSelected?(snap.legalMoves||[]).filter(m=>m.from===analysisSelected).map(m=>m.to):[]);
-    for(let row=0;row<8;row++){
-      for(let col=0;col<8;col++){
-        const rank=flip?row:7-row, file=flip?7-col:col;
-        const sq=String.fromCharCode(97+file)+String(rank+1), pc=snap.board[rank*8+file]||0;
-        const cell=document.createElement('div');
-        cell.className='sq '+((rank+file)%2===0?'dark':'light');
-        cell.dataset.sq=sq;
-        if(snap.lastMove&&(snap.lastMove.from===sq||snap.lastMove.to===sq)) cell.classList.add('last');
-        if(sq===analysisSelected) cell.classList.add('selected');
-        if(targets.includes(sq)) cell.classList.add(pc!==0?'capture':'target');
-        if(col===0){ const c=document.createElement('span'); c.className='coord coord-rank'; c.textContent=String(rank+1); cell.appendChild(c); }
-        if(row===7){ const c=document.createElement('span'); c.className='coord coord-file'; c.textContent=String.fromCharCode(97+file); cell.appendChild(c); }
-        if(pc!==0) cell.appendChild(makePieceEl(pc));
-        el.appendChild(cell);
-      }
-    }
-    $('analysisTopLabel').textContent=flip?'Beyaz':'Siyah';
-    $('analysisBottomLabel').textContent=flip?'Siyah':'Beyaz';
+    const top=$('analysisTopLabel'), bottom=$('analysisBottomLabel');
+    if(top) top.textContent=flip?'Beyaz':'Siyah';
+    if(bottom) bottom.textContent=flip?'Siyah':'Beyaz';
     renderAnalysisArrows(); renderAnalysisAnnotations();
   }
   function analysisToken(node,label){
