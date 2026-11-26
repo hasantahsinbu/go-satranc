@@ -75,3 +75,14 @@ func TestIterativeDeepeningBulletBudget(t *testing.T) {
 	}
 	_ = res
 }
+
+func TestCounterMoveBonus(t *testing.T) {
+	p := chess.NewGame()
+	s := &searchCtx{cfg: Profile{UseHistory: true}}
+	m := chess.Move{From: chess.ParseSquare("g1"), To: chess.ParseSquare("f3")}
+	ci := colorIndex(p.STM)
+	s.counter[ci][m.To] = m
+	if score := scoreMove(s, &p, m, chess.Move{}, 1); score < 10000 {
+		t.Fatalf("counter move was not boosted: score=%d", score)
+	}
+}

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"sort"
 	"time"
 
 	"go-satranc/internal/chess"
@@ -21,6 +22,7 @@ type searchCtx struct {
 	cancel   <-chan struct{}
 	killers  [128][2]chess.Move
 	history  [2][128][128]int32
+	counter  [2][128]chess.Move
 	repeats  map[uint64]int
 }
 
@@ -73,21 +75,25 @@ func scoreMove(s *searchCtx, p *chess.Position, m, ttMove chess.Move, ply int) i
 	if s.cfg.UseHistory {
 		score += int(s.history[ci][m.From][m.To])
 	}
+	if s.counter[ci][m.To] == m {
+		score += 60000
+	}
 	return score
 }
 
+type scoredMove struct {
+	move  chess.Move
+	score int
+}
+
 func orderMoves(s *searchCtx, p *chess.Position, moves []chess.Move, ply int, ttMove chess.Move) {
-	scores := make([]int, len(moves))
+	scored := make([]scoredMove, len(moves))
 	for i, m := range moves {
-		scores[i] = scoreMove(s, p, m, ttMove, ply)
+		scored[i] = scoredMove{move: m, score: scoreMove(s, p, m, ttMove, ply)}
 	}
-	for i := 0; i < len(moves)-1; i++ {
-		for j := i + 1; j < len(moves); j++ {
-			if scores[i] < scores[j] {
-				scores[i], scores[j] = scores[j], scores[i]
-				moves[i], moves[j] = moves[j], moves[i]
-			}
-		}
+	sort.Slice(scored, func(i, j int) bool { return scored[i].score > scored[j].score })
+	for i := range moves {
+		moves[i] = scored[i].move
 	}
 }
 
@@ -101,8 +107,9 @@ func (s *searchCtx) recordCutoff(p *chess.Position, m chess.Move, ply, depth int
 			s.killers[ply][0] = m
 		}
 	}
+	ci := colorIndex(p.STM)
+	s.counter[ci][m.To] = m
 	if s.cfg.UseHistory {
-		ci := colorIndex(p.STM)
 		scale := s.cfg.HistoryScale
 		if scale <= 0 {
 			scale = 1

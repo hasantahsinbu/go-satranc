@@ -48,3 +48,15 @@ func BenchmarkTTProbeStore(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkOrderMoves(b *testing.B) {
+	p, _ := chess.FromFEN("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 3")
+	moves := chess.GenerateLegalMoves(&p)
+	s := &searchCtx{cfg: Profile{CaptureScale: 16, UseKillers: true, UseHistory: true}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ordered := append([]chess.Move(nil), moves...)
+		orderMoves(s, &p, ordered, 0, chess.Move{})
+	}
+}
