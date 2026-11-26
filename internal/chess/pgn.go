@@ -1,0 +1,118 @@
+package chess
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// PGNGame is the parsed main line of a PGN.
+type PGNGame struct {
+	Tags  map[string]string
+	Moves []Move
+	SANs  []string
+}
+
+var pgnTagRE = regexp.MustCompile(`\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\]`)
+
+func stripPGNAnnotations(s string) string {
+	var b strings.Builder
+	comment := false
+	variation := 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if comment {
+			if ch == '}' {
+				comment = false
+			}
+			continue
+		}
+		if variation > 0 {
+			switch ch {
+			case '(':
+				variation++
+			case ')':
+				variation--
+			}
+			continue
+		}
+		switch ch {
+		case '{':
+			comment = true
+		case '(':
+			variation = 1
+		case ';':
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
+}
+
+func normalizeSAN(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimRight(s, "!?+#")
+	s = strings.ReplaceAll(s, "0-0-0", "O-O-O")
+	s = strings.ReplaceAll(s, "0-0", "O-O")
+	return s
+}
+
+func findSANMove(p *Position, san string) (Move, bool) {
+	want := normalizeSAN(san)
+	for _, m := range GenerateLegalMoves(p) {
+		if normalizeSAN(MoveToSAN(p, m)) == want {
+			return m, true
+		}
+	}
+	return Move{}, false
+}
+
+// ParsePGN parses tags and main-line SAN moves. Variations and comments are
+// tolerated but skipped; the returned SANs reflect the replayed main line.
+func ParsePGN(pgn string) (PGNGame, error) {
+	game := PGNGame{Tags: make(map[string]string), Moves: []Move{}, SANs: []string{}}
+	for _, match := range pgnTagRE.FindAllStringSubmatch(pgn, -1) {
+		value := strings.ReplaceAll(match[2], `\"`, `"`)
+		game.Tags[match[1]] = value
+	}
+	body := pgnTagRE.ReplaceAllString(pgn, " ")
+	body = stripPGNAnnotations(body)
+
+	start := NewGame()
+	if fen := strings.TrimSpace(game.Tags["FEN"]); fen != "" {
+		parsed, err := FromFEN(fen)
+		if err != nil {
+			return game, fmt.Errorf("invalid PGN FEN: %w", err)
+		}
+		start = parsed
+	}
+	pos := start.Clone()
+	for _, tok := range strings.Fields(body) {
+		if strings.HasPrefix(tok, "%") || tok == "*" || tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" {
+			continue
+		}
+		if regexp.MustCompile(`^\d+\.(\.\.)?$`).MatchString(tok) {
+			continue
+		}
+		if len(tok) > 0 && tok[0] >= '0' && tok[0] <= '9' && strings.Contains(tok, ".") {
+			rest := tok[strings.Index(tok, ".")+1:]
+			rest = strings.TrimPrefix(rest, ".")
+			if rest == "" {
+				continue
+			}
+			tok = rest
+		}
+		mv, ok := findSANMove(&pos, tok)
+		if !ok {
+			return game, fmt.Errorf("illegal PGN move %q at ply %d", tok, len(game.Moves)+1)
+		}
+		san := MoveToSAN(&pos, mv)
+		game.Moves = append(game.Moves, mv)
+		game.SANs = append(game.SANs, san)
+		MakeMove(&pos, mv)
+	}
+	return game, nil
+}
