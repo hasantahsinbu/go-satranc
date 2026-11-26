@@ -220,6 +220,10 @@ func (g *Game) reset(s Settings) {
 	g.opening = ai.EcoOpening{}
 	g.result = ng.result
 	g.evalCache = ng.evalCache
+	g.berserkWhite = false
+	g.berserkBlack = false
+	g.berserkBonusW = 0
+	g.berserkBonusB = 0
 }
 
 func (g *Game) seriesStateLocked() *SeriesState {
