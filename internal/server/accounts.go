@@ -188,6 +188,30 @@ func (a *AccountService) Login(username, password string) (PublicUser, storage.S
 	return PublicUser{}, storage.Session{}, errBadCredentials
 }
 
+// Find resolves a public account by ID or case-insensitive username.
+func (a *AccountService) Find(userID, username string) (storage.User, bool, error) {
+	if a == nil || a.store == nil {
+		return storage.User{}, false, errAccountsOff
+	}
+	if userID != "" {
+		return a.store.GetUser(userID)
+	}
+	username = strings.ToLower(strings.TrimSpace(username))
+	if username == "" {
+		return storage.User{}, false, errInvalidAccount
+	}
+	users, err := a.store.ListUsers()
+	if err != nil {
+		return storage.User{}, false, err
+	}
+	for _, u := range users {
+		if strings.EqualFold(u.Username, username) {
+			return u, true, nil
+		}
+	}
+	return storage.User{}, false, nil
+}
+
 func (a *AccountService) Current(token string) (PublicUser, error) {
 	if a == nil || a.store == nil || a.sessions == nil {
 		return PublicUser{}, errAccountsOff

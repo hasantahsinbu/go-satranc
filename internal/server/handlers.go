@@ -180,6 +180,10 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleAuthMe(w, r, mgr)
 		case r.URL.Path == "/api/auth/logout" && r.Method == http.MethodPost:
 			handleAuthLogout(w, r, mgr)
+		case r.URL.Path == "/api/ratings/me" && r.Method == http.MethodPost:
+			handleRatingsMe(w, r, mgr)
+		case r.URL.Path == "/api/ratings" && r.Method == http.MethodGet:
+			handleRatingsPublic(w, r, mgr)
 		case r.URL.Path == "/api/analysis/move" && r.Method == http.MethodPost:
 			handleAnalysisMove(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:

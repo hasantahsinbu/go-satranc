@@ -208,7 +208,7 @@ Phase B PostgreSQL migration is out of scope until the ADR and initial storage l
 
 ### Ratings
 
-Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not mix standard/960/Atomic into one pool without explicit design. Store rating-event provenance.
+Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not mix standard/960/Atomic into one pool without explicit design. Store rating-event provenance. Per-user pools are now persisted and exposed through `/api/ratings` (P6-02); rating-event provenance storage remains pending.
 
 ---
 
@@ -418,7 +418,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
 | P6-01 | User accounts — DONE `[R]` (d711059) | High | Large | P3-03 | `internal/server/accounts.go`, `accounts_test.go`, `web/account.js`, `settings.html` | `[R]` salted PBKDF2 test + register/login/me/logout HTTP test | Register/login/logout persist via `internal/storage`; no plaintext secrets logged or returned; guest play unchanged | Secrets handling |
-| P6-02 | Rating exposure | Medium | Medium | P3-06, P6-01 | profile UI, API | API tests | Per-variant ratings shown | Privacy |
+| P6-02 | Rating exposure — DONE `[R]` | Medium | Medium | P3-06, P6-01 | `internal/server/ratings.go`, `ratings_test.go`, `web/account.js`, `index.html`, `settings.html` | `[R]` per-user/per-variant persistence + API exposure tests | `/api/ratings/me` and public `/api/ratings`; five pools shown in profile, lobby badge and game header; rated rooms update both accounts | Privacy |
 | P6-03 | Real round-robin | Medium | Large | P1, P3-05 | `arena.go` | Tournament tests | True schedule | Pairing fairness |
 | P6-04 | Enforce berserk/tournament rules | High | Medium | P1-11..P1-14, P6-01 | `berserk.go`, `arena.go` | Authz/rule tests | Server-side eligibility; client flag cannot bypass | Client breaking |
 | P6-05 | Matchmaking | Low | Large | P3, P6-01 | new service | Simulation | Fair pairing by rating | Latency |

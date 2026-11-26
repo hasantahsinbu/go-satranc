@@ -478,6 +478,21 @@ type AuthResponse struct {
 	Token string      `json:"token,omitempty"`
 }
 
+type RatingDTO struct {
+	Variant    string  `json:"variant"`
+	Rating     int     `json:"rating"`
+	Deviation  int     `json:"deviation"`
+	Volatility float64 `json:"volatility"`
+}
+
+type RatingsResponse struct {
+	OK       bool        `json:"ok"`
+	Error    string      `json:"error,omitempty"`
+	UserID   string      `json:"userId,omitempty"`
+	Username string      `json:"username,omitempty"`
+	Ratings  []RatingDTO `json:"ratings"`
+}
+
 type GameResponse struct {
 	OK    bool       `json:"ok"`
 	Error string     `json:"error,omitempty"`

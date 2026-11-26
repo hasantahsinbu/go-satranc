@@ -3,17 +3,46 @@
   if(!GS) return;
   const {$,api,toast,safeStorageGet,safeStorageSet,safeStorageRemove}=GS;
   const TOKEN_KEY='satranc-auth-token';
-  let currentUser=null;
+  let currentUser=null, ratings=[];
   const account=window.GSAccount={
     token:()=>safeStorageGet(TOKEN_KEY)||'',
     user:()=>currentUser,
-    authenticated:()=>!!currentUser
+    authenticated:()=>!!currentUser,
+    ratings:()=>ratings.slice(),
+    ratingFor:variant=>ratings.find(r=>r.variant===variant)||null
   };
+  function activeVariant(){
+    const select=$('variant');
+    return (select&&select.value)||'standard';
+  }
   function render(){
     const status=$('accountStatus'), guest=$('accountGuestControls'), signed=$('accountSignedInControls');
     if(status) status.textContent=currentUser?('Giriş yapıldı: '+currentUser.username):'Misafir olarak oynuyorsunuz';
     if(guest) guest.hidden=!!currentUser;
     if(signed) signed.hidden=!currentUser;
+    const table=$('accountRatings');
+    if(table){
+      table.innerHTML='';
+      ratings.forEach(r=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='1fr auto';
+        const name=document.createElement('span'); name.textContent=r.variant;
+        const value=document.createElement('span'); value.textContent=r.rating+' ± '+r.deviation;
+        row.append(name,value); table.appendChild(row);
+      });
+      if(!ratings.length) table.textContent='Misafir oyunları derecelendirilmez';
+    }
+    const lobby=$('accountRatingLobby');
+    if(lobby){
+      const r=account.ratingFor(activeVariant());
+      lobby.hidden=!currentUser||!r;
+      lobby.textContent=r?(currentUser.username+' · '+r.variant+' '+r.rating):'';
+    }
+    const bottom=$('accountRatingBottom');
+    if(bottom){
+      const r=account.ratingFor(activeVariant());
+      bottom.textContent=currentUser&&r?(r.rating+' ± '+r.deviation):'';
+    }
   }
   function accept(data,onOK){
     if(!data){ toast('Sunucuya ulaşılamadı'); return; }
@@ -28,15 +57,25 @@
       password:(p&&p.value||'')
     };
   }
+  async function loadRatings(){
+    ratings=[];
+    if(!account.token()) return;
+    try{
+      const d=await api('/api/ratings/me',{token:account.token()});
+      if(d&&d.ok&&d.ratings) ratings=d.ratings;
+    }catch(e){ ratings=[]; }
+  }
   async function refresh(){
     const token=account.token();
-    if(!token){ currentUser=null; render(); return; }
+    if(!token){ currentUser=null; ratings=[]; render(); return; }
     try{
       const d=await api('/api/auth/me',{token:token});
       if(d&&d.ok&&d.user){ currentUser=d.user; }
       else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
     }catch(e){ currentUser=null; }
+    if(currentUser) await loadRatings(); else ratings=[];
     render();
+    try{ window.dispatchEvent(new CustomEvent('gsaccount:changed',{detail:{user:currentUser,ratings:ratings}})); }catch(e){}
   }
   async function submit(path){
     const req=fields();
@@ -48,7 +87,8 @@
       accept(d,data=>{
         if(!data.token) return;
         safeStorageSet(TOKEN_KEY,data.token);
-        currentUser=data.user||null; render();
+        currentUser=data.user||null;
+        loadRatings().then(render); render();
         const pw=$('accountPassword'); if(pw) pw.value='';
         toast(path.indexOf('register')>=0?'Hesap oluşturuldu':'Giriş yapıldı');
       });
@@ -57,8 +97,10 @@
   async function logout(){
     const token=account.token();
     try{ await api('/api/auth/logout',{token:token}); }catch(e){}
-    safeStorageRemove(TOKEN_KEY); currentUser=null; render(); toast('Çıkış yapıldı');
+    safeStorageRemove(TOKEN_KEY); currentUser=null; ratings=[]; render(); toast('Çıkış yapıldı');
   }
+  const variantSelect=$('variant');
+  if(variantSelect) variantSelect.addEventListener('change',render);
   const reg=$('accountRegisterBtn'), login=$('accountLoginBtn'), out=$('accountLogoutBtn');
   if(reg) reg.addEventListener('click',()=>submit('/api/auth/register'));
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));

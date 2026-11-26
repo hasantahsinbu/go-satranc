@@ -26,6 +26,7 @@ type Manager struct {
 	store     storage.Store
 	sessions  *SessionManager
 	accounts  *AccountService
+	ratings   *RatingService
 }
 
 func NewManager() *Manager {
@@ -52,6 +53,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
 		m.arenas.recordRoomResult(room.ID, result)
 		m.recordSeriesResult(room, result)
+		m.ratings.RecordRoomResult(room, result)
 	})
 	return m
 }
@@ -283,6 +285,7 @@ func (m *Manager) Mode() string                  { return m.mode }
 func (m *Manager) AblyKeyConfigured() bool       { return m.ablyKey != "" }
 func (m *Manager) Sessions() *SessionManager     { return m.sessions }
 func (m *Manager) Accounts() *AccountService     { return m.accounts }
+func (m *Manager) Ratings() *RatingService       { return m.ratings }
 func (m *Manager) Store() storage.Store          { return m.store }
 
 func (m *Manager) SetStore(store storage.Store) {
@@ -290,6 +293,7 @@ func (m *Manager) SetStore(store storage.Store) {
 	if store != nil {
 		m.sessions = NewSessionManager(store)
 		m.accounts = NewAccountService(store, m.sessions)
+		m.ratings = NewRatingService(store)
 		m.rooms.SetSessionManager(m.sessions)
 		m.arenas.SetStore(store)
 	}
