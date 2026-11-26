@@ -241,3 +241,10 @@ a.nav-item:hover { filter:brightness(1.12); }
 .skip-link:focus { left:12px; top:12px; }
 [role="grid"] { outline:none; }
 .sq[role="gridcell"]:focus { outline:2px solid var(--accent); outline-offset:-2px; z-index:9; }
+
+.eval-graph { display:flex; align-items:flex-end; gap:2px; height:110px; margin-top:8px; padding:6px; border:1px solid var(--line); border-radius:10px; background:#11141c; }
+.eval-graph .bar { flex:1 1 0; min-width:3px; height:2px; border-radius:3px 3px 0 0; background:var(--muted); position:relative; }
+.eval-graph .bar.white { background:#f2f4f7; }
+.eval-graph .bar.black { background:#5b8cff; }
+.eval-graph .bar.current { outline:2px solid var(--accent); outline-offset:1px; }
+.eval-graph .bar:hover { filter:brightness(1.3); }

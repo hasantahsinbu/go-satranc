@@ -13,6 +13,7 @@
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
+  let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null;
 
   // -------------------------------------------------------------------------
   // Interactive two-sided live analysis board
@@ -158,6 +159,44 @@
       host.appendChild(block);
     }
   }
+  function renderEvalGraph(values,currentPly){
+    evalGraphData=values||[];
+    const host=$('analysisEvalGraph'); if(!host) return;
+    host.innerHTML=''; host.hidden=false;
+    const max=Math.max(200,...evalGraphData.map(v=>Math.min(Math.abs(v.cp),800)));
+    evalGraphData.forEach((v,i)=>{
+      const bar=document.createElement('div');
+      bar.className='bar '+(v.color==='b'?'black':'white')+((i+1)===currentPly?' current':'');
+      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(v.cp),800)/max*100))+'%';
+      bar.title='Hamle '+(i+1)+' '+(v.san||'')+' · '+(v.cp/100).toFixed(2)+(v.mate?(' M'+v.mate):'');
+      bar.onclick=()=>{ if(v.node) analysisGoto(v.node.id); };
+      bar.onmouseenter=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=bar.title; };
+      host.appendChild(bar);
+    });
+    const meta=$('analysisGraphMeta');
+    if(meta) meta.textContent=evalGraphData.length?('Hamle 1–'+evalGraphData.length):'Hamle bazlı değerlendirme';
+  }
+  async function buildEvalGraph(){
+    if(!analysis||GS.mode!=='analysis') return;
+    if(evalGraphAbort) evalGraphAbort.abort();
+    evalGraphAbort=new AbortController();
+    const ctrl=evalGraphAbort;
+    const line=analysisMainLine();
+    const values=[];
+    for(const node of line){
+      if(ctrl.signal.aborted) return;
+      let cp=0, mate=0;
+      if(evalGraphCache.has(node.fen)){ const e=evalGraphCache.get(node.fen); cp=e.cp; mate=e.mate; }
+      else{
+        try{
+          const d=await api('/api/analyze/position',{fen:node.fen,variant:analysis.variant||'standard',multiPv:1,budgetMs:35},{signal:ctrl.signal});
+          if(d&&d.ok){ cp=d.evalCp||0; mate=d.mateIn||0; evalGraphCache.set(node.fen,{cp:cp,mate:mate}); }
+        }catch(e){ if(ctrl.signal.aborted) return; }
+      }
+      values.push({node:node,color:node.color,cp:cp,mate:mate,san:node.san});
+    }
+    renderEvalGraph(values,analysisMainLine().indexOf(analysisCurrent())+1);
+  }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
     const count=analysisMainLine().length;
@@ -182,6 +221,7 @@
     lastRenderedAnalysisMoveCount=count;
     const cur=analysisCurrent();
     $('analysisStatus').textContent=!cur||cur.id==='root'?'Başlangıç pozisyonu':('Hamle '+(cur.ply||0));
+    if(evalGraphData.length) renderEvalGraph(evalGraphData,analysisMainLine().indexOf(cur)+1);
   }
   function updateAnalysisEval(cp,mate){
     const label=evalLabel(cp,mate);
@@ -680,6 +720,7 @@
 
   function bindAnalysisControls(){
     on('analysisMenuBtn','click',()=>{ window.location.href='/'; });
+  on('analysisGraphBtn','click',buildEvalGraph);
     on('analysisFirstBtn','click',()=>analysisGoto('root'));
     on('analysisPrevBtn','click',analysisStepBack);
     on('analysisNextBtn','click',analysisStepForward);

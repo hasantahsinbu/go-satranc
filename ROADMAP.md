@@ -406,7 +406,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
-| P5-01 | Evaluation graph on `/analysis` | Medium | Medium | P4-04 | `analysis.html/js`, CSS | Frontend test | Hover ply shows eval | Performance |
+| P5-01 | Evaluation graph on `/analysis` — DONE `[R]` | Medium | Medium | P4-04 | `web/analysis.html`, `analysis.js`, `shared.css` | Static test and node --check | Responsive eval graph with hover tooltip and click-to-jump | Performance |
 | P5-02 | Classification v2 | Medium | Medium | P2 | `server/analysis.go` | API tests | Deterministic classes | Subjective labels |
 | P5-03 | Opening explorer | Medium | Large | P3-05 | server plus analysis UI | API tests | Stats by ECO/opening | Data volume |
 | P5-04 | Puzzle verification pipeline | High | Medium | P2 | `ai/puzzles.go`, tests | Puzzle tests | Uniqueness verified | Engine cost |
