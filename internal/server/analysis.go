@@ -326,6 +326,13 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid JSON"})
 		return
 	}
+	result, status := analyzeGame(r, req)
+	writeJSON(w, status, result)
+}
+
+// analyzeGame runs the classification analysis for both /api/analyze and
+// /api/analyze/mistakes, returning the response and an HTTP status.
+func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 	variant := chess.NormalizeVariant(req.Variant)
 	fen := strings.TrimSpace(req.FEN)
 	start := chess.NewGame()
@@ -342,8 +349,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	if fen != "" {
 		p, err := chess.FromFEN(fen)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid FEN: " + err.Error()})
-			return
+			return AnalyzeResponse{Error: "invalid FEN: " + err.Error()}, http.StatusBadRequest
 		}
 		start = p
 	}
@@ -373,9 +379,9 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	for i, tok := range tokens {
 		mv, ok := matchMove(&pos, tok)
 		if !ok {
-			writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "illegal move at ply " + strconv.Itoa(i+1) + ": " + tok})
-			return
+			return AnalyzeResponse{Error: "illegal move at ply " + strconv.Itoa(i+1) + ": " + tok}, http.StatusBadRequest
 		}
+		prevFEN := pos.FEN()
 		san := chess.MoveToSAN(&pos, mv)
 		uci := moveToUCI(mv)
 		mover := pos.STM
@@ -387,9 +393,12 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		alternatives := ai.AnalyzePositionWithCancel(&pos, variant, 3, budget, r.Context().Done())
 		gap, pvPlies := 0, 0
 		bestLineCp := prev
+		bestAltUCI, bestAltSAN := "", ""
 		if len(alternatives.Lines) > 0 {
 			bestLineCp = alternatives.Lines[0].ScoreCp
 			pvPlies = len(alternatives.Lines[0].PV)
+			bestAltUCI = alternatives.Lines[0].Move
+			bestAltSAN = alternatives.Lines[0].SAN
 			if len(alternatives.Lines) > 1 {
 				gap = absInt(alternatives.Lines[0].ScoreCp - alternatives.Lines[1].ScoreCp)
 			}
@@ -422,16 +431,18 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		}
 		plies = append(plies, AnalyzePly{
 			Ply: i + 1, Move: uci, SAN: san, Color: colorName(mover), FEN: pos.FEN(),
+			PrevFEN:    prevFEN,
 			Centipawns: cur, Mate: curEval.Mate,
 			BestMoveUCI: bestUCI, BestMoveSAN: bestSAN,
+			BestAltUCI: bestAltUCI, BestAltSAN: bestAltSAN,
 			Classification: classification, Loss: loss,
 		})
 		prev = cur
 	}
-	writeJSON(w, http.StatusOK, AnalyzeResponse{
+	return AnalyzeResponse{
 		OK: true, Variant: variant, Plies: plies,
 		WhiteAccuracy: accuracyFor(whiteLosses), BlackAccuracy: accuracyFor(blackLosses),
-	})
+	}, http.StatusOK
 }
 
 func moveToUCI(m chess.Move) string {

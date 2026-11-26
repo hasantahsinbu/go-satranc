@@ -14,6 +14,7 @@
   // -------------------------------------------------------------------------
   let analysisResult=null;
   let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null;
+  let mistakesQueue=[], mistakeAbort=null;
 
   // -------------------------------------------------------------------------
   // Interactive two-sided live analysis board
@@ -215,6 +216,55 @@
       const meta=$('openingExplorerMeta'); if(meta) meta.textContent=d.moves.length+' hamle';
     }catch(e){ toast('Açılış keşfi yüklenemedi'); }
   }
+  function mistakeBadge(classification){
+    const badge=document.createElement('span');
+    badge.className='move-badge '+(classification==='??'?'blunder':classification==='?'?'mistake':'inaccuracy');
+    badge.textContent=classification||'';
+    return badge;
+  }
+  function replayMistake(m){
+    const root=analysisRoot();
+    const pre=root&&root.fen===m.fen?root:analysisMainLine().find(n=>n.fen===m.fen);
+    if(pre) analysisGoto(pre.id);
+    analysisLines=m.bestMoveUci?[{move:m.bestMoveUci,san:m.bestMoveSan||'',scoreCp:0,mateIn:0,pv:[]}]:[];
+    renderAnalysisArrows();
+    const meta=$('mistakesReviewMeta');
+    if(meta) meta.textContent='Hamle '+(m.ply||0)+' · '+(m.san||'')+' → '+(m.bestMoveSan||m.bestMoveUci||'—');
+    toast(pre?'Hata pozisyonuna gidildi':'Pozisyon ağaçta yok');
+  }
+  function renderMistakesQueue(){
+    const host=$('mistakesQueueList'); if(!host) return;
+    host.innerHTML='';
+    const meta=$('mistakesReviewMeta');
+    if(meta) meta.textContent=mistakesQueue.length?(mistakesQueue.length+' hata'):'Hata bulunamadı';
+    mistakesQueue.forEach(m=>{
+      const row=document.createElement('div'); row.className='hrow';
+      row.style.gridTemplateColumns='42px 1fr 1fr auto';
+      const num=document.createElement('span'); num.className='num'; num.textContent=(m.ply||0)+'.';
+      const played=document.createElement('span'); played.textContent=m.san||'';
+      played.style.cursor='pointer'; played.title='Hata pozisyonuna git';
+      played.onclick=()=>replayMistake(m);
+      const best=document.createElement('span'); best.className='muted'; best.textContent=m.bestMoveSan||'';
+      row.append(num,played,best,mistakeBadge(m.classification)); host.appendChild(row);
+    });
+  }
+  async function loadMistakesQueue(){
+    if(!analysis||GS.mode!=='analysis') return;
+    if(mistakeAbort) mistakeAbort.abort();
+    mistakeAbort=new AbortController();
+    const ctrl=mistakeAbort;
+    const meta=$('mistakesReviewMeta'); if(meta) meta.textContent='Hatalar hesaplanıyor…';
+    const moves=analysisMainLine().map(n=>n.uci).filter(Boolean);
+    try{
+      const d=await api('/api/analyze/mistakes',{
+        pgn:analysis.pgn||'',fen:analysis.startFen||'',moves:moves,
+        variant:analysis.variant||'standard',budgetMs:20
+      },{signal:ctrl.signal});
+      if(ctrl.signal.aborted) return;
+      mistakesQueue=(d&&d.mistakes)||[];
+      renderMistakesQueue();
+    }catch(e){ if(!ctrl.signal.aborted&&meta) meta.textContent='Hata kuyruğu yüklenemedi'; }
+  }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
     const count=analysisMainLine().length;
@@ -338,8 +388,8 @@
         board:parseFENBoard(start),legalMoves:legal,lastMove:null,ply:0,color:'',
         children:[],comment:'',nag:''}},
       currentNodeId:'root'};
-    analysisLines=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
-    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
+    analysisLines=[]; mistakesQueue=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); renderMistakesQueue(); scheduleAnalysis();
   }
   async function analysisApplySAN(parent,san,meta){
     try{
@@ -740,6 +790,7 @@
     on('analysisMenuBtn','click',()=>{ window.location.href='/'; });
   on('analysisGraphBtn','click',buildEvalGraph);
   on('openingExplorerBtn','click',loadOpeningExplorer);
+  on('mistakesReviewBtn','click',loadMistakesQueue);
     on('analysisFirstBtn','click',()=>analysisGoto('root'));
     on('analysisPrevBtn','click',analysisStepBack);
     on('analysisNextBtn','click',analysisStepForward);

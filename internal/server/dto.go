@@ -337,10 +337,13 @@ type AnalyzePly struct {
 	SAN            string `json:"san"`
 	Color          string `json:"color"`
 	FEN            string `json:"fen"`
+	PrevFEN        string `json:"prevFen,omitempty"`
 	Centipawns     int    `json:"centipawns"`
 	Mate           int    `json:"mate"`
 	BestMoveUCI    string `json:"bestMoveUci,omitempty"`
 	BestMoveSAN    string `json:"bestMoveSan,omitempty"`
+	BestAltUCI     string `json:"bestAltUci,omitempty"`
+	BestAltSAN     string `json:"bestAltSan,omitempty"`
 	Classification string `json:"classification,omitempty"`
 	Loss           int    `json:"loss"`
 }
@@ -352,6 +355,28 @@ type AnalyzeResponse struct {
 	Plies         []AnalyzePly `json:"plies"`
 	WhiteAccuracy float64      `json:"whiteAccuracy"`
 	BlackAccuracy float64      `json:"blackAccuracy"`
+}
+
+// Mistake is one replayable inaccuracy from a game analysis. FEN is the
+// position before the mistake and NextFEN is the position after it.
+type Mistake struct {
+	Ply            int    `json:"ply"`
+	SAN            string `json:"san"`
+	Color          string `json:"color"`
+	FEN            string `json:"fen"`
+	NextFEN        string `json:"nextFen"`
+	PlayedUCI      string `json:"playedUci"`
+	BestMoveUCI    string `json:"bestMoveUci,omitempty"`
+	BestMoveSAN    string `json:"bestMoveSan,omitempty"`
+	Classification string `json:"classification"`
+	Loss           int    `json:"loss"`
+}
+
+type MistakesResponse struct {
+	OK       bool      `json:"ok"`
+	Error    string    `json:"error,omitempty"`
+	Variant  string    `json:"variant,omitempty"`
+	Mistakes []Mistake `json:"mistakes"`
 }
 
 type AnalyzePositionRequest struct {
