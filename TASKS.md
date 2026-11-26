@@ -116,7 +116,7 @@ Commit examples:
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
 | P4-01 | Extract shared SVG/nav | DONE | Medium | None | `[R]` static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js` | Complete | c21cae7 |
-| P4-02 | Core modules | DONE | High | None | `[R]` node --check + static audit | `window.GSCore` available on all pages; `window.GS` unchanged | Complete | pending |
+| P4-02 | Core modules | DONE | High | None | `[R]` node --check + static audit | `window.GSCore` available on all pages; `window.GS` unchanged | Complete | b7f09cf |
 | P4-03 | Split analysis.js imports | TODO | High | P4-02 | Analysis smoke | No `with(S)` | Pending | — |
 | P4-04 | Board/arrow renderer extraction | TODO | High | P4-02 | Visual regression | One renderer both pages | Pending | — |
 | P4-05 | Page controllers | TODO | Medium | P4-02 | Page smoke | No `init()` branching | Pending | — |
