@@ -184,6 +184,12 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleRatingsMe(w, r, mgr)
 		case r.URL.Path == "/api/ratings" && r.Method == http.MethodGet:
 			handleRatingsPublic(w, r, mgr)
+		case r.URL.Path == "/api/matchmaking/join" && r.Method == http.MethodPost:
+			handleMatchmakingJoin(w, r, mgr)
+		case r.URL.Path == "/api/matchmaking/leave" && r.Method == http.MethodPost:
+			handleMatchmakingLeave(w, r, mgr)
+		case r.URL.Path == "/api/matchmaking/poll" && r.Method == http.MethodPost:
+			handleMatchmakingPoll(w, r, mgr)
 		case r.URL.Path == "/api/analysis/move" && r.Method == http.MethodPost:
 			handleAnalysisMove(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:

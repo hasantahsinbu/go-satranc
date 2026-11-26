@@ -493,6 +493,29 @@ type RatingsResponse struct {
 	Ratings  []RatingDTO `json:"ratings"`
 }
 
+type MatchmakingRequest struct {
+	ClientID    string `json:"clientId"`
+	Token       string `json:"token"`
+	Variant     string `json:"variant"`
+	TimeControl string `json:"timeControl"`
+}
+
+type MatchDetails struct {
+	PlayerID    string  `json:"playerId"`
+	OpponentID  string  `json:"opponentId"`
+	Variant     string  `json:"variant"`
+	TimeControl string  `json:"timeControl"`
+	RatingGap   float64 `json:"ratingGap"`
+	WaitSeconds float64 `json:"waitSeconds"`
+}
+
+type MatchmakingResponse struct {
+	OK     bool          `json:"ok"`
+	Error  string        `json:"error,omitempty"`
+	Queued bool          `json:"queued,omitempty"`
+	Match  *MatchDetails `json:"match,omitempty"`
+}
+
 type GameResponse struct {
 	OK    bool       `json:"ok"`
 	Error string     `json:"error,omitempty"`

@@ -1,0 +1,88 @@
+package server
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestMatchmakingAPIJoinsAndPairsPlayers(t *testing.T) {
+	srv, mgr, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+	h := srv.Config.Handler
+
+	reg := authRequest(t, h, "/api/auth/register", `{"username":"mmuser","password":"password123"}`)
+	var auth AuthResponse
+	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil {
+		t.Fatal(err)
+	}
+	join := func(id, token string) MatchmakingResponse {
+		body := `{"clientId":"` + id + `","token":"` + token + `","variant":"standard","timeControl":"3+0"}`
+		rec := authRequest(t, h, "/api/matchmaking/join", body)
+		if rec.Code != 200 {
+			t.Fatalf("join %s status %d: %s", id, rec.Code, rec.Body.String())
+		}
+		var out MatchmakingResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !out.OK || !out.Queued {
+			t.Fatalf("bad join response: %+v", out)
+		}
+		return out
+	}
+	join("guest-a", "")
+	join(auth.User.ID, auth.Token)
+
+	poll := func(id, token string) MatchmakingResponse {
+		rec := authRequest(t, h, "/api/matchmaking/poll", `{"clientId":"`+id+`","token":"`+token+`"}`)
+		if rec.Code != 200 {
+			t.Fatalf("poll %s status %d: %s", id, rec.Code, rec.Body.String())
+		}
+		var out MatchmakingResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := poll("guest-a", "")
+	second := poll(auth.User.ID, auth.Token)
+	if first.Match == nil || second.Match == nil {
+		t.Fatalf("match not delivered to both: %+v / %+v", first, second)
+	}
+	if first.Match.OpponentID != auth.User.ID || second.Match.OpponentID != "guest-a" {
+		t.Fatalf("wrong pairing: %+v / %+v", first.Match, second.Match)
+	}
+	if first.Match.Variant != "standard" || first.Match.TimeControl != "3+0" {
+		t.Fatalf("bad match pools: %+v", first.Match)
+	}
+	if mgr.MatchQueue().Len() != 0 {
+		t.Fatalf("queue not drained: %d", mgr.MatchQueue().Len())
+	}
+	empty := authRequest(t, h, "/api/matchmaking/poll", `{"clientId":"nobody"}`)
+	var emptyResp MatchmakingResponse
+	json.Unmarshal(empty.Body.Bytes(), &emptyResp)
+	if emptyResp.Match != nil {
+		t.Fatalf("unexpected match: %+v", emptyResp)
+	}
+}
+
+func TestMatchmakingAPILeaveCancelsSearch(t *testing.T) {
+	srv, mgr, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+	h := srv.Config.Handler
+	joinBody := `{"clientId":"solo","variant":"koth","timeControl":"1+0"}`
+	if rec := authRequest(t, h, "/api/matchmaking/join", joinBody); rec.Code != 200 {
+		t.Fatalf("join status %d: %s", rec.Code, rec.Body.String())
+	}
+	if mgr.MatchQueue().Len() != 1 {
+		t.Fatalf("queue length %d", mgr.MatchQueue().Len())
+	}
+	if rec := authRequest(t, h, "/api/matchmaking/leave", `{"clientId":"solo"}`); rec.Code != 200 {
+		t.Fatalf("leave status %d", rec.Code)
+	}
+	if mgr.MatchQueue().Len() != 0 {
+		t.Fatal("leave did not cancel search")
+	}
+}

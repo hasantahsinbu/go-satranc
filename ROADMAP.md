@@ -421,7 +421,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P6-02 | Rating exposure — DONE `[R]` (b0c08fd) | Medium | Medium | P3-06, P6-01 | `internal/server/ratings.go`, `ratings_test.go`, `web/account.js`, `index.html`, `settings.html` | `[R]` per-user/per-variant persistence + API exposure tests | `/api/ratings/me` and public `/api/ratings`; five pools shown in profile, lobby badge and game header; rated rooms update both accounts | Privacy |
 | P6-03 | Real round-robin — DONE `[R]` (7cb94a3) | Medium | Large | P1, P3-05 | `internal/server/arena.go`, `round_robin_test.go` | `[R]` schedule coverage and snapshot persistence tests | Every player meets every other once via circle method; balanced colours; no overlapping live rounds; schedule survives restart | Pairing fairness |
 | P6-04 | Enforce berserk/tournament rules — DONE `[R]` (83e9745) | High | Medium | P1-11..P1-14, P6-01 | `internal/server/berserk.go`, `berserk_rules_test.go`, `arena.go`, `room.go` | `[R]` authz/rule HTTP tests | Tournament `AllowBerserk` and active-pairing eligibility enforced server-side; seat colour derived from room state; client colour flag and game-id path cannot bypass | Client breaking |
-| P6-05 | Matchmaking | Low | Large | P3, P6-01 | new service | Simulation | Fair pairing by rating | Latency |
+| P6-05 | Matchmaking — DONE `[R]` | Low | Large | P3, P6-01 | `internal/matchmaking/queue.go`, `queue_test.go`, `internal/server/matchmaking.go`, `matchmaking_api_test.go` | `[R]` 120-player simulation + HTTP join/poll/leave tests | Rating-aware queue by variant and time control with gap expanding over wait; both polls receive the same pairing | Latency |
 
 ### PHASE 7 - Scalability, security headers, and production readiness
 

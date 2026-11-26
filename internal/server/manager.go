@@ -10,6 +10,7 @@ import (
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
+	"go-satranc/internal/matchmaking"
 	"go-satranc/internal/realtime"
 	"go-satranc/internal/storage"
 )
@@ -27,6 +28,7 @@ type Manager struct {
 	sessions  *SessionManager
 	accounts  *AccountService
 	ratings   *RatingService
+	match     *MatchmakingService
 }
 
 func NewManager() *Manager {
@@ -47,6 +49,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		transport: t,
 		mode:      mode,
 		ablyKey:   ablyKey,
+		match:     NewMatchmakingService(),
 	}
 	m.rooms = NewRoomManager(t)
 	m.arenas = NewArenaManager(t, m.rooms)
@@ -278,15 +281,17 @@ func (m *Manager) TickClocks(now time.Time) {
 	m.rooms.TickClocks(now)
 }
 
-func (m *Manager) Rooms() *RoomManager           { return m.rooms }
-func (m *Manager) Arenas() *ArenaManager         { return m.arenas }
-func (m *Manager) Transport() realtime.Transport { return m.transport }
-func (m *Manager) Mode() string                  { return m.mode }
-func (m *Manager) AblyKeyConfigured() bool       { return m.ablyKey != "" }
-func (m *Manager) Sessions() *SessionManager     { return m.sessions }
-func (m *Manager) Accounts() *AccountService     { return m.accounts }
-func (m *Manager) Ratings() *RatingService       { return m.ratings }
-func (m *Manager) Store() storage.Store          { return m.store }
+func (m *Manager) Rooms() *RoomManager              { return m.rooms }
+func (m *Manager) Arenas() *ArenaManager            { return m.arenas }
+func (m *Manager) Transport() realtime.Transport    { return m.transport }
+func (m *Manager) Mode() string                     { return m.mode }
+func (m *Manager) AblyKeyConfigured() bool          { return m.ablyKey != "" }
+func (m *Manager) Sessions() *SessionManager        { return m.sessions }
+func (m *Manager) Accounts() *AccountService        { return m.accounts }
+func (m *Manager) Ratings() *RatingService          { return m.ratings }
+func (m *Manager) Matchmaking() *MatchmakingService { return m.match }
+func (m *Manager) MatchQueue() *matchmaking.Queue   { return m.match.queue }
+func (m *Manager) Store() storage.Store             { return m.store }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store

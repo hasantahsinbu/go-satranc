@@ -143,7 +143,7 @@ Commit examples:
 | P6-02 | Rating exposure | DONE | Medium | P3-06, P6-01 | `[R]` `TestRatingServicePersistsPerUserAndVariant` + `TestRatingsAPIExposure` | Five per-variant pools persisted and exposed; shown in profile, lobby badge and game header; guest play unchanged | Complete | b0c08fd |
 | P6-03 | Real round-robin | DONE | Medium | P1, P3-05 | `[R]` `TestRoundRobinSchedulesEveryPairOnce` + `TestRoundRobinSchedulePersistsInSnapshot` | Full round-robin pairings with balanced colours, no overlapping rounds, schedule persisted | Complete | 7cb94a3 |
 | P6-04 | Enforce berserk/tournament rules | DONE | High | P1-11..P1-14, P6-01 | `[R]` `TestBerserkRejectedWhenTournamentDisallowsIt` + `TestBerserkUsesServerSeatAndRejectsForeignIdentity` | `AllowBerserk` and pairing eligibility enforced; server seat colour; no game-id bypass | Complete | 83e9745 |
-| P6-05 | Matchmaking | TODO | Low | P3, P6-01 | Simulation | Fair rating-based pairing | Pending | — |
+| P6-05 | Matchmaking | DONE | Low | P3, P6-01 | `[R]` `TestQueueSimulationPairsFairly` + `TestMatchmakingAPIJoinsAndPairsPlayers` | Rating-aware queue by variant/time control with expanding range; both players notified | Complete | pending |
 
 ## Phase 7 — Production readiness
 
