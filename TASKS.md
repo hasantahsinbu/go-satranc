@@ -72,7 +72,7 @@ Commit examples:
 | P1-02 | Arena `Finished` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | Pairing flag snapshotted under lock; harness passes without race detector | `[S]` | Complete | b1677c4 |
 | P1-03 | Atomic series transition | DONE | Critical | P1-01, P1-02 | `[S]` race harness + non-race deadlock test | `room.mu` held throughout transition | `[S]` | Complete | 3bf6b2c |
 | P1-04 | Swap seat colors in Bo3/Bo5 | DONE | Critical | P1-03 | `[R]` state test reproduced unswapped seats | Both seats have correct colors and legal-move views after swap | `[R]` | Complete | 3bf6b2c |
-| P1-05 | Unified finish bookkeeping | DONE | Critical | P1-03 | `[R]` timeout hook test reproduced missing notification | Moves/actions/timeouts notify hooks exactly once | `[R]` | Complete | pending |
+| P1-05 | Unified finish bookkeeping | DONE | Critical | P1-03 | `[R]` timeout hook test reproduced missing notification | Moves/actions/timeouts notify hooks exactly once | `[R]` | Complete | 2bf0e00 |
 | P1-06 | Draw precedence + 75-move rule | TODO | Critical | None | Mate-at-100 and 149/150-ply tests | Mate wins; 150 plies draw | `[S]` | Pending | — |
 | P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
 | P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
