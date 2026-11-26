@@ -130,7 +130,7 @@ All findings below are `[S]` source-inspection findings unless explicitly marked
 5. `[R]` Timeouts bypass result bookkeeping: `room.go:693-717` sets `FinishedAt` but never calls `notifyGameOver`; arena/series results are missed. `stateForLocked` can also finish a game during a read (`game.go:417-420`).
 6. `[R]` Draw precedence bug: `search.go:234` and `game.go:292-305` return draw before checking no-legal-moves; quiet mate at halfmove 100 can be scored/declared a draw.
 7. `[R]` 75-move rule absent; 50-move treated as automatic. FIDE semantics are now partially modeled; claim API remains pending.
-8. `[S]` Insufficient material applied to KOTH: bare-kings KOTH is still winnable by reaching the centre (`variant.go:230-242`), but `search.go:234`/`game.go:296` draw it.
+8. `[R]` Insufficient material applied to KOTH: bare-kings KOTH is still winnable by reaching the centre (`variant.go:230-242`), but `search.go:234`/`game.go:296` draw it.
 9. `[R]` Host authorization bypass: `arena.go:245-247,286-289` permits empty `req.HostID` to skip the check.
 10. `[R]` Seat/identity spoofing: `clientId` and `playerId` are client-asserted; `arena_pairing` leaks host `clientId`/`seatToken` (`arena.go:371-377`).
 11. `[R]` Unauthenticated Ably token minting: `room_handlers.go:24-40` accepts arbitrary `?key=` and any `clientId`; capability is wildcard `room:*`.
@@ -352,7 +352,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P1-04 | Swap seat colors in Bo3/Bo5 | Critical | Medium | P1-03 | `manager.go`, `room.go` | Two-game series integration test where both sides move after reset | Both seats can legally move after color swap | `[S]` | Snapshot/legalMoves bugs |
 | P1-05 | Unify finish/result bookkeeping — DONE `[R]` (2bf0e00) | Critical | Large | P1-03 | `room.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Moves/actions/timeouts all notify hooks exactly once | `[R]` | Broad behavioral change |
 | P1-06 | Draw precedence plus 75-move rule — DONE `[R]` (b8a0a20) | Critical | Medium | None | `search.go`, `game.go`, `status.go`, `draw_rules_test.go` | HTTP/AI tests reproduced draw-before-mate and 50-move auto draw | Mate wins at halfmove 100; 150 plies draw; 100 plies claimable, not automatic; claim API still pending | `[R]` | Result reason changes |
-| P1-07 | Variant-aware terminal rules | High | Small | P1-06 | `search.go`, `game.go`, `variant.go` | Bare-king KOTH and Atomic endgame tests | KOTH bare kings not auto-drawn; variants use correct terminal logic | `[S]` | Search time |
+| P1-07 | Variant-aware terminal rules — DONE `[R]` | High | Small | P1-06 | `search.go`, `game.go`, `variant_terminal_test.go` | HTTP test reproduced bare-king KOTH auto-draw | KOTH bare kings not auto-drawn; Atomic bare kings remain drawn | `[R]` | Search time |
 | P1-08 | Timeouts invoke hooks; janitor order — DONE `[R]` (2bf0e00) | High | Small | P1-05 | `room.go`, `manager.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Timeout hooks invoked; arena Tick runs before room expiry cleanup | `[R]` | Ordering |
 | P1-09 | Reset berserk flags on reset | Medium | Small | None | `game.go` | Berserk reset test | New game starts with fresh berserk eligibility | `[S]` | None |
 | P1-10 | Request cancellation for analysis/eval | High | Medium | None | `analysis.go`, `handlers.go` | Context cancellation test | Cancelled request stops work and returns promptly | `[S]` | Partial results |

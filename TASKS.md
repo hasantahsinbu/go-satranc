@@ -168,6 +168,7 @@ Commit examples:
 | Bo3 seat-color swap | `[R]` | Confirmed by `TestSeriesNextGameSwapsSeatColors` | State test showed host stayed White before fix |
 | Timeout missed result hooks | `[R]` | Confirmed by `TestRoomTimeoutNotifiesGameOverOnce` | Timeout produced no game-over notification before fix |
 | Draw precedence and 75-move rule | `[R]` | Confirmed by `TestQuietMateAtHalfmove100IsNotDraw` and AI search test | Mate at halfmove 100 was scored as draw; 50-move clock ended games automatically |
+| KOTH insufficient-material misclassification | `[R]` | Confirmed by `TestKOTHBareKingsAreNotAutomaticallyDrawn` | Bare-king KOTH was declared drawn before fix |
 | Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
 | Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
 | Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |

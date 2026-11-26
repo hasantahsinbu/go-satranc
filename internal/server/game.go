@@ -301,7 +301,7 @@ func (g *Game) checkGameEnd() {
 		g.finish(chess.Draw("threefold repetition"))
 		return
 	}
-	if chess.InsufficientMaterial(&g.pos) {
+	if !g.pos.IsKOTH() && chess.InsufficientMaterial(&g.pos) {
 		g.finish(chess.Draw("insufficient material"))
 	}
 }

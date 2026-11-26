@@ -239,7 +239,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		}
 		return 0
 	}
-	if p.Halfmove >= chess.SeventyFiveMovePlies || chess.InsufficientMaterial(p) {
+	if p.Halfmove >= chess.SeventyFiveMovePlies || (!p.IsKOTH() && chess.InsufficientMaterial(p)) {
 		return 0
 	}
 	if depth <= 0 {
