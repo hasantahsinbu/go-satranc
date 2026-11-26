@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"sort"
 	"time"
 
 	"go-satranc/internal/chess"
@@ -46,7 +47,7 @@ func pvFromTT(p *chess.Position, plies int) []string {
 		if chess.VariantWinner(&pos) != 0 {
 			break
 		}
-		mv, _, _, found := TTProbe(pos.Hash, 0, -INF, INF, 0)
+		mv, _, _, found := TTProbe(RuleAwareKey(pos.Hash, pos.Halfmove, 0), 0, -INF, INF, 0)
 		if !found || mv == (chess.Move{}) {
 			break
 		}
@@ -70,6 +71,64 @@ func pvFromTT(p *chess.Position, plies int) []string {
 		chess.MakeMove(&pos, mv)
 	}
 	return out
+}
+
+type rootCandidate struct {
+	move  chess.Move
+	score int
+}
+
+// searchMultiPV runs one iterative deepening search and scores every root move
+// at each completed depth, so all returned lines are directly comparable.
+func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int) []rootCandidate {
+	StartSearch()
+	root := p.Clone()
+	moves := chess.GenerateLegalMoves(&root)
+	if len(moves) == 0 {
+		return nil
+	}
+	candidates := make([]rootCandidate, len(moves))
+	for i, m := range moves {
+		candidates[i] = rootCandidate{move: m, score: -INF}
+	}
+	repeats := map[uint64]int{root.Hash: 1}
+	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats}
+	if deadline.IsZero() {
+		s.deadline = time.Now().Add(cfg.TimeBudget)
+	}
+	for depth := 1; depth <= cfg.MaxDepth; depth++ {
+		if s.timeUp() {
+			break
+		}
+		sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+		completed := append([]rootCandidate(nil), candidates...)
+		for i, c := range completed {
+			if s.timeUp() {
+				break
+			}
+			u := chess.MakeMove(&root, c.move)
+			repeats[root.Hash]++
+			score := -negamax(s, &root, depth-1, -INF, INF, 1)
+			repeats[root.Hash]--
+			chess.UnmakeMove(&root, c.move, u)
+			if s.stopped {
+				break
+			}
+			completed[i].score = score
+		}
+		if s.stopped {
+			break
+		}
+		candidates = completed
+		if candidates[0].score >= mateThreshold || time.Now().After(s.deadline) {
+			break
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+	if len(candidates) > multiPV {
+		candidates = candidates[:multiPV]
+	}
+	return candidates
 }
 
 // AnalyzePosition evaluates a position interactively and returns up to multiPV
@@ -100,49 +159,32 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 	cfg.MaxDepth = 6
 	cfg.TimeBudget = budget
 	deadline := time.Now().Add(budget)
-	excluded := make(map[chess.Move]bool)
-	lines := make([]CandidateLine, 0, multiPV)
-
-lineLoop:
-	for i := 0; i < multiPV; i++ {
+	if cancel != nil {
+		select {
+		case <-cancel:
+			return PositionAnalysis{Lines: []CandidateLine{}}
+		default:
+		}
+	}
+	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV)
+	lines := make([]CandidateLine, 0, len(candidates))
+	for _, c := range candidates {
 		if cancel != nil {
 			select {
 			case <-cancel:
-				break lineLoop
+				return PositionAnalysis{Lines: lines}
 			default:
 			}
 		}
-		remaining := time.Until(deadline)
-		if remaining <= 5*time.Millisecond {
-			break
-		}
-		perLine := remaining / time.Duration(multiPV-i)
-		if perLine < 10*time.Millisecond {
-			perLine = 10 * time.Millisecond
-		}
-		lineDeadline := time.Now().Add(perLine)
-		if lineDeadline.After(deadline) {
-			lineDeadline = deadline
-		}
-		lineCfg := cfg
-		lineCfg.TimeBudget = perLine
-		res := iterativeDeepening(p, lineCfg, lineDeadline, cancel, excluded, nil)
-		if res.Move == (chess.Move{}) {
-			break
-		}
-		excluded[res.Move] = true
-		ev := FromScore(res.Score, p.STM)
+		ev := FromScore(c.score, p.STM)
 		line := CandidateLine{
-			Move: moveUCI(res.Move), SAN: chess.MoveToSAN(&p, res.Move),
+			Move: moveUCI(c.move), SAN: chess.MoveToSAN(&p, c.move),
 			ScoreCp: ev.Centipawns, MateIn: ev.Mate, PV: []string{},
 		}
-		u := chess.MakeMove(&p, res.Move)
+		u := chess.MakeMove(&p, c.move)
 		line.PV = pvFromTT(&p, 4)
-		chess.UnmakeMove(&p, res.Move, u)
+		chess.UnmakeMove(&p, c.move, u)
 		lines = append(lines, line)
-		if ev.Mate != 0 {
-			break
-		}
 	}
 	result := PositionAnalysis{Lines: lines}
 	if len(lines) > 0 {

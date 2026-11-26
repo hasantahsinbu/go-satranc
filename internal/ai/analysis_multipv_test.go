@@ -50,3 +50,21 @@ func TestAnalyzePositionClampsMultiPV(t *testing.T) {
 		t.Fatalf("multiPV not clamped: %d", len(r.Lines))
 	}
 }
+
+func TestAnalyzePositionUsesSingleSearchGeneration(t *testing.T) {
+	p := chess.NewGame()
+	before := TTGeneration()
+	r := AnalyzePosition(&p, "standard", 3, 200*time.Millisecond)
+	after := TTGeneration()
+	if after-before != 1 {
+		t.Fatalf("TT generation advanced %d times for MultiPV, want 1", after-before)
+	}
+	if len(r.Lines) < 2 {
+		t.Fatalf("expected at least 2 lines, got %d", len(r.Lines))
+	}
+	for i := 1; i < len(r.Lines); i++ {
+		if r.Lines[i-1].ScoreCp < r.Lines[i].ScoreCp {
+			t.Fatalf("lines not sorted: %d < %d", r.Lines[i-1].ScoreCp, r.Lines[i].ScoreCp)
+		}
+	}
+}
