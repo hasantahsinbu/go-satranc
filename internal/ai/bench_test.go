@@ -23,3 +23,28 @@ func BenchmarkIterativeDeepeningTT(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkEvaluatePosition(b *testing.B) {
+	p, _ := chess.FromFEN("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 3")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if EvaluatePosition(&p).Centipawns == 0 {
+			b.Fatal("empty evaluation")
+		}
+	}
+}
+
+func BenchmarkTTProbeStore(b *testing.B) {
+	ClearTT()
+	key := uint64(0xBEEFCAFE)
+	entry := ttEntry{key: key, depth: 4, score: 42, flag: ttExact}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		TTStore(entry)
+		if _, _, _, found := TTProbe(key, 4, -INF, INF, 0); !found {
+			b.Fatal("TT probe miss")
+		}
+	}
+}
