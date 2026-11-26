@@ -200,6 +200,10 @@ func APIHandler(mgr *Manager) http.Handler {
 		}
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !queryWithinLimits(r) {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "query too long"})
+			return
+		}
 		credential := apiCredential(r)
 		if !limiter.allow(apiClientIP(r), credential, apiRateStrict(r.URL.Path)) {
 			w.Header().Set("Retry-After", "60")

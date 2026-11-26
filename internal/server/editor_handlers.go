@@ -59,9 +59,7 @@ func handleStartFromFEN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			TimeControl: "custom", BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
 			Side: "white", Difficulty: "medium", FEN: fen, Variant: variant,
 		}
-		if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
-			s.BaseSeconds, s.IncrementSeconds = 180, 0
-		}
+		normalize(&s)
 		room, hostID := mgr.Rooms().CreateWithVisibility(s, chess.White, req.IsPublic)
 		st, _ := mgr.Rooms().Snapshot(room.ID, hostID)
 		writeJSON(w, http.StatusOK, StartFromFENResponse{OK: true, RoomID: room.ID, ClientID: hostID, SeatToken: room.Host.Token, Room: st})

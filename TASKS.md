@@ -81,7 +81,7 @@ Commit examples:
 | P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
 | P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | 72c8377 |
 | P1-13 | Global rate limiting | DONE | Critical | P0-04 | `[R]` HTTP tests showed unlimited `/api/new` requests | 429 JSON after strict budget; per-IP and per-credential budgets; chat composed | `[R]` | Complete | 749ddda |
-| P1-14 | Request-size/query limits | TODO | High | None | Oversized body/query tests | 1 MiB JSON cap; bounded queries; editor clock clamped | `[S]` | Pending | — |
+| P1-14 | Request-size/query limits | DONE | High | None | `[R]` HTTP tests reproduced unbounded query and editor clock values | 1 MiB JSON cap verified; bounded queries; editor clock clamped | `[R]` | Complete | pending |
 | P1-15 | Race reproduction harness | TODO | Critical | P0-04 | Targeted race tests for arena/series | `go test -race` runs in CI; labels updated only after reproduction | `[S]` | Pending | — |
 
 ## Phase 2 — Engine
@@ -170,5 +170,6 @@ Commit examples:
 | Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
 | Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |
 | Missing API rate limits | `[R]` | Confirmed by `TestAPIRateLimiter*` | Strict endpoint accepted unlimited requests before fix |
+| Unbounded query / editor clock inputs | `[R]` | Confirmed by `TestAPIQueryLengthLimit` and `TestEditorRoomClampsClockSettings` | HTTP tests showed 404 for long query and unclamped editor room clock |
 
 Do not change any row from `[S]` to `[R]` without a linked race test output, HTTP test output, or browser reproduction note.
