@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -412,4 +413,13 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	st := g.stateLocked()
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
+}
+
+func lastEventID(r *http.Request) uint64 {
+	v := r.Header.Get("Last-Event-ID")
+	if v == "" {
+		v = r.URL.Query().Get("lastEventId")
+	}
+	n, _ := strconv.ParseUint(v, 10, 64)
+	return n
 }

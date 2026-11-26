@@ -256,6 +256,9 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 		flusher.Flush()
 	}
+	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
+		send(replayed.Type, replayed)
+	}
 	snap, _ := mgr.Rooms().Snapshot(roomID, clientID)
 	send("hello", snap)
 
@@ -307,6 +310,9 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	spectatorID := r.URL.Query().Get("spectatorId")
 	if spectatorID != "" {
 		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
+	}
+	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
+		send(replayed.Type, replayed)
 	}
 	snap, _ := mgr.Rooms().Snapshot(roomID, r.URL.Query().Get("clientId"))
 	send("hello", snap)

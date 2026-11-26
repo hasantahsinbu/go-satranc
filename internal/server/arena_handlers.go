@@ -99,6 +99,13 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 		flusher.Flush()
 	}
+	for _, replayed := range mgr.Arenas().transport.Replay("arena:"+id, lastEventID(r)) {
+		payload := any(replayed)
+		if len(replayed.Data) > 0 {
+			payload = replayed.Data
+		}
+		send(replayed.Type, payload)
+	}
 	st, _ := mgr.Arenas().State(id)
 	send("arena_leaderboard", st)
 	ticker := time.NewTicker(10 * time.Second)

@@ -43,12 +43,14 @@ type Transport interface {
 	Mode() string
 	Publish(room string, ev Event)
 	Subscribe(room string) (<-chan Event, func())
+	Replay(room string, after uint64) []Event
 	CloseRoom(room string)
 }
 
 const (
-	ModeInternal = "internal"
-	ModeAbly     = "ably"
+	replayBufferLimit = 256
+	ModeInternal      = "internal"
+	ModeAbly          = "ably"
 )
 
 // ModeFromEnv resolves TRANSPORT_MODE, defaulting to "ably".
@@ -65,16 +67,18 @@ func ModeFromEnv(value string) string {
 // ---------------------------------------------------------------------------
 
 type hub struct {
-	mu   sync.RWMutex
-	seq  map[string]uint64
-	subs map[string]map[chan Event]struct{}
+	mu     sync.RWMutex
+	seq    map[string]uint64
+	subs   map[string]map[chan Event]struct{}
+	buffer map[string][]Event
 }
 
 // NewHub creates the built-in in-process realtime transport.
 func NewHub() *hub {
 	return &hub{
-		seq:  make(map[string]uint64),
-		subs: make(map[string]map[chan Event]struct{}),
+		seq:    make(map[string]uint64),
+		subs:   make(map[string]map[chan Event]struct{}),
+		buffer: make(map[string][]Event),
 	}
 }
 
@@ -85,12 +89,31 @@ func (h *hub) Publish(room string, ev Event) {
 	defer h.mu.Unlock()
 	h.seq[room]++
 	ev.Seq = h.seq[room]
+	buf := h.buffer[room]
+	buf = append(buf, ev)
+	if len(buf) > replayBufferLimit {
+		buf = buf[len(buf)-replayBufferLimit:]
+	}
+	h.buffer[room] = buf
 	for ch := range h.subs[room] {
 		select {
 		case ch <- ev:
 		default: // drop for a stalled consumer instead of blocking the game
 		}
 	}
+}
+
+// Replay returns buffered events with sequence greater than after.
+func (h *hub) Replay(room string, after uint64) []Event {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []Event
+	for _, ev := range h.buffer[room] {
+		if ev.Seq > after {
+			out = append(out, ev)
+		}
+	}
+	return out
 }
 
 func (h *hub) Subscribe(room string) (<-chan Event, func()) {
@@ -123,6 +146,7 @@ func (h *hub) CloseRoom(room string) {
 	subscribers := h.subs[room]
 	delete(h.subs, room)
 	delete(h.seq, room)
+	delete(h.buffer, room)
 	h.mu.Unlock()
 	for ch := range subscribers {
 		close(ch)
@@ -168,6 +192,8 @@ func NewAbly(apiKey string) *ablyTransport {
 }
 
 func (t *ablyTransport) Mode() string { return ModeAbly }
+
+func (t *ablyTransport) Replay(room string, after uint64) []Event { return nil }
 
 func (t *ablyTransport) Publish(room string, ev Event) {
 	t.hub.Publish(room, ev) // assigns ev.Seq

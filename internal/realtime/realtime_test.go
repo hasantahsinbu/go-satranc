@@ -110,3 +110,21 @@ func TestAblyTransportMirrorsToHub(t *testing.T) {
 		t.Fatal("wrong mode")
 	}
 }
+
+func TestHubReplayAfterLastEventID(t *testing.T) {
+	h := NewHub()
+	for i := 0; i < 5; i++ {
+		h.Publish("replay-room", NewEvent("state", "replay-room", map[string]any{"n": i}))
+	}
+	got := h.Replay("replay-room", 3)
+	if len(got) != 2 {
+		t.Fatalf("replay count = %d, want 2", len(got))
+	}
+	if got[0].Seq != 4 || got[1].Seq != 5 {
+		t.Fatalf("unexpected replay sequence: %d,%d", got[0].Seq, got[1].Seq)
+	}
+	h.CloseRoom("replay-room")
+	if replay := h.Replay("replay-room", 0); len(replay) != 0 {
+		t.Fatalf("buffer not cleared on CloseRoom: %d", len(replay))
+	}
+}
