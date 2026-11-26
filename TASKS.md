@@ -132,7 +132,7 @@ Commit examples:
 | P5-02 | Classification v2 | DONE | Medium | P2 | `[R]` deterministic brilliant/bucket unit tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Complete | b063af0 |
 | P5-03 | Opening explorer | DONE | Medium | P3-05 | `[R]` API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Complete | cb425f5 |
 | P5-04 | Puzzle verification | DONE | High | P2 | `[R]` `TestPuzzleBankHasVerifiedUniqueSolutions` + `TestVerifyPuzzleUniqueRejectsAmbiguousOrWrong` | Engine best move matches solution with an unambiguous margin; `PuzzleByID` serves only verified puzzles | Complete | 79d21fd |
-| P5-05 | Review mistakes queue | DONE | Medium | P5-01, P5-02 | `[R]` `TestAnalyzeMistakesEndpointReplaysBlunder` (httptest server) | Replayable queue with pre/post FEN, played move and engine best move | Complete | pending |
+| P5-05 | Review mistakes queue | DONE | Medium | P5-01, P5-02 | `[R]` `TestAnalyzeMistakesEndpointReplaysBlunder` (httptest server) | Replayable queue with pre/post FEN, played move and engine best move | Complete | 77986af |
 | P5-06 | Endgame practice | TODO | Low | P2, P5-04 | Rule tests | Variant-aware drills | Pending | — |
 
 ## Phase 6 — Accounts/ratings/competitive
