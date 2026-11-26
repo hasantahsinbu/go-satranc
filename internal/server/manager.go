@@ -115,6 +115,25 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 	return func() { once.Do(func() { close(done) }) }
 }
 
+// RestoreArenas reloads persisted tournaments and standings.
+func (m *Manager) RestoreArenas() error {
+	if m.store == nil {
+		return nil
+	}
+	records, err := m.store.ListTournaments()
+	if err != nil {
+		return err
+	}
+	for _, rec := range records {
+		var snap arenaSnapshot
+		if json.Unmarshal([]byte(rec.Standings), &snap) != nil {
+			continue
+		}
+		m.arenas.RestoreArena(snap)
+	}
+	return nil
+}
+
 // RestoreGames reloads persisted games and their event streams.
 func (m *Manager) RestoreGames() error {
 	if m.store == nil {
@@ -269,5 +288,6 @@ func (m *Manager) SetStore(store storage.Store) {
 	if store != nil {
 		m.sessions = NewSessionManager(store)
 		m.rooms.SetSessionManager(m.sessions)
+		m.arenas.SetStore(store)
 	}
 }

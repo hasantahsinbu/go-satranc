@@ -49,6 +49,9 @@ func main() {
 	if err := mgr.RestoreGames(); err != nil {
 		log.Printf("game restore: %v", err)
 	}
+	if err := mgr.RestoreArenas(); err != nil {
+		log.Printf("arena restore: %v", err)
+	}
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = server.DefaultListenAddr

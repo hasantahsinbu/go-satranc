@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"log"
 	"math/rand"
 	"sort"
 	"sync"
@@ -9,6 +11,7 @@ import (
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
+	"go-satranc/internal/storage"
 )
 
 const (
@@ -81,6 +84,122 @@ type ArenaManager struct {
 	transport realtime.Transport
 	rooms     *RoomManager
 	rng       *rand.Rand
+	store     storage.Store
+}
+
+func (m *ArenaManager) SetStore(store storage.Store) {
+	m.mu.Lock()
+	m.store = store
+	m.mu.Unlock()
+}
+
+type arenaSnapshot struct {
+	ID              string
+	Code            string
+	Name            string
+	Duration        time.Duration
+	StartedAt       time.Time
+	EndsAt          time.Time
+	FinishedAt      time.Time
+	Settings        Settings
+	MaxPlayers      int
+	IsPublic        bool
+	Players         map[string]*arenaPlayer
+	Pairings        []*arenaPairing
+	Status          string
+	lastPairingTime time.Time
+	Format          string
+	Password        string
+	AllowBerserk    bool
+	HostID          string
+	kicked          map[string]bool
+}
+
+// PersistAll snapshots every live arena. Caller must not hold m.mu.
+func (m *ArenaManager) PersistAll() error {
+	m.mu.RLock()
+	arenas := make([]*Arena, 0, len(m.arenas))
+	seen := map[string]bool{}
+	for _, a := range m.arenas {
+		if !seen[a.ID] {
+			seen[a.ID] = true
+			arenas = append(arenas, a)
+		}
+	}
+	snaps := make([]arenaSnapshot, 0, len(arenas))
+	for _, a := range arenas {
+		snaps = append(snaps, snapshotArena(a))
+	}
+	m.mu.RUnlock()
+	for _, snap := range snaps {
+		if err := m.persistSnapshot(snap); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func snapshotArena(a *Arena) arenaSnapshot {
+	return arenaSnapshot{
+		ID: a.ID, Code: a.Code, Name: a.Name, Duration: a.Duration,
+		StartedAt: a.StartedAt, EndsAt: a.EndsAt, FinishedAt: a.FinishedAt,
+		Settings: a.Settings, MaxPlayers: a.MaxPlayers, IsPublic: a.IsPublic,
+		Players: a.Players, Pairings: a.Pairings, Status: a.Status,
+		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
+		AllowBerserk: a.AllowBerserk, HostID: a.HostID, kicked: a.kicked,
+	}
+}
+
+func (m *ArenaManager) persistLocked(a *Arena) {
+	if m.store == nil || a == nil {
+		return
+	}
+	snap := snapshotArena(a)
+	if err := m.persistSnapshot(snap); err != nil {
+		log.Printf("persist tournament %s: %v", a.ID, err)
+	}
+}
+
+func (m *ArenaManager) persistSnapshot(snap arenaSnapshot) error {
+	if m.store == nil {
+		return nil
+	}
+	settings, err := json.Marshal(snap.Settings)
+	if err != nil {
+		return err
+	}
+	standings, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return m.store.PutTournament(storage.TournamentRecord{
+		ID: snap.ID, HostID: snap.HostID, Format: snap.Format,
+		Settings: string(settings), Status: snap.Status, Standings: string(standings),
+		CreatedAt: snap.StartedAt, UpdatedAt: now,
+	})
+}
+
+// RestoreArena reconstructs an arena from a persisted snapshot.
+func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
+	a := &Arena{
+		ID: snap.ID, Code: snap.Code, Name: snap.Name, Duration: snap.Duration,
+		StartedAt: snap.StartedAt, EndsAt: snap.EndsAt, FinishedAt: snap.FinishedAt,
+		Settings: snap.Settings, MaxPlayers: snap.MaxPlayers, IsPublic: snap.IsPublic,
+		Players: snap.Players, Pairings: snap.Pairings, Status: snap.Status,
+		lastPairingTime: snap.lastPairingTime, Format: snap.Format, Password: snap.Password,
+		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, kicked: snap.kicked,
+	}
+	if a.Players == nil {
+		a.Players = make(map[string]*arenaPlayer)
+	}
+	if a.kicked == nil {
+		a.kicked = make(map[string]bool)
+	}
+	m.mu.Lock()
+	m.arenas[a.ID] = a
+	m.arenas[a.Code] = a
+	m.mu.Unlock()
 }
 
 func NewArenaManager(t realtime.Transport, rooms *RoomManager) *ArenaManager {
@@ -145,6 +264,7 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 	m.mu.Lock()
 	m.arenas[id] = a
 	m.arenas[code] = a
+	m.persistLocked(a)
 	m.mu.Unlock()
 	return a, nil
 }
@@ -275,6 +395,7 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 	if req.Variant != "" && chess.IsVariantValid(req.Variant) {
 		a.Settings.Variant = req.Variant
 	}
+	m.persistLocked(a)
 	return nil
 }
 
@@ -312,6 +433,7 @@ func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsReque
 		m.mu.Unlock()
 		return errors.New("unknown host action")
 	}
+	m.persistLocked(a)
 	m.mu.Unlock()
 	return nil
 }
@@ -383,6 +505,7 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.Color, reason string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.persistLocked(a)
 	if pair.Finished {
 		return
 	}
