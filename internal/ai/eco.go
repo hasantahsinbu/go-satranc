@@ -451,5 +451,61 @@ func OpeningMove(pos chess.Position, ply int) (chess.Move, EcoOpening, bool) {
 	return node.moves[len(node.moves)-1].move, node.opening, true
 }
 
+type EcoMoveInfo struct {
+	UCI    string
+	SAN    string
+	Code   string
+	Name   string
+	Weight int
+}
+
+// OpeningMoves returns known book moves from a FEN for the opening explorer.
+func OpeningMoves(fen string) []EcoMoveInfo {
+	ensureEco()
+	key := openingKey(fen)
+	ecoMu.RLock()
+	node, ok := ecoIndex[key]
+	ecoMu.RUnlock()
+	if !ok {
+		return []EcoMoveInfo{}
+	}
+	pos, err := chess.FromFEN(fen)
+	if err != nil {
+		return []EcoMoveInfo{}
+	}
+	out := make([]EcoMoveInfo, 0, len(node.moves))
+	for _, c := range node.moves {
+		uci := chess.SquareName(c.move.From) + chess.SquareName(c.move.To)
+		if c.move.Promo != chess.Empty {
+			uci += strings.ToLower(piecePromoLetter(c.move.Promo))
+		}
+		code, name := node.opening.Code, node.opening.Name
+		if code == "" {
+			for _, line := range EcoLines {
+				if len(line.Moves) > 0 && line.Moves[0] == uci {
+					code, name = line.Code, line.Name
+					break
+				}
+			}
+		}
+		out = append(out, EcoMoveInfo{UCI: uci, SAN: chess.MoveToSAN(&pos, c.move), Code: code, Name: name, Weight: c.weight})
+	}
+	return out
+}
+
+func piecePromoLetter(p chess.Piece) string {
+	switch p {
+	case chess.Queen:
+		return "q"
+	case chess.Rook:
+		return "r"
+	case chess.Bishop:
+		return "b"
+	case chess.Knight:
+		return "n"
+	}
+	return ""
+}
+
 // EcoSize exposes dataset size for diagnostics/tests.
 func EcoSize() int { return len(EcoLines) }

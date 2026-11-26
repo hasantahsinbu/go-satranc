@@ -197,6 +197,24 @@
     }
     renderEvalGraph(values,analysisMainLine().indexOf(analysisCurrent())+1);
   }
+  async function loadOpeningExplorer(){
+    const snap=analysisSnap(); if(!snap||GS.mode!=='analysis') return;
+    try{
+      const d=await api('/api/opening/explorer?fen='+encodeURIComponent(snap.fen));
+      const host=$('openingExplorerList'); if(!host) return;
+      host.innerHTML='';
+      if(!d.ok||!d.moves||!d.moves.length){ host.textContent='Bu pozisyon için açılış verisi yok'; return; }
+      d.moves.forEach(m=>{
+        const row=document.createElement('div'); row.className='hrow';
+        row.style.gridTemplateColumns='42px 1fr 1fr';
+        const mv=document.createElement('span'); mv.textContent=m.san;
+        const eco=document.createElement('span'); eco.className='muted'; eco.textContent=m.code||'';
+        const stats=document.createElement('span'); stats.textContent=m.games?(m.games+' oyun · B '+m.white+' · B+B '+m.draw+' · S '+m.black):'—';
+        row.append(mv,eco,stats); host.appendChild(row);
+      });
+      const meta=$('openingExplorerMeta'); if(meta) meta.textContent=d.moves.length+' hamle';
+    }catch(e){ toast('Açılış keşfi yüklenemedi'); }
+  }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
     const count=analysisMainLine().length;
@@ -721,6 +739,7 @@
   function bindAnalysisControls(){
     on('analysisMenuBtn','click',()=>{ window.location.href='/'; });
   on('analysisGraphBtn','click',buildEvalGraph);
+  on('openingExplorerBtn','click',loadOpeningExplorer);
     on('analysisFirstBtn','click',()=>analysisGoto('root'));
     on('analysisPrevBtn','click',analysisStepBack);
     on('analysisNextBtn','click',analysisStepForward);

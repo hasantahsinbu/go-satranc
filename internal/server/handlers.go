@@ -164,6 +164,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleAnalyze(w, r)
 		case r.URL.Path == "/api/analyze/position" && r.Method == http.MethodPost:
 			handleAnalyzePosition(w, r)
+		case r.URL.Path == "/api/opening/explorer" && r.Method == http.MethodGet:
+			handleOpeningExplorer(w, r, mgr)
 		case r.URL.Path == "/api/analysis/move" && r.Method == http.MethodPost:
 			handleAnalysisMove(w, r)
 		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:
