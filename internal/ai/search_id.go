@@ -75,13 +75,21 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 
 		alpha, beta := -INF, INF
 		curBest, curScore := ordered[0], -INF
-		for _, m := range ordered {
+		for i, m := range ordered {
 			if s.timeUp() {
 				break
 			}
 			u := chess.MakeMove(&root, m)
 			s.repeats[root.Hash]++
-			score := -negamax(s, &root, depth-1, -beta, -alpha, 1)
+			var score int
+			if i == 0 {
+				score = -negamax(s, &root, depth-1, -beta, -alpha, 1)
+			} else {
+				score = -negamax(s, &root, depth-1, -alpha-1, -alpha, 1)
+				if score > alpha && score < beta {
+					score = -negamax(s, &root, depth-1, -beta, -alpha, 1)
+				}
+			}
 			s.repeats[root.Hash]--
 			chess.UnmakeMove(&root, m, u)
 			if s.stopped {

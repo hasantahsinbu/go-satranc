@@ -310,9 +310,14 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		if s.repeats != nil {
 			s.repeats[p.Hash]++
 		}
-		score := -negamax(s, p, depth-1-reduction, -beta, -alpha, ply+1)
-		if reduction > 0 && score > alpha {
-			score = -negamax(s, p, depth-1, -beta, -alpha, ply+1)
+		var score int
+		if i == 0 {
+			score = -negamax(s, p, depth-1-reduction, -beta, -alpha, ply+1)
+		} else {
+			score = -negamax(s, p, depth-1-reduction, -alpha-1, -alpha, ply+1)
+			if score > alpha && (score < beta || reduction > 0) {
+				score = -negamax(s, p, depth-1, -beta, -alpha, ply+1)
+			}
 		}
 		if s.repeats != nil {
 			s.repeats[p.Hash]--
