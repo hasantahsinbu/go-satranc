@@ -92,7 +92,7 @@ Commit examples:
 | P2-02 | TT rule-state hardening | DONE | High | P2-01 | `[R]` `TestTTRuleStateSeparatesDrawContexts` | TT keys include halfmove and repetition context | Complete | 84fe405 |
 | P2-03 | SEE + capture pruning | DONE | High | None | `[R]` `TestStaticExchangeEvaluation` | SEE used in capture ordering; bad captures pruned in quiescence | Complete | 77fc3ac |
 | P2-04 | PVS | DONE | Medium | P2-01, P2-02 | `[R]` mate, TT and iterative-deepening suites pass with PVS | Zero-window search + re-search on fail-high | Complete | fefd130 |
-| P2-05 | Aspiration windows | DONE | Medium | P2-04 | `[R]` depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Complete | pending |
+| P2-05 | Aspiration windows | DONE | Medium | P2-04 | `[R]` depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Complete | c0d1cb4 |
 | P2-06 | Move-ordering upgrades | TODO | Medium | None | Benchmark plus mate tests | Faster sort, no mate regression | Pending | — |
 | P2-07 | Single-pass MultiPV | TODO | Medium | P2-04 | MultiPV tests | Sorted comparable lines | Pending | — |
 | P2-08 | Chess960 analysis FEN fix | TODO | High | None | 960 analysis test | Castling candidates in 960 | Pending | — |
