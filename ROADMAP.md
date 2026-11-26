@@ -411,7 +411,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P5-03 | Opening explorer — DONE `[R]` (cb425f5) | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
 | P5-04 | Puzzle verification pipeline — DONE `[R]` (79d21fd) | High | Medium | P2 | `internal/ai/puzzles.go`, `internal/ai/puzzle_verify_test.go` | `[R]` uniqueness tests reject wrong/ambiguous solutions | Engine best move matches solution with >=120 cp margin; non-unique puzzle removed | Engine cost |
 | P5-05 | Review mistakes queue — DONE `[R]` (77986af) | Medium | Medium | P5-01, P5-02 | `internal/server/mistakes.go`, `mistakes_test.go`, `web/analysis.html/js` | `[R]` HTTP integration test replays a blunder with pre/post FEN and best move | `/api/analyze/mistakes` queue; clicking a mistake jumps to the pre-move node with the best-move arrow | State complexity |
-| P5-06 | Endgame practice — DONE `[R]` | Low | Large | P2, P5-04 | `internal/ai/endgame.go`, `internal/server/endgame.go`, `web/endgame.html/js` | `[R]` variant-aware rule tests + HTTP endpoint tests | `/endgame` mode with KOTH/Atomic/Three-Check drills; variant goals override standard draw rules | Scope |
+| P5-06 | Endgame practice — DONE `[R]` (283a8cd) | Low | Large | P2, P5-04 | `internal/ai/endgame.go`, `internal/server/endgame.go`, `web/endgame.html/js` | `[R]` variant-aware rule tests + HTTP endpoint tests | `/endgame` mode with KOTH/Atomic/Three-Check drills; variant goals override standard draw rules | Scope |
 
 ### PHASE 6 - Ratings, accounts and competitive systems
 
