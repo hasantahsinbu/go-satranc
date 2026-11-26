@@ -88,7 +88,7 @@ Commit examples:
 
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
-| P2-01 | Repetition-aware search | TODO | High | P1-06 | Repetition suite | Search avoids repeating drawn positions | Pending | — |
+| P2-01 | Repetition-aware search | DONE | High | P1-06 | `[R]` `TestSearchAvoidsReturningToRepeatedPosition` | Search avoids repeating drawn positions; game hash history passed into search | Complete | pending |
 | P2-02 | TT rule-state hardening | TODO | High | P2-01 | TT halfmove/repetition tests | Draw scores not reused | Pending | — |
 | P2-03 | SEE + capture pruning | TODO | High | None | Tactic suite | Losing captures pruned safely | Pending | — |
 | P2-04 | PVS | TODO | Medium | P2-01, P2-02 | Mate/TT tests | Re-search on fail-high | Pending | — |

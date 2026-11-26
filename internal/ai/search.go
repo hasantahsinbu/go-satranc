@@ -21,6 +21,7 @@ type searchCtx struct {
 	cancel   <-chan struct{}
 	killers  [128][2]chess.Move
 	history  [2][128][128]int32
+	repeats  map[uint64]int
 }
 
 func (s *searchCtx) timeUp() bool {
@@ -154,6 +155,9 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
+	if s.repeats != nil && s.repeats[p.Hash] >= 2 {
+		return 0
+	}
 	inCheck := chess.InCheck(p)
 	maxChecks := s.cfg.MaxCheckPlies
 	if maxChecks <= 0 {
@@ -231,6 +235,9 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
+	if s.repeats != nil && s.repeats[p.Hash] >= 2 {
+		return 0
+	}
 	inCheck := chess.InCheck(p)
 	moves := chess.GenerateLegalMoves(p)
 	if len(moves) == 0 {
@@ -300,9 +307,15 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 			}
 		}
 		u := chess.MakeMove(p, m)
+		if s.repeats != nil {
+			s.repeats[p.Hash]++
+		}
 		score := -negamax(s, p, depth-1-reduction, -beta, -alpha, ply+1)
 		if reduction > 0 && score > alpha {
 			score = -negamax(s, p, depth-1, -beta, -alpha, ply+1)
+		}
+		if s.repeats != nil {
+			s.repeats[p.Hash]--
 		}
 		chess.UnmakeMove(p, m, u)
 		if s.stopped {
@@ -353,6 +366,12 @@ type SearchResult struct {
 // the search unwinds at the next node.
 func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
 	return IterativeDeepening(pos, cfg, deadline, cancel)
+}
+
+// SearchDetailedWithHistory runs iterative deepening with prior position hash
+// counts so repetition can be detected inside the search tree.
+func SearchDetailedWithHistory(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, history map[uint64]int) SearchResult {
+	return iterativeDeepening(pos, cfg, deadline, cancel, nil, history)
 }
 
 // Analyze converts a search score into a White-perspective Evaluation.

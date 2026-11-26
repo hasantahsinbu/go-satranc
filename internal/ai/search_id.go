@@ -11,12 +11,12 @@ import (
 // best move from the last fully completed iteration. It checks deadline and
 // cancellation at every node so bullet (1+0) searches never overrun clocks.
 func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
-	return iterativeDeepening(pos, cfg, deadline, cancel, nil)
+	return iterativeDeepening(pos, cfg, deadline, cancel, nil, nil)
 }
 
 // iterativeDeepening is the shared implementation. excluded root moves are
 // skipped so multi-PV analysis can request distinct candidate lines.
-func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool) SearchResult {
+func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int) SearchResult {
 	StartSearch()
 	root := pos.Clone()
 	all := chess.GenerateLegalMoves(&root)
@@ -42,7 +42,12 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
 	}
 
-	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg}
+	repeats := make(map[uint64]int, len(history)+1)
+	for k, v := range history {
+		repeats[k] = v
+	}
+	repeats[root.Hash]++
+	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
 	}
@@ -75,7 +80,9 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 				break
 			}
 			u := chess.MakeMove(&root, m)
+			s.repeats[root.Hash]++
 			score := -negamax(s, &root, depth-1, -beta, -alpha, 1)
+			s.repeats[root.Hash]--
 			chess.UnmakeMove(&root, m, u)
 			if s.stopped {
 				break

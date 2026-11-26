@@ -126,7 +126,7 @@ lineLoop:
 		}
 		lineCfg := cfg
 		lineCfg.TimeBudget = perLine
-		res := iterativeDeepening(p, lineCfg, lineDeadline, cancel, excluded)
+		res := iterativeDeepening(p, lineCfg, lineDeadline, cancel, excluded, nil)
 		if res.Move == (chess.Move{}) {
 			break
 		}

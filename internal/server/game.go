@@ -380,6 +380,10 @@ func (g *Game) maybeStartAI() {
 	}
 	level := g.level
 	gen := g.gen
+	history := make(map[uint64]int, len(g.hashes))
+	for hash, count := range g.hashes {
+		history[hash] = count
+	}
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
 	}
@@ -387,7 +391,7 @@ func (g *Game) maybeStartAI() {
 	g.aiCancel = cancel
 	go func() {
 		deadline := time.Now().Add(level.TimeBudget)
-		res := ai.SearchDetailed(posCopy, level, deadline, ctx.Done())
+		res := ai.SearchDetailedWithHistory(posCopy, level, deadline, ctx.Done(), history)
 		if ctx.Err() != nil {
 			return
 		}
