@@ -395,7 +395,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 |---|---|---|---|---|---|---|---|---|
 | P4-01 | Extract shared SVG/nav — DONE `[R]` (c21cae7) | Medium | Medium | None | `web/shared-shell.js`, all HTML, `main.go` | Static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js`, routes/assets green | Route changes |
 | P4-02 | Create `core` modules — DONE `[R]` (b7f09cf) | High | Large | None | `web/core/{dom,api,storage,events,notifier}.js`, all HTML, `main.go` | node --check + static audit | `window.GSCore` available on all pages; `window.GS` unchanged | Migration regressions |
-| P4-03 | Split analysis.js imports | High | Medium | P4-02 | `analysis.js` | Analysis smoke | No `with(S)` | Implicit deps |
+| P4-03 | Split analysis.js imports — DONE `[R]` | High | Medium | P4-02 | `web/analysis.js` | node --check + audit confirm no `with(S)` | Explicit GS/Core destructuring; analysis page wiring intact | Implicit deps |
 | P4-04 | Board/arrow renderer extraction | High | Medium | P4-02 | `web/board/*.js` | Visual regression | One renderer both pages | Geometry changes |
 | P4-05 | Page controllers | Medium | Large | P4-02 | `web/pages/*.js` | Page smoke | No `init()` branching | Load order |
 | P4-06 | Accessibility pass | High | Large | P4-04 | CSS plus HTML plus JS | A11y checklist | Keyboard moves, focus rings, live regions | UX regression |

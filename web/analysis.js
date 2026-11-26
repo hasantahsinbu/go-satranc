@@ -1,7 +1,15 @@
 (function(){
-  const S=window.GS;
-  if(!S) return;
-  with(S){
+  const GS=window.GS;
+  if(!GS) return;
+  const Core=window.GSCore||{};
+  const {
+    $, api, toast, on, APP, CONFIG,
+    parseFENBoard, makePieceEl, applyEvalBar, evalLabel,
+    dbGet, dbSet, dbDelete, openThemeDB, idbDone, dbFallback,
+    safeStorageGet, safeStorageSet, pgnStartFen, showMenu,
+    syncSoundToggle, scheduleSave, appearance
+  }=GS;
+  const dom=Core.dom||{}, coreApi=Core.api||{}, storageCore=Core.storage||{}, notifier=Core.notify||{};
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
@@ -507,7 +515,7 @@
     const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=true;
     ['roomPanel','reactionBar','chatPills','chatBox','puzzleBar','reviewBar'].forEach(id=>{ const el=$(id); if(el) el.hidden=true; });
     $('analysisView').hidden=false;
-    mode='analysis';
+    GS.mode='analysis';
   }
   function openLiveAnalysis(moves,variant,startFen,pgn,tree,currentNodeId,idSeq){
     showAnalysisView();
@@ -519,7 +527,7 @@
     if(analysisAbort) analysisAbort.abort();
     $('analysisView').hidden=true;
     const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
-    mode='ai'; showMenu();
+    GS.mode='ai'; showMenu();
   }
   function applyArrowPreference(){
     try{ safeStorageSet('satranc-analysis-arrows',String(analysisArrows)); }catch(e){}
@@ -742,7 +750,7 @@
   }
   async function initAnalysis(){
     if(!document.body||document.body.dataset.page!=='analysis') return;
-    mode='analysis';
+    GS.mode='analysis';
     const main=$('game'); if(main) main.hidden=false;
     const panel=$('analysisView'); if(panel) panel.hidden=false;
     const menu=$('menuView'); if(menu) menu.hidden=true;
@@ -761,5 +769,4 @@
     }
   }
   initAnalysis();
-  }
 })();
