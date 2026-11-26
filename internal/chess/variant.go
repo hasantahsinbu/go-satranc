@@ -269,3 +269,26 @@ func (p *Position) ThreeCheckWinner() Color {
 	}
 	return 0
 }
+
+// DeriveChess960Rooks fills RookFrom from the actual rook placement when a
+// Chess960 position arrives without Shredder-FEN castling letters.
+func (p *Position) DeriveChess960Rooks() {
+	for _, c := range []Color{White, Black} {
+		ci := colorIndex(c)
+		rank := 0
+		if c == Black {
+			rank = 7
+		}
+		var rooks []Square
+		for f := 0; f < 8; f++ {
+			sq := squareAt(f, rank)
+			if p.Board[sq] == makePiece(Rook, c) {
+				rooks = append(rooks, sq)
+			}
+		}
+		if len(rooks) == 2 {
+			p.RookFrom[ci][1] = rooks[0]
+			p.RookFrom[ci][0] = rooks[1]
+		}
+	}
+}

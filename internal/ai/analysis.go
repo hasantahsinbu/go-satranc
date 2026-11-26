@@ -73,6 +73,14 @@ func pvFromTT(p *chess.Position, plies int) []string {
 	return out
 }
 
+// PrepareAnalysisPosition normalizes variant-specific state before analysis.
+func PrepareAnalysisPosition(p *chess.Position, variant string) {
+	if chess.NormalizeVariant(variant) == string(chess.VariantChess960) {
+		p.Variant = string(chess.VariantChess960)
+		p.DeriveChess960Rooks()
+	}
+}
+
 type rootCandidate struct {
 	move  chess.Move
 	score int
@@ -152,8 +160,9 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 	v := chess.NormalizeVariant(variant)
 	if v != string(chess.VariantStandard) && (p.Variant == "" || p.Variant == string(chess.VariantStandard)) {
 		p.Variant = v
-		p.Hash = p.ComputeHash()
 	}
+	PrepareAnalysisPosition(&p, v)
+	p.Hash = p.ComputeHash()
 
 	cfg := Analysis
 	cfg.MaxDepth = 6
