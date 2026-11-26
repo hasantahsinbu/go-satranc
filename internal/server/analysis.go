@@ -98,17 +98,98 @@ func extractMovetext(pgn string) []string {
 	return tokens
 }
 
-func classifyMove(loss int) string {
+// ClassificationInput carries the deterministic signals used by v2 move
+// classification. All values are from the mover's perspective except phase.
+type ClassificationInput struct {
+	Loss           int
+	Phase          string
+	AlternativeGap int
+	PVPlies        int
+	Sacrifice      bool
+	Mate           int
+}
+
+func classifyMoveV2(in ClassificationInput) string {
+	if in.Loss <= 10 && in.Phase != "opening" && in.AlternativeGap >= 150 && in.PVPlies >= 3 && in.Sacrifice {
+		return "!!"
+	}
+	if in.Loss <= 10 && in.Phase != "opening" && in.AlternativeGap >= 100 {
+		return "!"
+	}
 	switch {
-	case loss <= 10:
+	case in.Loss <= 10:
 		return ""
-	case loss <= 40:
+	case in.Loss <= 40:
 		return "?!"
-	case loss <= 120:
+	case in.Loss <= 120:
 		return "?"
 	default:
 		return "??"
 	}
+}
+
+func classifyMove(loss int) string {
+	return classifyMoveV2(ClassificationInput{Loss: loss, Phase: "endgame", PVPlies: 1})
+}
+
+func gamePhase(p *chess.Position) string {
+	minor := 0
+	for sq := chess.Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 || p.Board[sq] == chess.Empty {
+			continue
+		}
+		t := localPieceType(p.Board[sq])
+		if t != chess.Pawn && t != chess.King {
+			minor++
+		}
+	}
+	if minor <= 8 {
+		return "endgame"
+	}
+	return "middlegame"
+}
+
+func localPieceType(pc chess.Piece) chess.Piece {
+	if pc < 0 {
+		return -pc
+	}
+	return pc
+}
+
+func localPieceValue(t chess.Piece) int {
+	switch t {
+	case chess.Pawn:
+		return 100
+	case chess.Knight:
+		return 320
+	case chess.Bishop:
+		return 330
+	case chess.Rook:
+		return 500
+	case chess.Queen:
+		return 900
+	default:
+		return 20000
+	}
+}
+
+func isSacrifice(p *chess.Position, m chess.Move) bool {
+	if !m.Flags.Has(chess.FlagCapture) && !m.Flags.Has(chess.FlagEnPassant) {
+		return false
+	}
+	victim := chess.Pawn
+	if p.Board[m.To] != chess.Empty {
+		victim = localPieceType(p.Board[m.To])
+	}
+	attacker := localPieceType(p.Board[m.From])
+	return localPieceValue(attacker) > localPieceValue(victim)+100
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func accuracyFor(losses []int) float64 {
@@ -298,6 +379,21 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		san := chess.MoveToSAN(&pos, mv)
 		uci := moveToUCI(mv)
 		mover := pos.STM
+		phase := "opening"
+		if i >= 8 {
+			phase = gamePhase(&pos)
+		}
+		sacrifice := isSacrifice(&pos, mv)
+		alternatives := ai.AnalyzePositionWithCancel(&pos, variant, 3, budget, r.Context().Done())
+		gap, pvPlies := 0, 0
+		bestLineCp := prev
+		if len(alternatives.Lines) > 0 {
+			bestLineCp = alternatives.Lines[0].ScoreCp
+			pvPlies = len(alternatives.Lines[0].PV)
+			if len(alternatives.Lines) > 1 {
+				gap = absInt(alternatives.Lines[0].ScoreCp - alternatives.Lines[1].ScoreCp)
+			}
+		}
 		chess.MakeMove(&pos, mv)
 		curEval := evalPosition(&pos, cfg, budget, r.Context().Done())
 		cur := curEval.Centipawns
@@ -307,15 +403,18 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 			bestUCI = moveToUCI(bm)
 			bestSAN = chess.MoveToSAN(&pos, bm)
 		}
-		loss := 0
-		if mover == chess.White {
-			loss = prev - cur
-		} else {
-			loss = cur - prev
+		bestMover, playedMover := bestLineCp, cur
+		if mover == chess.Black {
+			bestMover, playedMover = -bestLineCp, -cur
 		}
+		loss := bestMover - playedMover
 		if loss < 0 {
 			loss = 0
 		}
+		classification := classifyMoveV2(ClassificationInput{
+			Loss: loss, Phase: phase, AlternativeGap: gap,
+			PVPlies: pvPlies, Sacrifice: sacrifice, Mate: curEval.Mate,
+		})
 		if mover == chess.White {
 			whiteLosses = append(whiteLosses, loss)
 		} else {
@@ -325,7 +424,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 			Ply: i + 1, Move: uci, SAN: san, Color: colorName(mover), FEN: pos.FEN(),
 			Centipawns: cur, Mate: curEval.Mate,
 			BestMoveUCI: bestUCI, BestMoveSAN: bestSAN,
-			Classification: classifyMove(loss), Loss: loss,
+			Classification: classification, Loss: loss,
 		})
 		prev = cur
 	}

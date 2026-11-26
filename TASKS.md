@@ -129,7 +129,7 @@ Commit examples:
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
 | P5-01 | Evaluation graph | DONE | Medium | P4-04 | `[R]` static test + node --check | Responsive eval graph with hover tooltip and click-to-jump | Complete | 82297ea |
-| P5-02 | Classification v2 | TODO | Medium | P2 | API tests | Deterministic classes | Pending | — |
+| P5-02 | Classification v2 | DONE | Medium | P2 | `[R]` deterministic brilliant/bucket unit tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Complete | pending |
 | P5-03 | Opening explorer | TODO | Medium | P3-05 | API tests | Stats by ECO/opening | Pending | — |
 | P5-04 | Puzzle verification | TODO | High | P2 | Puzzle tests | Uniqueness verified | Pending | — |
 | P5-05 | Review mistakes queue | TODO | Medium | P5-01, P5-02 | Integration test | Mistakes replayable | Pending | — |
