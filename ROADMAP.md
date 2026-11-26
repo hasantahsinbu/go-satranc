@@ -135,7 +135,7 @@ All findings below are `[S]` source-inspection findings unless explicitly marked
 10. `[R]` Seat/identity spoofing: `clientId` and `playerId` are client-asserted; `arena_pairing` leaks host `clientId`/`seatToken` (`arena.go:371-377`).
 11. `[R]` Unauthenticated Ably token minting: `room_handlers.go:24-40` accepts arbitrary `?key=` and any `clientId`; capability is wildcard `room:*`.
 12. `[S]` SSE exposes both players' private views: `room.go:565-600` broadcasts both snapshots to any subscriber with the room ID.
-13. `[S]` CPU DoS surfaces: `/api/analyze`, `/api/eval`, `/api/new`, `/api/arena/create` have no rate limit; `/api/analyze` can run many 500 ms searches per request.
+13. `[R]` CPU DoS surfaces: `/api/analyze`, `/api/eval`, `/api/new`, `/api/arena/create` have no rate limit; `/api/analyze` can run many 500 ms searches per request.
 14. `[S]` No persistence: restart loses all live/account/tournament state.
 15. `[S]` Frontend monolith/dead code: `shared.js` 3,344 lines; dead helpers `renderAnalysisResult`/`runAnalysis`/`loadArchivedAnalysis`; strict-mode `ReferenceError` at `shared.js:1526`; duplicated board/arrow/nav/SVG code.
 16. `[S]` Sparse verification: one benchmark, zero fuzz targets, no frontend tests, no CI, no race gate, no DB tests.
@@ -358,7 +358,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P1-10 | Request cancellation for analysis/eval | High | Medium | None | `analysis.go`, `handlers.go` | Context cancellation test | Cancelled request stops work and returns promptly | `[S]` | Partial results |
 | P1-11 | Host-action authorization hardening — DONE `[R]` (c23a493) | Critical | Small | None | `arena.go`, `arena_handlers.go`, `arena_authz_test.go` | HTTP table test reproduced missing/foreign host bypass before fix | Empty or foreign `hostId` returns JSON 403; valid host unchanged; no public schema change | `[R]` | Client behavior change only for invalid callers |
 | P1-12 | Stop token/key leakage in SSE and URLs — DONE `[R]` (72c8377) | Critical | Medium | None | `arena.go`, `room_handlers.go`, `web/index.html`, `web/shared.js`, `token_leak_test.go` | HTTP/SSE tests reproduced token map and query-key acceptance | Public arena events contain no token/client map; `/api/ably-token` ignores URL keys; UI key input is read-only | `[R]` | Intentional frontend/API behavior change documented |
-| P1-13 | Global rate limiting middleware | Critical | Medium | P1-04 CI | `handlers.go`, middleware file, tests | 429 JSON tests per endpoint class | Per-IP and per-credential budgets; analysis/create/eval stricter; chat limiter still composed | `[S]` | False positives |
+| P1-13 | Global rate limiting middleware — DONE `[R]` | Critical | Medium | P0-04 | `handlers.go`, `rate_limit.go`, `rate_limit_test.go` | HTTP tests reproduced unlimited strict endpoint | 429 JSON after strict budget; per-IP and per-credential budgets; analysis/create/eval stricter; chat limiter still composed | `[R]` | False positives |
 | P1-14 | Request-size and query-length limits | High | Small | None | `handlers.go`, `editor_handlers.go`, tests | Oversized body/query tests | 1 MiB JSON cap on all JSON endpoints; bounded query strings; editor clock clamped via `normalize` | `[S]` | Large valid PGNs need explicit cap |
 | P1-15 | Race reproduction harness | Critical | Medium | P0-04 | `internal/server/*_test.go`, CI | Targeted race tests for arena/series | `go test -race` runs in CI; races marked `[R]` only after reproduction | `[S]` | Environment lacks local cgo headers |
 

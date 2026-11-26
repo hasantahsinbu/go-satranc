@@ -105,7 +105,8 @@ func normalize(s *Settings) {
 
 // APIHandler returns the JSON API multiplexer.
 func APIHandler(mgr *Manager) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	limiter := newAPIRateLimiter()
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:
 			handleNewGame(w, r, mgr)
@@ -197,6 +198,15 @@ func APIHandler(mgr *Manager) http.Handler {
 		default:
 			writeJSON(w, http.StatusNotFound, APIError{Error: "unknown endpoint"})
 		}
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		credential := apiCredential(r)
+		if !limiter.allow(apiClientIP(r), credential, apiRateStrict(r.URL.Path)) {
+			w.Header().Set("Retry-After", "60")
+			writeJSON(w, http.StatusTooManyRequests, APIError{Error: "rate limit exceeded"})
+			return
+		}
+		inner.ServeHTTP(w, r)
 	})
 }
 
