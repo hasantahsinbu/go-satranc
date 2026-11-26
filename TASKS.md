@@ -96,7 +96,7 @@ Commit examples:
 | P2-06 | Move-ordering upgrades | DONE | Medium | None | `[R]` counter-move test + BenchmarkOrderMoves (baseline 30921 ns/op -> 9209 ns/op locally) | sort.Slice ordering and counter-move bonus; mate suite green | Complete | be33249 |
 | P2-07 | Single-pass MultiPV | DONE | Medium | P2-04 | `[R]` generation-count and sorted-line tests | One iterative deepening pass; comparable sorted candidate lines | Complete | 2e7ee62 |
 | P2-08 | Chess960 analysis FEN fix | DONE | High | None | `[R]` `TestChess960AnalysisDerivesRooksFromBoard` | Rook files derived from board for variant analysis | Complete | d6c3a47 |
-| P2-09 | PGN/SAN import | DONE | Medium | None | `[R]` round-trip, FEN/comment/variation/promotion tests | Export/import/export stable for main line | Complete | pending |
+| P2-09 | PGN/SAN import | DONE | Medium | None | `[R]` round-trip, FEN/comment/variation/promotion tests | Export/import/export stable for main line | Complete | 8258f66 |
 
 ## Phase 3 — Backend/persistence/session migration
 
