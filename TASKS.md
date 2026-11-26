@@ -105,7 +105,7 @@ Commit examples:
 | P3-00 | ADR-STORAGE-001 | DONE | Critical | None | `[A]` ADR approved; no runtime test | CGO-free JSONL+snapshot storage approved; ./data ignored | Complete | b4d56be |
 | P3-01 | Storage interfaces | DONE | High | P3-00 | `[R]` compile-time implementation test | Repos for users/sessions/games/events/ratings/tournaments/analyses | Complete | bac4ad4 |
 | P3-02 | Approved storage implementation | DONE | High | P3-01 | `[R]` round-trip, truncated-tail and corrupt-snapshot recovery tests | JSONL + atomic snapshot engine matches ADR; stdlib only | Complete | e5bab9a |
-| P3-03 | Full session/token model | TODO | Critical | P1-11..P1-14, P3-02 | Authz matrix | Server-issued credentials required | Pending | — |
+| P3-03 | Full session/token model | DONE | Critical | P1-11..P1-14, P3-02 | `[R]` issue/validate/seat-authz matrix tests | Server-issued sessions with legacy clientId compatibility | Complete | pending |
 | P3-04 | Persist games/events | TODO | High | P3-02 | Recovery tests | Restart recovery works | Pending | — |
 | P3-05 | Persist tournaments/statistics | TODO | Medium | P3-02, P3-03 | Persistence tests | Standings survive restart | Pending | — |
 | P3-06 | Glicko-2 service | TODO | Medium | P3-05 | Rating tests | Per-variant updates | Pending | — |

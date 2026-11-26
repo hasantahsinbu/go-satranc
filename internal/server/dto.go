@@ -18,10 +18,11 @@ type NewGameRequest struct {
 }
 
 type MoveRequest struct {
-	GameID string `json:"gameId"`
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Promo  string `json:"promo"`
+	GameID       string `json:"gameId"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	Promo        string `json:"promo"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type RematchRequest struct {
@@ -118,6 +119,7 @@ type RoomRequest struct {
 	To               string          `json:"to"`
 	Promo            string          `json:"promo"`
 	Action           string          `json:"action"`
+	SessionToken     string          `json:"sessionToken,omitempty"`
 	Type             string          `json:"type"`
 	Data             json.RawMessage `json:"data"`
 	BestOf           int             `json:"bestOf"`

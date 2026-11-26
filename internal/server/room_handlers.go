@@ -125,7 +125,7 @@ func handleRoomMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	// Move validates and applies in memory. Ably REST fanout is dispatched by
 	// Transport.Publish in its own goroutine and the 10-ply evaluation is queued
 	// on the evaluator pool by Game.applyMove, so no external I/O is awaited.
-	if err := mgr.Rooms().Move(req.RoomID, req.ClientID, req.From, req.To, req.Promo); err != nil {
+	if err := mgr.Rooms().MoveWithSession(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo); err != nil {
 		roomError(w, err)
 		return
 	}
@@ -143,7 +143,7 @@ func handleRoomAction(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
-	if err := mgr.Rooms().Action(req.RoomID, req.ClientID, req.Action); err != nil {
+	if err := mgr.Rooms().ActionWithSession(req.RoomID, req.ClientID, req.SessionToken, req.Action); err != nil {
 		roomError(w, err)
 		return
 	}

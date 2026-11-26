@@ -9,6 +9,7 @@ import (
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
+	"go-satranc/internal/storage"
 )
 
 // Manager owns all live games and multiplayer rooms, keyed by opaque IDs.
@@ -20,6 +21,8 @@ type Manager struct {
 	transport realtime.Transport
 	mode      string
 	ablyKey   string
+	store     storage.Store
+	sessions  *SessionManager
 }
 
 func NewManager() *Manager {
@@ -205,3 +208,13 @@ func (m *Manager) Arenas() *ArenaManager         { return m.arenas }
 func (m *Manager) Transport() realtime.Transport { return m.transport }
 func (m *Manager) Mode() string                  { return m.mode }
 func (m *Manager) AblyKeyConfigured() bool       { return m.ablyKey != "" }
+func (m *Manager) Sessions() *SessionManager     { return m.sessions }
+func (m *Manager) Store() storage.Store          { return m.store }
+
+func (m *Manager) SetStore(store storage.Store) {
+	m.store = store
+	if store != nil {
+		m.sessions = NewSessionManager(store)
+		m.rooms.SetSessionManager(m.sessions)
+	}
+}

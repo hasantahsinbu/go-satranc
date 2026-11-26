@@ -14,6 +14,7 @@ import (
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/server"
+	"go-satranc/internal/storage"
 )
 
 //go:embed web/*
@@ -39,6 +40,12 @@ const manifestJSON = `{
 
 func main() {
 	mgr := server.NewManager()
+	store, err := storage.Open(storage.DataDir())
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+	defer store.Close()
+	mgr.SetStore(store)
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = server.DefaultListenAddr

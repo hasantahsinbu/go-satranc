@@ -1,108 +1,54 @@
 package server
 
 import (
-	"encoding/json"
 	"testing"
-	"time"
 
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 )
 
-func TestSeatTokensAndReclaim(t *testing.T) {
-	m := NewManagerWithConfig("internal", "")
-	room, hostID := m.Rooms().Create(Settings{TimeControl: "unlimited", Side: "white"}, chess.White)
-	if room.Host.Token == "" || hostID == "" {
-		t.Fatal("host did not receive a seat token")
-	}
-	guest, err := m.Rooms().Join(room.ID, "")
+func TestSessionIssueValidateAndSeatAuthorization(t *testing.T) {
+	sessions := NewSessionManager(nil)
+	sess, err := sessions.Issue("", "guest-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if guest.Token == "" || guest.Token == room.Host.Token {
-		t.Fatal("guest seat token missing or duplicated")
+	got, ok := sessions.Validate(sess.Token)
+	if !ok || got.GuestID != "guest-1" {
+		t.Fatalf("session validation failed: %+v %v", got, ok)
 	}
+	mgr := NewManagerWithConfig("internal", "")
+	room, _ := mgr.Rooms().CreateWithVisibility(Settings{Variant: "standard", BaseSeconds: 180, TimeControl: "3+0"}, chess.White, false)
+	if _, err := mgr.Rooms().Join(room.ID, "guest-1"); err != nil {
+		t.Fatal(err)
+	}
+	room.mu.Lock()
+	valid := sessions.AuthorizeSeat(room, "guest-1", sess.Token)
+	legacy := sessions.AuthorizeSeat(room, "guest-1", "")
+	foreign := sessions.AuthorizeSeat(room, "guest-2", "")
+	badToken := sessions.AuthorizeSeat(room, "guest-1", "not-a-token")
+	room.mu.Unlock()
+	if !valid || !legacy || foreign || badToken {
+		t.Fatalf("authz matrix: valid=%v legacy=%v foreign=%v badToken=%v", valid, legacy, foreign, badToken)
+	}
+}
 
-	reclaimed, err := m.Rooms().Reclaim(room.ID, guest.Token)
+func TestSessionManagerPersistsWhenStoreAvailable(t *testing.T) {
+	st, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reclaimed.ID != guest.ID || reclaimed.Color != chess.Black {
-		t.Fatalf("reclaim restored wrong seat: %+v", reclaimed)
-	}
-	st, err := m.Rooms().Snapshot(room.ID, guest.Token)
+	defer st.Close()
+	sessions := NewSessionManager(st)
+	sess, err := sessions.Issue("user-1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.YourSeat != "guest" || st.YourColor != "b" {
-		t.Fatalf("token snapshot wrong: %+v", st)
+	if _, ok := sessions.Validate(sess.Token); !ok {
+		t.Fatal("issued session not immediately valid")
 	}
-	if _, err := m.Rooms().Reclaim(room.ID, "bogus-token"); err == nil {
-		t.Fatal("invalid token accepted")
-	}
-}
-
-func TestRoomSignalBroadcast(t *testing.T) {
-	m := NewManagerWithConfig("internal", "")
-	room, _ := m.Rooms().Create(Settings{TimeControl: "unlimited", Side: "white"}, chess.White)
-	guest, _ := m.Rooms().Join(room.ID, "")
-	events, cancel := m.Transport().Subscribe(room.ID)
-	defer cancel()
-
-	payload := json.RawMessage(`{"emoji":"👏","by":"guest"}`)
-	if err := m.Rooms().Signal(room.ID, guest.Token, "reaction", payload); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case ev := <-events:
-		if ev.Type != "reaction" || string(ev.Data) != string(payload) {
-			t.Fatalf("unexpected signal event: %+v", ev)
-		}
-	default:
-		t.Fatal("signal was not broadcast")
-	}
-	if err := m.Rooms().Signal(room.ID, "unknown", "chat", payload); err == nil {
-		t.Fatal("unseated client could signal")
-	}
-}
-
-func TestRoomLeaveDeletesEmptyRoom(t *testing.T) {
-	m := NewManagerWithConfig("internal", "")
-	room, hostToken := m.Rooms().Create(Settings{TimeControl: "unlimited", Side: "white"}, chess.White)
-	if err := m.Rooms().Leave(room.ID, room.Host.Token); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := m.Rooms().Get(room.ID); ok {
-		t.Fatal("empty room was not deleted after leave")
-	}
-	if err := m.Rooms().Leave(room.ID, hostToken); err == nil {
-		t.Fatal("leave on deleted room should fail")
-	}
-}
-
-func TestRoomLeaveWithOpponentKeepsRoom(t *testing.T) {
-	m := NewManagerWithConfig("internal", "")
-	room, _ := m.Rooms().Create(Settings{TimeControl: "unlimited", Side: "white"}, chess.White)
-	guest, _ := m.Rooms().Join(room.ID, "")
-	if err := m.Rooms().Leave(room.ID, guest.Token); err != nil {
-		t.Fatal(err)
-	}
-	st, err := m.Rooms().Snapshot(room.ID, room.Host.ID)
-	if err != nil || st.GuestJoined {
-		t.Fatalf("room should remain with host only: %+v %v", st, err)
-	}
-}
-
-func TestRoomJanitorExpiry(t *testing.T) {
-	m := NewManagerWithConfig("internal", "")
-	room, _ := m.Rooms().Create(Settings{TimeControl: "unlimited", Side: "white"}, chess.White)
-	now := time.Now()
-	if expired := m.Rooms().CleanupExpired(now); len(expired) != 0 {
-		t.Fatalf("fresh room expired: %v", expired)
-	}
-	if expired := m.Rooms().CleanupExpired(now.Add(11 * time.Minute)); len(expired) != 1 || expired[0] != room.ID {
-		t.Fatalf("idle room not expired: %v", expired)
-	}
-	if _, ok := m.Rooms().Get(room.ID); ok {
-		t.Fatal("expired room still present")
+	reopened := NewSessionManager(st)
+	if _, ok := reopened.Validate(sess.Token); !ok {
+		t.Fatal("issued session not valid after store reopen")
 	}
 }

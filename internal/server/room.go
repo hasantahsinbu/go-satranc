@@ -62,6 +62,13 @@ type RoomManager struct {
 	transport  realtime.Transport
 	publishMu  sync.Mutex // serialises snapshot+publish so seq order matches state order
 	onGameOver func(room *Room, result chess.Result)
+	sessions   *SessionManager
+}
+
+func (m *RoomManager) SetSessionManager(sm *SessionManager) {
+	m.mu.Lock()
+	m.sessions = sm
+	m.mu.Unlock()
 }
 
 func NewRoomManager(t realtime.Transport) *RoomManager {
@@ -286,6 +293,10 @@ func (m *RoomManager) Start(roomID, clientID string) error {
 
 // Move validates the move with the Go chess engine before applying it.
 func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string) error {
+	return m.MoveWithSession(roomID, clientID, "", fromName, toName, promoName)
+}
+
+func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName, promoName string) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
@@ -295,6 +306,10 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 	if seat == nil {
 		room.mu.Unlock()
 		return errors.New("you are not seated at this table")
+	}
+	if m.sessions != nil && !m.sessions.AuthorizeSeat(room, clientID, token) {
+		room.mu.Unlock()
+		return errors.New("seat authorization failed")
 	}
 	if !room.Started {
 		room.mu.Unlock()
@@ -337,6 +352,10 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 
 // Action handles resign, draw offers and multiplayer rematches.
 func (m *RoomManager) Action(roomID, clientID, action string) error {
+	return m.ActionWithSession(roomID, clientID, "", action)
+}
+
+func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
@@ -346,6 +365,10 @@ func (m *RoomManager) Action(roomID, clientID, action string) error {
 	if seat == nil {
 		room.mu.Unlock()
 		return errors.New("you are not seated at this table")
+	}
+	if m.sessions != nil && !m.sessions.AuthorizeSeat(room, clientID, token) {
+		room.mu.Unlock()
+		return errors.New("seat authorization failed")
 	}
 	g := room.Game
 	g.mu.Lock()
