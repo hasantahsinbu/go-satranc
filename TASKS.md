@@ -62,7 +62,7 @@ Commit examples:
 | P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | pending |
 | P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | 5775600 |
 | P0-03 | Record baseline profiles | DONE | High | P0-02 | `[R]` benchmark output stored in `docs/BENCHMARKS.md` | Numbers stored with date/machine/commit | Complete | 94219cc |
-| P0-04 | CI test/vet/build/race skeleton | DONE | High | P0-01 | `[A]` CI config added; local make gates pass | `make test vet js-check build` passed; `make -n ci` valid; race job present | Complete | pending |
+| P0-04 | CI test/vet/build/race skeleton | DONE | High | P0-01 | `[A]` CI config added; local make gates pass | `make test vet js-check build` passed; `make -n ci` valid; race job present | Complete | 97b2185 |
 
 ## Phase 1 — Critical correctness, concurrency, immediate security
 
