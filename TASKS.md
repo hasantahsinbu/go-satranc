@@ -70,8 +70,8 @@ Commit examples:
 |---|---|---|---|---|---|---|---|---|---|
 | P1-01 | Arena `Status` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | `a.Status` now read under `m.mu`; harness passes without race detector | `[S]` | Complete | e990c7f |
 | P1-02 | Arena `Finished` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | Pairing flag snapshotted under lock; harness passes without race detector | `[S]` | Complete | b1677c4 |
-| P1-03 | Atomic series transition | TODO | Critical | P1-01, P1-02 | Concurrent rematch/game-over test | `room.mu` held throughout | `[S]` | Pending | — |
-| P1-04 | Swap seat colors in Bo3/Bo5 | TODO | Critical | P1-03 | Two-game series test | Both seats move after swap | `[S]` | Pending | — |
+| P1-03 | Atomic series transition | DONE | Critical | P1-01, P1-02 | `[S]` race harness + non-race deadlock test | `room.mu` held throughout transition | `[S]` | Complete | pending |
+| P1-04 | Swap seat colors in Bo3/Bo5 | DONE | Critical | P1-03 | `[R]` state test reproduced unswapped seats | Both seats have correct colors and legal-move views after swap | `[R]` | Complete | pending |
 | P1-05 | Unified finish bookkeeping | TODO | Critical | P1-03 | Timeout/series/arena hook tests | Moves/actions/timeouts notify hooks once | `[S]` | Pending | — |
 | P1-06 | Draw precedence + 75-move rule | TODO | Critical | None | Mate-at-100 and 149/150-ply tests | Mate wins; 150 plies draw | `[S]` | Pending | — |
 | P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
@@ -164,8 +164,8 @@ Commit examples:
 |---|---|---|---|
 | Arena `Status` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
 | Arena `Finished` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
-| Bo3 non-atomic transition | `[S]` | Not confirmed | Source inspection only |
-| Bo3 seat-color swap | `[S]` | Not confirmed | Source inspection only |
+| Bo3 non-atomic transition | `[S]` | Not confirmed | Race harness added; CI race pending |
+| Bo3 seat-color swap | `[R]` | Confirmed by `TestSeriesNextGameSwapsSeatColors` | State test showed host stayed White before fix |
 | Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
 | Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
 | Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |

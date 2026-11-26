@@ -114,9 +114,15 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 // recordSeriesResult updates a best-of series when a game finishes and starts
 // the next game with swapped colors until the target number of wins is reached.
 func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
+	notify := false
 	room.mu.Lock()
-	if room.bestOf <= 1 {
+	defer func() {
 		room.mu.Unlock()
+		if notify {
+			m.rooms.Broadcast(room, "series_next")
+		}
+	}()
+	if room.bestOf <= 1 {
 		return
 	}
 	if result.Winner == chess.White {
@@ -127,17 +133,20 @@ func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
 		room.seriesDraws++
 	}
 	target := room.bestOf/2 + 1
-	decided := room.seriesWhite >= target || room.seriesBlack >= target
-	room.seriesGame++
-	settings := room.Settings
-	hostColor := room.seriesHost
-	room.mu.Unlock()
-	if decided {
+	if room.seriesWhite >= target || room.seriesBlack >= target {
+		room.seriesGame++
 		return
 	}
-	room.mu.Lock()
-	swapped := hostColor.Opponent()
+	room.seriesGame++
+	settings := room.Settings
+	swapped := room.seriesHost.Opponent()
 	room.seriesHost = swapped
+	if room.Host != nil {
+		room.Host.Color = swapped
+	}
+	if room.Guest != nil {
+		room.Guest.Color = swapped.Opponent()
+	}
 	g := room.Game
 	g.mu.Lock()
 	g.reset(settings)
@@ -155,8 +164,7 @@ func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
 	room.FinishedAt = time.Time{}
 	room.Created = time.Now()
 	room.Version++
-	room.mu.Unlock()
-	m.rooms.Broadcast(room, "series_next")
+	notify = true
 }
 
 func (m *Manager) CleanupGames(now time.Time, ttl time.Duration) int {
