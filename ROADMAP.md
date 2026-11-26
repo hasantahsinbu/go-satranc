@@ -400,7 +400,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P4-05 | Page controllers — DONE `[R]` (13fae74) | Medium | Large | P4-02 | `web/pages/*.js`, `shared.js`, all HTML, `main.go` | Static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Load order |
 | P4-06 | Accessibility pass — DONE `[R]` (95c8dd9) | High | Large | P4-04 | `shared.css`, `shared-shell.js`, `board/render.js`, `shared.js`, `analysis.js`, HTML | Static a11y audit and JS syntax checks | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | UX regression |
 | P4-07 | Timer/state scheduler — DONE `[R]` (1c8db47) | Medium | Medium | P4-02 | `web/core/timers.js`, `shared.js`, all HTML, `main.go` | Timer audit: eval/ai/room/arena/ping/rush registered | Page-aware GSTimers scheduler; only clock timer remains direct | Missed updates |
-| P4-08 | SW hash versioning | Medium | Small | P4-01 | `sw.js`, build script | SW tests | Cache auto-bump | Build complexity |
+| P4-08 | SW hash versioning — DONE `[R]` | Medium | Small | P4-01 | `web/sw.js`, `internal/server/web.go`, `web_routes_test.go`, `main_test.go` | Asset-manifest route test and SW static audit | Cache version derived from SHA-256 of embedded assets | Build complexity |
 
 ### PHASE 5 - Analysis and training features
 

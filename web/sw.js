@@ -1,11 +1,22 @@
-const CACHE='go-satranc-v14';
-const PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/manifest.json','/sw.js','/puzzles.json'];
+let CACHE='go-satranc-legacy';
+let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c=>Promise.allSettled(PRECACHE.map(async u=>{
-    const r=await fetch(u,{cache:'no-store'});
-    if(r&&r.ok&&r.type==='basic') await c.put(u,r.clone());
-  }))).then(()=>undefined).catch(()=>{}));
+  e.waitUntil((async()=>{
+    try{
+      const r=await fetch('/assets-manifest.json',{cache:'no-store'});
+      if(r.ok){
+        const m=await r.json();
+        if(m.hash) CACHE='go-satranc-'+m.hash;
+        if(Array.isArray(m.assets)&&m.assets.length) PRECACHE=m.assets;
+      }
+    }catch(err){}
+    const c=await caches.open(CACHE);
+    await Promise.allSettled(PRECACHE.map(async u=>{
+      const r=await fetch(u,{cache:'no-store'});
+      if(r&&r.ok&&r.type==='basic') await c.put(u,r.clone());
+    }));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([
   caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('go-satranc-')&&k!==CACHE).map(k=>caches.delete(k)))),

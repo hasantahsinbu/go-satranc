@@ -30,7 +30,7 @@ func TestEmbeddedServiceWorker(t *testing.T) {
 		t.Fatalf("sw.js not embedded: %v", err)
 	}
 	sw := string(data)
-	for _, token := range []string{"install", "activate", "fetch", "/api/", "go-satranc-v14", "url.pathname", "allSettled", "safePut"} {
+	for _, token := range []string{"install", "activate", "fetch", "/api/", "assets-manifest.json", "url.pathname", "allSettled", "safePut"} {
 		if !strings.Contains(sw, token) {
 			t.Fatalf("service worker missing %q", token)
 		}

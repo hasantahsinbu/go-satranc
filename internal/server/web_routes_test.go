@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,5 +46,24 @@ func TestWebRouterMIMEAnd404(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/missing.html", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing asset: got %d, want 404", rec.Code)
+	}
+}
+
+func TestAssetManifestRoute(t *testing.T) {
+	router := NewWebRouter(os.DirFS("../.."))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets-manifest.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var manifest struct {
+		Hash   string   `json:"hash"`
+		Assets []string `json:"assets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Hash) < 8 || len(manifest.Assets) == 0 {
+		t.Fatalf("bad manifest: %s", rec.Body.String())
 	}
 }

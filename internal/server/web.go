@@ -1,6 +1,10 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
@@ -8,6 +12,35 @@ import (
 )
 
 // pageRoutes maps clean URLs and their .html aliases to embedded file names.
+var webAssetFiles = []string{
+	"index.html", "analysis.html", "puzzles.html", "tournaments.html",
+	"editor.html", "archive.html", "settings.html", "shared.css", "shared.js",
+	"shared-shell.js", "analysis.js", "sw.js", "puzzles.js", "editor.js",
+	"settings.js", "board/render.js", "core/dom.js", "core/api.js",
+	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js",
+	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
+	"pages/archive.js", "pages/settings.js", "pages/analysis.js",
+}
+
+func assetManifest(fsys fs.FS) (map[string]any, error) {
+	h := sha256.New()
+	assets := make([]string, 0, len(webAssetFiles))
+	for _, name := range webAssetFiles {
+		data, err := fs.ReadFile(fsys, "web/"+name)
+		if err != nil {
+			return nil, fmt.Errorf("asset %s: %w", name, err)
+		}
+		_, _ = h.Write([]byte(name))
+		_, _ = h.Write(data)
+		assets = append(assets, "/"+name)
+	}
+	digest := hex.EncodeToString(h.Sum(nil))
+	if len(digest) > 16 {
+		digest = digest[:16]
+	}
+	return map[string]any{"hash": digest, "assets": assets}, nil
+}
+
 var pageRoutes = map[string]string{
 	"/":                 "index.html",
 	"/index.html":       "index.html",
@@ -38,6 +71,16 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path == "/assets-manifest.json" {
+			manifest, err := assetManifest(fsys)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(manifest)
 			return
 		}
 		p := r.URL.Path
