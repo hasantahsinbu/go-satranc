@@ -408,7 +408,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 |---|---|---|---|---|---|---|---|---|
 | P5-01 | Evaluation graph on `/analysis` — DONE `[R]` (82297ea) | Medium | Medium | P4-04 | `web/analysis.html`, `analysis.js`, `shared.css` | Static test and node --check | Responsive eval graph with hover tooltip and click-to-jump | Performance |
 | P5-02 | Classification v2 — DONE `[R]` (b063af0) | Medium | Medium | P2 | `internal/server/analysis.go`, `classification_test.go` | Deterministic brilliant/bucket tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Subjective labels |
-| P5-03 | Opening explorer — DONE `[R]` | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
+| P5-03 | Opening explorer — DONE `[R]` (cb425f5) | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
 | P5-04 | Puzzle verification pipeline | High | Medium | P2 | `ai/puzzles.go`, tests | Puzzle tests | Uniqueness verified | Engine cost |
 | P5-05 | Review mistakes queue | Medium | Medium | P5-01, P5-02 | analysis UI | Integration test | Mistakes replayable | State complexity |
 | P5-06 | Endgame practice | Low | Large | P2, P5-04 | new mode | Rule tests | Variant-aware drills | Scope |
