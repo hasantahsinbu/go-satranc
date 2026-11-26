@@ -69,7 +69,7 @@ Commit examples:
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Evidence | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|---|
 | P1-01 | Arena `Status` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | `a.Status` now read under `m.mu`; harness passes without race detector | `[S]` | Complete | e990c7f |
-| P1-02 | Arena `Finished` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | Pairing flag snapshotted under lock; harness passes without race detector | `[S]` | Complete | pending |
+| P1-02 | Arena `Finished` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | Pairing flag snapshotted under lock; harness passes without race detector | `[S]` | Complete | b1677c4 |
 | P1-03 | Atomic series transition | TODO | Critical | P1-01, P1-02 | Concurrent rematch/game-over test | `room.mu` held throughout | `[S]` | Pending | — |
 | P1-04 | Swap seat colors in Bo3/Bo5 | TODO | Critical | P1-03 | Two-game series test | Both seats move after swap | `[S]` | Pending | — |
 | P1-05 | Unified finish bookkeeping | TODO | Critical | P1-03 | Timeout/series/arena hook tests | Moves/actions/timeouts notify hooks once | `[S]` | Pending | — |
