@@ -108,7 +108,7 @@ Commit examples:
 | P3-03 | Full session/token model | DONE | Critical | P1-11..P1-14, P3-02 | `[R]` issue/validate/seat-authz matrix tests | Server-issued sessions with legacy clientId compatibility | Complete | 1a0ca60 |
 | P3-04 | Persist games/events | DONE | High | P3-02 | `[R]` `TestActiveGameSurvivesManagerRestart` | Active game state and event stream survive manager restart | Complete | fb835c3 |
 | P3-05 | Persist tournaments/statistics | DONE | Medium | P3-02, P3-03 | `[R]` `TestTournamentStandingsSurviveManagerRestart` | Tournaments and standings survive manager restart | Complete | f9c5d9d |
-| P3-06 | Glicko-2 service | DONE | Medium | P3-05 | `[R]` direction, strength and idle-period tests | Per-variant Glicko-2 service with unit tests | Complete | pending |
+| P3-06 | Glicko-2 service | DONE | Medium | P3-05 | `[R]` direction, strength and idle-period tests | Per-variant Glicko-2 service with unit tests | Complete | 505a348 |
 | P3-07 | SSE resume/replay | TODO | Medium | P3-02 | Replay tests | Last-Event-ID works | Pending | — |
 
 ## Phase 4 — Frontend
