@@ -39,6 +39,14 @@ var (
 	ttTotalFill uint64
 )
 
+// RuleAwareKey mixes position hash with halfmove clock and repetition count so
+// draw scores from a different rule context cannot be reused.
+func RuleAwareKey(hash uint64, halfmove, repetitions int) uint64 {
+	const halfMul = 0x9E3779B97F4A7C15
+	const repMul = 0xBF58476D1CE4E5B9
+	return hash ^ uint64(uint16(halfmove))*halfMul ^ uint64(uint16(repetitions))*repMul
+}
+
 func shardFor(key uint64) *ttShard {
 	return &tt[key&(ttShards-1)]
 }

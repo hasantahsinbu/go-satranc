@@ -260,7 +260,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		return evaluateForSearch(p, s.cfg)
 	}
 
-	key := p.Hash
+	key := RuleAwareKey(p.Hash, p.Halfmove, s.repeats[p.Hash])
 	ttMove, ttScore, usable, _ := TTProbe(key, depth, alpha, beta, ply)
 	if usable {
 		s.ttHits++

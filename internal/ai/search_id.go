@@ -70,7 +70,7 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 				break
 			}
 		}
-		ttMove, _, _, _ := TTProbe(root.Hash, depth, -INF, INF, 0)
+		ttMove, _, _, _ := TTProbe(RuleAwareKey(root.Hash, root.Halfmove, repeats[root.Hash]), depth, -INF, INF, 0)
 		orderMoves(s, &root, ordered[1:], 0, ttMove)
 
 		alpha, beta := -INF, INF

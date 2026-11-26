@@ -69,3 +69,19 @@ func TestTTGenerationIsolatesSearches(t *testing.T) {
 		t.Fatalf("new-generation entry mismatch: score=%d ok=%v found=%v", score, ok, found)
 	}
 }
+
+func TestTTRuleStateSeparatesDrawContexts(t *testing.T) {
+	ClearTT()
+	hash := uint64(0xABCDEF0123456789)
+	entry := ttEntry{key: RuleAwareKey(hash, 10, 0), depth: 4, score: 42, flag: ttExact}
+	TTStore(entry)
+	if _, score, ok, found := TTProbe(RuleAwareKey(hash, 10, 0), 4, -INF, INF, 0); !found || !ok || score != 42 {
+		t.Fatalf("same-rule probe failed: score=%d ok=%v found=%v", score, ok, found)
+	}
+	if _, _, _, found := TTProbe(RuleAwareKey(hash, 11, 0), 4, -INF, INF, 0); found {
+		t.Fatal("entry reused across different halfmove clocks")
+	}
+	if _, _, _, found := TTProbe(RuleAwareKey(hash, 10, 1), 4, -INF, INF, 0); found {
+		t.Fatal("entry reused across different repetition counts")
+	}
+}

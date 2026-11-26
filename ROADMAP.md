@@ -367,7 +367,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
 |---|---|---|---|---|---|---|---|---|
 | P2-01 | Repetition-aware search — DONE `[R]` (db20d75) | High | Large | P1-06 | `search.go`, `search_id.go`, `analysis.go`, `server/game.go`, `repetition_test.go` | Test reproduced search returning to repeated position | Search avoids repeating drawn positions; game hash history passed into search | TT complexity |
-| P2-02 | TT rule-state hardening | High | Medium | P2-01 | `tt.go`, `zobrist.go` | TT halfmove/repetition tests | Draw scores not reused across histories | Memory |
+| P2-02 | TT rule-state hardening — DONE `[R]` | High | Medium | P2-01 | `tt.go`, `search.go`, `search_id.go`, `tt_test.go` | Test reproduced reuse across rule contexts | TT keys include halfmove and repetition context | Memory |
 | P2-03 | SEE plus capture pruning | High | Medium | None | `ai/see.go` new, `search.go` | Tactic suite | Losing captures pruned safely | Tactical blind spots |
 | P2-04 | PVS | Medium | Medium | P2-01, P2-02 | `search.go`, `search_id.go` | Mate/TT tests | Re-search on fail-high | Bound bugs |
 | P2-05 | Aspiration windows | Medium | Medium | P2-04 | `search_id.go` | Depth regression test | Narrow window with fallback | Fail-low handling |
