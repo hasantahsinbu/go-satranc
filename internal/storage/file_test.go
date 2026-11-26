@@ -1,0 +1,114 @@
+package storage
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestFileStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if err := s.PutUser(User{ID: "u1", Username: "alice", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSession(Session{Token: "tok", UserID: "u1", ExpiresAt: now.Add(time.Hour), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutGame(GameRecord{ID: "g1", Variant: "standard", PGN: "1. e4", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendGameEvent(GameEvent{ID: "e1", GameID: "g1", Seq: 1, Type: "move", Payload: `{"from":"e2"}`, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutRating(Rating{UserID: "u1", Variant: "standard", Rating: 1500, Deviation: 350, Volatility: 0.06, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTournament(TournamentRecord{ID: "t1", HostID: "u1", Format: "arena", Status: "open", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutAnalysis(AnalysisRecord{ID: "a1", UserID: "u1", Name: "Line", Tree: `{"root":{}}`, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	u, ok, err := s2.GetUser("u1")
+	if err != nil || !ok || u.Username != "alice" {
+		t.Fatalf("user round trip: %+v %v %v", u, ok, err)
+	}
+	evs, err := s2.GameEvents("g1")
+	if err != nil || len(evs) != 1 || evs[0].Payload != `{"from":"e2"}` {
+		t.Fatalf("event round trip: %+v %v", evs, err)
+	}
+	r, ok, err := s2.GetRating("u1", "standard")
+	if err != nil || !ok || r.Rating != 1500 {
+		t.Fatalf("rating round trip: %+v %v %v", r, ok, err)
+	}
+}
+
+func TestFileStoreIgnoresTruncatedEventTail(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUser(User{ID: "u1", Username: "alice", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	f, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"kind":"user.put"`)
+	f.Close()
+	s2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if _, ok, _ := s2.GetUser("u1"); !ok {
+		t.Fatal("valid event before truncated tail was lost")
+	}
+}
+
+func TestFileStoreFallsBackToEventsWhenSnapshotCorrupt(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUser(User{ID: "u1", Username: "alice", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if err := os.WriteFile(filepath.Join(dir, "snapshot.json"), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if _, ok, _ := s2.GetUser("u1"); !ok {
+		t.Fatal("event replay did not recover from corrupt snapshot")
+	}
+}
