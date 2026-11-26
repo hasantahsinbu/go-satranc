@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 )
 
 // Settings captures the choices made on the new-game form.
@@ -60,6 +62,50 @@ type Game struct {
 	seriesBlack    int
 	seriesDraws    int
 	seriesGame     int
+	store          storage.Store
+}
+
+type gameSnapshot struct {
+	Settings     Settings
+	InitialFEN   string
+	Moves        []chess.Move
+	SAN          []string
+	Result       chess.Result
+	PlayerColor  chess.Color
+	Clock        Clock
+	BerserkWhite bool
+	BerserkBlack bool
+}
+
+func (g *Game) snapshotLocked() ([]byte, error) {
+	return json.Marshal(gameSnapshot{
+		Settings: g.Settings, InitialFEN: g.initialFEN,
+		Moves: append([]chess.Move(nil), g.history...), SAN: append([]string(nil), g.san...),
+		Result: g.result, PlayerColor: g.playerColor, Clock: g.clock,
+		BerserkWhite: g.berserkWhite, BerserkBlack: g.berserkBlack,
+	})
+}
+
+func (g *Game) persistLocked() error {
+	if g.store == nil {
+		return nil
+	}
+	snap, err := g.snapshotLocked()
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	rec := storage.GameRecord{
+		ID: g.ID, Variant: g.pos.Variant, Result: g.result.Reason,
+		PGN: g.pgnLocked(), SnapshotJSON: string(snap),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := g.store.PutGame(rec); err != nil {
+		return err
+	}
+	return g.store.AppendGameEvent(storage.GameEvent{
+		GameID: g.ID, Type: "state", Payload: string(snap), CreatedAt: now,
+	})
 }
 
 func positionFromSettings(s Settings) chess.Position {
@@ -334,6 +380,9 @@ func (g *Game) applyMove(m chess.Move) bool {
 	}
 	if !g.result.Over {
 		g.requestAnalysisLocked()
+	}
+	if err := g.persistLocked(); err != nil {
+		log.Printf("persist game %s: %v", g.ID, err)
 	}
 	return true
 }

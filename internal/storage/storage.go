@@ -24,14 +24,15 @@ type Session struct {
 
 // GameRecord is the durable metadata of a game.
 type GameRecord struct {
-	ID        string
-	Variant   string
-	WhiteID   string
-	BlackID   string
-	Result    string
-	PGN       string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           string
+	Variant      string
+	WhiteID      string
+	BlackID      string
+	Result       string
+	PGN          string
+	SnapshotJSON string `json:"snapshotJson,omitempty"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // GameEvent is one append-only state event for a game.

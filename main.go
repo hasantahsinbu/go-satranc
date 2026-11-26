@@ -46,6 +46,9 @@ func main() {
 	}
 	defer store.Close()
 	mgr.SetStore(store)
+	if err := mgr.RestoreGames(); err != nil {
+		log.Printf("game restore: %v", err)
+	}
 	addr := os.Getenv("ADDR")
 	if addr == "" {
 		addr = server.DefaultListenAddr

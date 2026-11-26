@@ -3,10 +3,12 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"sync"
 	"time"
 
+	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
 	"go-satranc/internal/storage"
@@ -62,6 +64,7 @@ func (m *Manager) Create(s Settings) (*Game, string) {
 	}
 	id := hex.EncodeToString(b)
 	g := newGame(id, s)
+	g.store = m.store
 	m.mu.Lock()
 	m.games[id] = g
 	m.mu.Unlock()
@@ -110,6 +113,56 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 		}
 	}()
 	return func() { once.Do(func() { close(done) }) }
+}
+
+// RestoreGames reloads persisted games and their event streams.
+func (m *Manager) RestoreGames() error {
+	if m.store == nil {
+		return nil
+	}
+	records, err := m.store.ListGames()
+	if err != nil {
+		return err
+	}
+	for _, rec := range records {
+		var snap gameSnapshot
+		if json.Unmarshal([]byte(rec.SnapshotJSON), &snap) != nil {
+			continue
+		}
+		pos, err := chess.FromFEN(snap.InitialFEN)
+		if err != nil {
+			pos = chess.NewGame()
+		}
+		hashes := map[uint64]int{pos.Hash: 1}
+		history := []chess.Move{}
+		for _, mv := range snap.Moves {
+			legal := false
+			for _, candidate := range chess.GenerateLegalMoves(&pos) {
+				if candidate == mv {
+					legal = true
+					break
+				}
+			}
+			if !legal {
+				break
+			}
+			chess.MakeMove(&pos, mv)
+			hashes[pos.Hash]++
+			history = append(history, mv)
+		}
+		g := &Game{
+			ID: rec.ID, Settings: snap.Settings, pos: pos, initialFEN: snap.InitialFEN,
+			history: history, san: append([]string(nil), snap.SAN...), hashes: hashes,
+			clock: snap.Clock, playerColor: snap.PlayerColor, level: ai.GetLevel(snap.Settings.Difficulty),
+			evalCache: make(map[uint64]ai.Evaluation), result: snap.Result,
+			berserkWhite: snap.BerserkWhite, berserkBlack: snap.BerserkBlack,
+			store: m.store, LastActivityAt: time.Now(),
+		}
+		m.mu.Lock()
+		m.games[rec.ID] = g
+		m.mu.Unlock()
+	}
+	return nil
 }
 
 // CleanupGames evicts finished single-player games so m.games cannot grow
