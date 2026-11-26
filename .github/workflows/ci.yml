@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Test
+        run: make test
+      - name: Vet
+        run: make vet
+      - name: JS syntax
+        run: make js-check
+      - name: Build
+        run: make build
+      - name: Benchmarks
+        run: make bench
+
+  race:
+    # Locally unavailable in Termux because cgo headers are missing.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Race tests
+        run: make race
