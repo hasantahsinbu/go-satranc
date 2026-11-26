@@ -109,6 +109,31 @@ func (m *RoomManager) finalizeGame(room *Room) bool {
 	return true
 }
 
+// RoomForGame finds the room that owns a game ID, including tournament
+// pairing games that are not registered in Manager.games.
+func (m *RoomManager) RoomForGame(gameID string) *Room {
+	if gameID == "" {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, r := range m.rooms {
+		r.mu.Lock()
+		g := r.Game
+		r.mu.Unlock()
+		if g == nil {
+			continue
+		}
+		g.mu.Lock()
+		id := g.ID
+		g.mu.Unlock()
+		if id == gameID {
+			return r
+		}
+	}
+	return nil
+}
+
 func (m *RoomManager) Get(id string) (*Room, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

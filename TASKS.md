@@ -142,7 +142,7 @@ Commit examples:
 | P6-01 | User accounts | DONE | High | P3-03 | `[R]` `TestPasswordHashUsesSaltedPBKDF2` + `TestAuthRegisterLoginMeLogoutHTTP` | Salted PBKDF2 hashes; register/login/me/logout; no plaintext secrets in responses; guest play unchanged | Complete | d711059 |
 | P6-02 | Rating exposure | DONE | Medium | P3-06, P6-01 | `[R]` `TestRatingServicePersistsPerUserAndVariant` + `TestRatingsAPIExposure` | Five per-variant pools persisted and exposed; shown in profile, lobby badge and game header; guest play unchanged | Complete | b0c08fd |
 | P6-03 | Real round-robin | DONE | Medium | P1, P3-05 | `[R]` `TestRoundRobinSchedulesEveryPairOnce` + `TestRoundRobinSchedulePersistsInSnapshot` | Full round-robin pairings with balanced colours, no overlapping rounds, schedule persisted | Complete | 7cb94a3 |
-| P6-04 | Enforce berserk/tournament rules | TODO | High | P1-11..P1-14, P6-01 | Authz/rule tests | Server-side eligibility | Pending | — |
+| P6-04 | Enforce berserk/tournament rules | DONE | High | P1-11..P1-14, P6-01 | `[R]` `TestBerserkRejectedWhenTournamentDisallowsIt` + `TestBerserkUsesServerSeatAndRejectsForeignIdentity` | `AllowBerserk` and pairing eligibility enforced; server seat colour; no game-id bypass | Complete | pending |
 | P6-05 | Matchmaking | TODO | Low | P3, P6-01 | Simulation | Fair rating-based pairing | Pending | — |
 
 ## Phase 7 — Production readiness

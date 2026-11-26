@@ -341,6 +341,23 @@ func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password str
 	return a, nil
 }
 
+// PairingForRoom returns the tournament and pairing that own a room, if any.
+func (m *ArenaManager) PairingForRoom(roomID string) (*Arena, *arenaPairing) {
+	if roomID == "" {
+		return nil, nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, a := range m.arenas {
+		for _, p := range a.Pairings {
+			if p.RoomID == roomID {
+				return a, p
+			}
+		}
+	}
+	return nil, nil
+}
+
 // ProvisionSeat returns the room credentials for a player seeded into an arena
 // pairing. The white player owns the host seat created with the room; the
 // black player is seated as guest on first request (idempotent thereafter).
