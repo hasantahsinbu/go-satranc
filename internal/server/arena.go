@@ -18,6 +18,8 @@ const (
 	arenaStreakBonus = 1
 )
 
+var ErrArenaUnauthorized = errors.New("only the host may perform this action")
+
 type arenaPlayer struct {
 	ID           string
 	Name         string
@@ -242,8 +244,8 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 	if a == nil {
 		return errors.New("tournament not found")
 	}
-	if a.HostID != "" && req.HostID != "" && req.HostID != a.HostID {
-		return errors.New("only the host may change settings")
+	if a.HostID == "" || req.HostID == "" || req.HostID != a.HostID {
+		return ErrArenaUnauthorized
 	}
 	if req.Name != "" {
 		a.Name = req.Name
@@ -283,9 +285,9 @@ func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsReque
 		return errors.New("tournament not found")
 	}
 	m.mu.Lock()
-	if a.HostID != "" && req.HostID != "" && req.HostID != a.HostID {
+	if a.HostID == "" || req.HostID == "" || req.HostID != a.HostID {
 		m.mu.Unlock()
-		return errors.New("only the host may perform this action")
+		return ErrArenaUnauthorized
 	}
 	switch req.Action {
 	case "start":

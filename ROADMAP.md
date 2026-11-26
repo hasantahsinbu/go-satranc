@@ -131,7 +131,7 @@ All findings below are `[S]` source-inspection findings unless explicitly marked
 6. `[S]` Draw precedence bug: `search.go:234` and `game.go:292-305` return draw before checking no-legal-moves; quiet mate at halfmove 100 can be scored/declared a draw.
 7. `[S]` 75-move rule absent; 50-move treated as automatic. FIDE semantics are not modeled.
 8. `[S]` Insufficient material applied to KOTH: bare-kings KOTH is still winnable by reaching the centre (`variant.go:230-242`), but `search.go:234`/`game.go:296` draw it.
-9. `[S]` Host authorization bypass: `arena.go:245-247,286-289` permits empty `req.HostID` to skip the check.
+9. `[R]` Host authorization bypass: `arena.go:245-247,286-289` permits empty `req.HostID` to skip the check.
 10. `[S]` Seat/identity spoofing: `clientId` and `playerId` are client-asserted; `arena_pairing` leaks host `clientId`/`seatToken` (`arena.go:371-377`).
 11. `[S]` Unauthenticated Ably token minting: `room_handlers.go:24-40` accepts arbitrary `?key=` and any `clientId`; capability is wildcard `room:*`.
 12. `[S]` SSE exposes both players' private views: `room.go:565-600` broadcasts both snapshots to any subscriber with the room ID.
@@ -356,7 +356,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P1-08 | Timeouts invoke hooks; janitor order | High | Small | P1-05 | `room.go`, `manager.go` | Timeout hook regression test | Series/arena scoring on timeout; results pulled before expiry cleanup | `[S]` | Ordering |
 | P1-09 | Reset berserk flags on reset | Medium | Small | None | `game.go` | Berserk reset test | New game starts with fresh berserk eligibility | `[S]` | None |
 | P1-10 | Request cancellation for analysis/eval | High | Medium | None | `analysis.go`, `handlers.go` | Context cancellation test | Cancelled request stops work and returns promptly | `[S]` | Partial results |
-| P1-11 | Host-action authorization hardening | Critical | Small | None | `arena.go`, `arena_handlers.go`, tests | Table test: empty/foreign/valid `hostId` | Empty or foreign `hostId` returns JSON 403/400; valid host unchanged; no public schema change | `[S]` | Client behavior change only for invalid callers |
+| P1-11 | Host-action authorization hardening — DONE `[R]` | Critical | Small | None | `arena.go`, `arena_handlers.go`, `arena_authz_test.go` | HTTP table test reproduced missing/foreign host bypass before fix | Empty or foreign `hostId` returns JSON 403; valid host unchanged; no public schema change | `[R]` | Client behavior change only for invalid callers |
 | P1-12 | Stop token/key leakage in SSE and URLs | Critical | Medium | None | `arena.go`, `arena_handlers.go`, `room_handlers.go`, `shared.js` | SSE payload assertion no `seatToken`/`tokens`; token URL assertion no secret in query | Public arena events contain no token values; `/api/ably-token` accepts no secret in URL; frontend flow still works or change explicitly documented | `[S]` | Intentional frontend/API behavior change |
 | P1-13 | Global rate limiting middleware | Critical | Medium | P1-04 CI | `handlers.go`, middleware file, tests | 429 JSON tests per endpoint class | Per-IP and per-credential budgets; analysis/create/eval stricter; chat limiter still composed | `[S]` | False positives |
 | P1-14 | Request-size and query-length limits | High | Small | None | `handlers.go`, `editor_handlers.go`, tests | Oversized body/query tests | 1 MiB JSON cap on all JSON endpoints; bounded query strings; editor clock clamped via `normalize` | `[S]` | Large valid PGNs need explicit cap |

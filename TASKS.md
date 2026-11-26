@@ -78,7 +78,7 @@ Commit examples:
 | P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
 | P1-09 | Reset berserk flags | TODO | Medium | None | Berserk reset test | New game fresh eligibility | `[S]` | Pending | — |
 | P1-10 | Request cancellation for analysis/eval | TODO | High | None | Context cancellation test | Cancelled work stops promptly | `[S]` | Pending | — |
-| P1-11 | Host-action authz hardening | TODO | Critical | None | Empty/foreign/valid `hostId` table test | Invalid host gets JSON 403/400; valid unchanged | `[S]` | Pending | — |
+| P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | pending |
 | P1-12 | Stop token/key leakage | TODO | Critical | None | SSE payload + URL secret assertions | No tokens in arena SSE; no API secret in URL | `[S]` | Pending | — |
 | P1-13 | Global rate limiting | TODO | Critical | P0-04 | 429 JSON tests per endpoint class | Per-IP and per-credential budgets; chat composed | `[S]` | Pending | — |
 | P1-14 | Request-size/query limits | TODO | High | None | Oversized body/query tests | 1 MiB JSON cap; bounded queries; editor clock clamped | `[S]` | Pending | — |
@@ -166,7 +166,7 @@ Commit examples:
 | Arena `Finished` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
 | Bo3 non-atomic transition | `[S]` | Not confirmed | Source inspection only |
 | Bo3 seat-color swap | `[S]` | Not confirmed | Source inspection only |
-| Host auth bypass | `[S]` | Not confirmed | Source inspection only |
+| Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
 | Token leakage in arena SSE | `[S]` | Not confirmed | Source inspection only |
 | Ably key exposure via URL | `[S]` | Not confirmed | Source inspection only |
 

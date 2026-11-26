@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -155,7 +156,11 @@ func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manag
 		return
 	}
 	if err := mgr.Arenas().UpdateSettings(id, req); err != nil {
-		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrArenaUnauthorized) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, ArenaResponse{Error: err.Error()})
 		return
 	}
 	state, _ := mgr.Arenas().State(id)
@@ -178,7 +183,11 @@ func handleTournamentAction(w http.ResponseWriter, r *http.Request, mgr *Manager
 		req.Action = parts[1]
 	}
 	if err := mgr.Arenas().HostAction(parts[0], req); err != nil {
-		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrArenaUnauthorized) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, ArenaResponse{Error: err.Error()})
 		return
 	}
 	state, _ := mgr.Arenas().State(parts[0])
