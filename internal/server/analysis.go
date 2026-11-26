@@ -191,6 +191,9 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
+	if requestCanceled(w, r) {
+		return
+	}
 	var req AnalyzePositionRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, AnalyzePositionResponse{Error: "invalid JSON"})
@@ -227,13 +230,16 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 	if budget > 500*time.Millisecond {
 		budget = 500 * time.Millisecond
 	}
-	result := ai.AnalyzePosition(&pos, variant, req.MultiPV, budget)
+	result := ai.AnalyzePositionWithCancel(&pos, variant, req.MultiPV, budget, r.Context().Done())
 	writeJSON(w, http.StatusOK, AnalyzePositionResponse{
 		OK: true, EvalCp: result.EvalCp, MateIn: result.MateIn, Lines: result.Lines,
 	})
 }
 
 func handleAnalyze(w http.ResponseWriter, r *http.Request) {
+	if requestCanceled(w, r) {
+		return
+	}
 	var req AnalyzeRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid JSON"})
@@ -281,7 +287,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	pos := start.Clone()
 	plies := make([]AnalyzePly, 0, len(tokens))
 	var whiteLosses, blackLosses []int
-	prevEval := evalPosition(&pos, cfg, budget)
+	prevEval := evalPosition(&pos, cfg, budget, r.Context().Done())
 	prev := prevEval.Centipawns
 	for i, tok := range tokens {
 		mv, ok := matchMove(&pos, tok)
@@ -293,9 +299,9 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		uci := moveToUCI(mv)
 		mover := pos.STM
 		chess.MakeMove(&pos, mv)
-		curEval := evalPosition(&pos, cfg, budget)
+		curEval := evalPosition(&pos, cfg, budget, r.Context().Done())
 		cur := curEval.Centipawns
-		best := ai.SearchDetailed(pos, cfg, time.Now().Add(budget), nil)
+		best := ai.SearchDetailed(pos, cfg, time.Now().Add(budget), r.Context().Done())
 		bestUCI, bestSAN := "", ""
 		if bm, ok := parseUCIMove(&pos, moveToUCI(best.Move)); ok {
 			bestUCI = moveToUCI(bm)
@@ -347,7 +353,7 @@ func moveToUCI(m chess.Move) string {
 // evalPosition always returns a White-perspective evaluation. ai.Analyze
 // already normalises the search score through FromScore; keeping the full
 // Evaluation lets callers report mate signs as well as centipawns.
-func evalPosition(p *chess.Position, cfg ai.Level, budget time.Duration) ai.Evaluation {
-	ev, _ := ai.Analyze(*p, cfg, time.Now().Add(budget), nil)
+func evalPosition(p *chess.Position, cfg ai.Level, budget time.Duration, cancel <-chan struct{}) ai.Evaluation {
+	ev, _ := ai.Analyze(*p, cfg, time.Now().Add(budget), cancel)
 	return ev
 }

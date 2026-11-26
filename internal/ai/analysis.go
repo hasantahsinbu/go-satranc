@@ -75,6 +75,11 @@ func pvFromTT(p *chess.Position, plies int) []string {
 // AnalyzePosition evaluates a position interactively and returns up to multiPV
 // distinct candidate moves. The result is clamped to 1..3 lines.
 func AnalyzePosition(pos *chess.Position, variant string, multiPV int, budget time.Duration) PositionAnalysis {
+	return AnalyzePositionWithCancel(pos, variant, multiPV, budget, nil)
+}
+
+// AnalyzePositionWithCancel is cancellation-aware variant of AnalyzePosition.
+func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int, budget time.Duration, cancel <-chan struct{}) PositionAnalysis {
 	if multiPV < 1 {
 		multiPV = 1
 	}
@@ -98,7 +103,15 @@ func AnalyzePosition(pos *chess.Position, variant string, multiPV int, budget ti
 	excluded := make(map[chess.Move]bool)
 	lines := make([]CandidateLine, 0, multiPV)
 
+lineLoop:
 	for i := 0; i < multiPV; i++ {
+		if cancel != nil {
+			select {
+			case <-cancel:
+				break lineLoop
+			default:
+			}
+		}
 		remaining := time.Until(deadline)
 		if remaining <= 5*time.Millisecond {
 			break
@@ -113,7 +126,7 @@ func AnalyzePosition(pos *chess.Position, variant string, multiPV int, budget ti
 		}
 		lineCfg := cfg
 		lineCfg.TimeBudget = perLine
-		res := iterativeDeepening(p, lineCfg, lineDeadline, nil, excluded)
+		res := iterativeDeepening(p, lineCfg, lineDeadline, cancel, excluded)
 		if res.Move == (chess.Move{}) {
 			break
 		}

@@ -14,6 +14,14 @@ import (
 	"go-satranc/internal/chess"
 )
 
+func requestCanceled(w http.ResponseWriter, r *http.Request) bool {
+	if r.Context().Err() == nil {
+		return false
+	}
+	writeJSON(w, 499, APIError{Error: "request cancelled"})
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -309,6 +317,9 @@ func handlePGN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 // for the deep search. The frontend polls this endpoint and animates the bar
 // when a newer, deeper result arrives.
 func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
 	var ev EvaluationJSON
 	var fen string
 	if customFEN := strings.TrimSpace(r.URL.Query().Get("fen")); customFEN != "" {
@@ -321,7 +332,7 @@ func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
 			return
 		}
-		result, search := ai.Analyze(pos, ai.Analysis, time.Now().Add(ai.Analysis.TimeBudget), nil)
+		result, search := ai.Analyze(pos, ai.Analysis, time.Now().Add(ai.Analysis.TimeBudget), r.Context().Done())
 		ev = EvaluationJSON{Centipawns: result.Centipawns, Mate: result.Mate, Depth: search.Depth}
 		if search.Move != (chess.Move{}) {
 			clone := pos.Clone()
