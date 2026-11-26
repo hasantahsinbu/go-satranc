@@ -11,10 +11,10 @@ import (
 func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 	router := NewWebRouter(os.DirFS("../.."))
 	routes := []string{
-		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings",
+		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame",
 		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
-		"/editor.html", "/archive.html", "/settings.html",
-		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js",
+		"/editor.html", "/archive.html", "/settings.html", "/endgame.html",
+		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js", "/endgame.js",
 	}
 	for _, route := range routes {
 		rec := httptest.NewRecorder()

@@ -379,6 +379,37 @@ type MistakesResponse struct {
 	Mistakes []Mistake `json:"mistakes"`
 }
 
+// EndgameDrillDTO deliberately omits the solution so a drill list can be
+// served publicly without revealing the answer.
+type EndgameDrillDTO struct {
+	ID      string `json:"id"`
+	Variant string `json:"variant"`
+	Theme   string `json:"theme"`
+	FEN     string `json:"fen"`
+	Goal    string `json:"goal"`
+	Hint    string `json:"hint"`
+	Rating  int    `json:"rating"`
+}
+
+type EndgameDrillsResponse struct {
+	OK     bool              `json:"ok"`
+	Error  string            `json:"error,omitempty"`
+	Drills []EndgameDrillDTO `json:"drills"`
+}
+
+type EndgameVerifyRequest struct {
+	ID    string   `json:"id"`
+	Moves []string `json:"moves"`
+}
+
+type EndgameVerifyResponse struct {
+	OK       bool   `json:"ok"`
+	Error    string `json:"error,omitempty"`
+	Solved   bool   `json:"solved"`
+	Message  string `json:"message,omitempty"`
+	Solution string `json:"solution,omitempty"`
+}
+
 type AnalyzePositionRequest struct {
 	FEN      string `json:"fen"`
 	Variant  string `json:"variant"`

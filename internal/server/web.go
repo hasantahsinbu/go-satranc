@@ -14,12 +14,12 @@ import (
 // pageRoutes maps clean URLs and their .html aliases to embedded file names.
 var webAssetFiles = []string{
 	"index.html", "analysis.html", "puzzles.html", "tournaments.html",
-	"editor.html", "archive.html", "settings.html", "shared.css", "shared.js",
-	"shared-shell.js", "analysis.js", "sw.js", "puzzles.js", "editor.js",
+	"editor.html", "archive.html", "settings.html", "endgame.html", "shared.css", "shared.js",
+	"shared-shell.js", "analysis.js", "endgame.js", "sw.js", "puzzles.js", "editor.js",
 	"settings.js", "board/render.js", "core/dom.js", "core/api.js",
 	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
-	"pages/archive.js", "pages/settings.js", "pages/analysis.js",
+	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js",
 }
 
 func assetManifest(fsys fs.FS) (map[string]any, error) {
@@ -56,6 +56,8 @@ var pageRoutes = map[string]string{
 	"/archive.html":     "archive.html",
 	"/settings":         "settings.html",
 	"/settings.html":    "settings.html",
+	"/endgame":          "endgame.html",
+	"/endgame.html":     "endgame.html",
 }
 
 // NewWebRouter serves the embedded web/ directory. The caller provides the

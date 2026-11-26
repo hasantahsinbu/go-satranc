@@ -133,7 +133,7 @@ Commit examples:
 | P5-03 | Opening explorer | DONE | Medium | P3-05 | `[R]` API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Complete | cb425f5 |
 | P5-04 | Puzzle verification | DONE | High | P2 | `[R]` `TestPuzzleBankHasVerifiedUniqueSolutions` + `TestVerifyPuzzleUniqueRejectsAmbiguousOrWrong` | Engine best move matches solution with an unambiguous margin; `PuzzleByID` serves only verified puzzles | Complete | 79d21fd |
 | P5-05 | Review mistakes queue | DONE | Medium | P5-01, P5-02 | `[R]` `TestAnalyzeMistakesEndpointReplaysBlunder` (httptest server) | Replayable queue with pre/post FEN, played move and engine best move | Complete | 77986af |
-| P5-06 | Endgame practice | TODO | Low | P2, P5-04 | Rule tests | Variant-aware drills | Pending | — |
+| P5-06 | Endgame practice | DONE | Low | P2, P5-04 | `[R]` `TestEndgameDrillBankIsVariantAware` + `TestEndgameVerifyEndpointSolvesDrill` | Dedicated `/endgame` mode; variant goals validated before client moves | Complete | pending |
 
 ## Phase 6 — Accounts/ratings/competitive
 

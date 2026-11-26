@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1015">
+<title>Endgame Pratiği · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="endgame">
+<div id="sharedShell"></div>
+<div class="app">
+  <main id="game" class="view">
+    <section id="endgameView">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Endgame Pratiği</h2>
+        <button id="endgameMenuBtn" class="secondary small">Menü</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>Varyant
+          <select id="endgameVariant">
+            <option value="standard">Standart</option>
+            <option value="koth">King of the Hill</option>
+            <option value="atomic">Atomic</option>
+            <option value="threecheck">Üç Şah</option>
+          </select>
+        </label>
+        <button id="endgameNextBtn" class="secondary small">Yeni Ders</button>
+      </div>
+      <div class="game-surface" style="margin-top:8px">
+        <div class="player-bar"><span class="player-role" id="endgameTopLabel">Siyah</span></div>
+        <div class="board-area">
+          <div class="eval-col">
+            <div id="endgameGoal" class="eval-text" aria-live="polite">—</div>
+            <div id="endgameHint" class="muted"></div>
+          </div>
+          <div class="board-wrap">
+            <div id="endgameBoard" class="board"></div>
+            <svg id="endgameOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+          </div>
+        </div>
+        <div class="player-bar"><span class="player-role" id="endgameBottomLabel">Beyaz</span><span id="endgameStatus" class="muted" aria-live="polite">Hamle seçin</span></div>
+      </div>
+      <div id="endgameMoves" class="history" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="endgameResetBtn" class="secondary small">Sıfırla</button>
+        <button id="endgameCheckBtn" class="small">Kontrol Et</button>
+        <span id="endgameResult" class="muted" aria-live="polite"></span>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/shared-shell.js"></script>
+<script src="/core/dom.js"></script>
+<script src="/core/api.js"></script>
+<script src="/core/storage.js"></script>
+<script src="/core/events.js"></script>
+<script src="/core/notifier.js"></script>
+<script src="/core/timers.js"></script>
+<script src="/board/render.js"></script>
+<script src="/shared.js"></script>
+<script src="/endgame.js"></script>
+<script src="/pages/endgame.js"></script>
+</body>
+</html>

@@ -266,7 +266,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 - No opening explorer beyond embedded ECO book.
 - Move classifications in `/api/analyze` are simple centipawn-loss buckets; no Brilliant logic despite earlier spec wording.
 - Puzzle bank is generated and small; engine-verified best move and uniqueness are now enforced by `VerifyPuzzleUnique` (P5-04).
-- No endgame practice mode or training position scheduler.
+- Endgame practice mode now exists at `/endgame` (P5-06); automated training-position scheduling is still absent.
 - No spaced repetition for mistakes/openings.
 - Evaluation graph exists as a simple bar chart in an old menu helper but is not integrated into the dedicated analysis page.
 - No engine-vs-engine match harness.
@@ -278,7 +278,7 @@ Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not m
 3. Build an opening explorer from saved games plus ECO stats.
 4. Expand puzzle pipeline with engine verification and uniqueness checks — DONE (P5-04).
 5. Add Review Mistakes queue from `/api/analyze` results — DONE (P5-05).
-6. Add endgame drill mode with variant-aware rules.
+6. Add endgame drill mode with variant-aware rules — DONE (P5-06).
 7. Add spaced repetition using IndexedDB scheduling fields.
 
 ---
@@ -411,7 +411,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P5-03 | Opening explorer — DONE `[R]` (cb425f5) | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
 | P5-04 | Puzzle verification pipeline — DONE `[R]` (79d21fd) | High | Medium | P2 | `internal/ai/puzzles.go`, `internal/ai/puzzle_verify_test.go` | `[R]` uniqueness tests reject wrong/ambiguous solutions | Engine best move matches solution with >=120 cp margin; non-unique puzzle removed | Engine cost |
 | P5-05 | Review mistakes queue — DONE `[R]` (77986af) | Medium | Medium | P5-01, P5-02 | `internal/server/mistakes.go`, `mistakes_test.go`, `web/analysis.html/js` | `[R]` HTTP integration test replays a blunder with pre/post FEN and best move | `/api/analyze/mistakes` queue; clicking a mistake jumps to the pre-move node with the best-move arrow | State complexity |
-| P5-06 | Endgame practice | Low | Large | P2, P5-04 | new mode | Rule tests | Variant-aware drills | Scope |
+| P5-06 | Endgame practice — DONE `[R]` | Low | Large | P2, P5-04 | `internal/ai/endgame.go`, `internal/server/endgame.go`, `web/endgame.html/js` | `[R]` variant-aware rule tests + HTTP endpoint tests | `/endgame` mode with KOTH/Atomic/Three-Check drills; variant goals override standard draw rules | Scope |
 
 ### PHASE 6 - Ratings, accounts and competitive systems
 

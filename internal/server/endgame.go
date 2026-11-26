@@ -1,0 +1,76 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+
+	"go-satranc/internal/ai"
+	"go-satranc/internal/chess"
+)
+
+// handleEndgameDrills lists endgame drills for one variant. Solutions stay on
+// the server and are only revealed by a failed verification attempt.
+func handleEndgameDrills(w http.ResponseWriter, r *http.Request) {
+	if requestCanceled(w, r) {
+		return
+	}
+	variant := strings.TrimSpace(r.URL.Query().Get("variant"))
+	out := EndgameDrillsResponse{OK: true, Drills: []EndgameDrillDTO{}}
+	for _, d := range ai.EndgameDrills {
+		if variant != "" && chess.NormalizeVariant(d.Variant) != chess.NormalizeVariant(variant) {
+			continue
+		}
+		out.Drills = append(out.Drills, EndgameDrillDTO{
+			ID: d.ID, Variant: d.Variant, Theme: d.Theme, FEN: d.FEN,
+			Goal: d.Goal, Hint: d.Hint, Rating: d.Rating,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleEndgameVerify replays the submitted moves and checks them against the
+// drill's verified solution. Variant goals are validated by VerifyEndgameDrill
+// before any client move is considered.
+func handleEndgameVerify(w http.ResponseWriter, r *http.Request) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req EndgameVerifyRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, EndgameVerifyResponse{Error: "invalid JSON"})
+		return
+	}
+	drill, ok := ai.EndgameDrillByID(req.ID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, EndgameVerifyResponse{Error: "unknown drill"})
+		return
+	}
+	if err := ai.VerifyEndgameDrill(drill); err != nil {
+		writeJSON(w, http.StatusInternalServerError, EndgameVerifyResponse{Error: "drill verification failed"})
+		return
+	}
+	pos, err := chess.FromFEN(drill.FEN)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, EndgameVerifyResponse{Error: "invalid drill FEN"})
+		return
+	}
+	solved := len(req.Moves) == len(drill.Solution)
+	if solved {
+		for i, token := range req.Moves {
+			mv, ok := matchMove(&pos, token)
+			if !ok || !strings.EqualFold(moveToUCI(mv), drill.Solution[i]) {
+				solved = false
+				break
+			}
+			chess.MakeMove(&pos, mv)
+		}
+	}
+	resp := EndgameVerifyResponse{OK: true, Solved: solved}
+	if solved {
+		resp.Message = "Drill solved"
+	} else {
+		resp.Message = "Not the drill solution"
+		resp.Solution = drill.Solution[0]
+	}
+	writeJSON(w, http.StatusOK, resp)
+}

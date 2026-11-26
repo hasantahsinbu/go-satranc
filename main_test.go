@@ -35,7 +35,7 @@ func TestEmbeddedServiceWorker(t *testing.T) {
 			t.Fatalf("service worker missing %q", token)
 		}
 	}
-	for _, route := range []string{"/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/shared.css", "/shared.js", "/analysis.js"} {
+	for _, route := range []string{"/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame", "/shared.css", "/shared.js", "/analysis.js", "/endgame.js"} {
 		if !strings.Contains(sw, "'"+route+"'") {
 			t.Fatalf("service worker does not precache %q", route)
 		}
