@@ -102,7 +102,7 @@ Commit examples:
 
 | ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
-| P3-00 | ADR-STORAGE-001 | TODO | Critical | None | N/A | Dependency/persistence choice approved | Pending | — |
+| P3-00 | ADR-STORAGE-001 | DONE | Critical | None | `[A]` ADR approved; no runtime test | CGO-free JSONL+snapshot storage approved; ./data ignored | Complete | pending |
 | P3-01 | Storage interfaces | TODO | High | P3-00 | Interface tests | Repos for games/users/ratings/tournaments | Pending | — |
 | P3-02 | Approved storage implementation | TODO | High | P3-01 | Migration tests | Matches ADR; no unapproved dependency | Pending | — |
 | P3-03 | Full session/token model | TODO | Critical | P1-11..P1-14, P3-02 | Authz matrix | Server-issued credentials required | Pending | — |
