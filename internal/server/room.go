@@ -83,6 +83,25 @@ func (m *RoomManager) notifyGameOver(room *Room, result chess.Result) {
 	}
 }
 
+// finalizeGame records a terminal game exactly once and invokes the result
+// hooks after releasing the room lock. Callers keep their own broadcast note.
+func (m *RoomManager) finalizeGame(room *Room) bool {
+	room.mu.Lock()
+	g := room.Game
+	g.mu.Lock()
+	over, result := g.result.Over, g.result
+	g.mu.Unlock()
+	if !over || !room.FinishedAt.IsZero() {
+		room.mu.Unlock()
+		return false
+	}
+	room.FinishedAt = time.Now()
+	room.Version++
+	room.mu.Unlock()
+	m.notifyGameOver(room, result)
+	return true
+}
+
 func (m *RoomManager) Get(id string) (*Room, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -306,18 +325,12 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 		return errors.New("illegal move")
 	}
 	g.applyMove(*mv)
-	room.DrawOfferedBy = chess.Color(0)     // any move implicitly declines an offer
-	over, result := g.result.Over, g.result // read while g.mu is still held
+	room.DrawOfferedBy = chess.Color(0) // any move implicitly declines an offer
 	g.mu.Unlock()
 	room.Version++
 	touchLocked(room)
-	if over && room.FinishedAt.IsZero() {
-		room.FinishedAt = time.Now()
-	}
 	room.mu.Unlock()
-	if over {
-		m.notifyGameOver(room, result)
-	}
+	m.finalizeGame(room)
 	m.Broadcast(room, "move")
 	return nil
 }
@@ -394,20 +407,16 @@ func (m *RoomManager) Action(roomID, clientID, action string) error {
 		room.mu.Unlock()
 		return errors.New("unknown action")
 	}
-	over, result := g.result.Over, g.result // read while g.mu is still held
 	g.mu.Unlock()
 	room.Version++
 	touchLocked(room)
-	if over && room.FinishedAt.IsZero() {
-		room.FinishedAt = time.Now()
-	}
 	if action == "rematch" {
 		room.FinishedAt = time.Time{}
 		room.Created = time.Now() // restart idle timers for the new game
 	}
 	room.mu.Unlock()
-	if over && action != "rematch" {
-		m.notifyGameOver(room, result)
+	if action != "rematch" {
+		m.finalizeGame(room)
 	}
 	m.Broadcast(room, note)
 	return nil
@@ -705,12 +714,11 @@ func (m *RoomManager) TickClocks(now time.Time) {
 		over := room.Game.result.Over
 		room.Game.mu.Unlock()
 		newlyFinished := over && !wasOver
-		if over && room.FinishedAt.IsZero() {
-			room.FinishedAt = now
-		}
 		room.mu.Unlock()
-		if newlyFinished {
+		if m.finalizeGame(room) {
 			// Clients on SSE get no other event when a clock expires.
+			m.Broadcast(room, "timeout")
+		} else if newlyFinished {
 			m.Broadcast(room, "timeout")
 		}
 	}
