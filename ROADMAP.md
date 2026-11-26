@@ -372,7 +372,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P2-04 | PVS — DONE `[R]` (fefd130) | Medium | Medium | P2-01, P2-02 | `search.go`, `search_id.go`, `pvs_test.go` | Mate/TT/ID suites pass with zero-window PVS | Re-search on fail-high; mate detection unchanged | Bound bugs |
 | P2-05 | Aspiration windows — DONE `[R]` (c0d1cb4) | Medium | Medium | P2-04 | `search_id.go`, `aspiration_test.go` | Depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Fail-low handling |
 | P2-06 | Move-ordering upgrades — DONE `[R]` (be33249) | Medium | Small | None | `search.go`, `search_id_test.go`, `bench_test.go` | Counter-move test and BenchmarkOrderMoves pass | sort.Slice ordering and counter-move bonus; local benchmark improved 30921 -> 9209 ns/op | Weight regression |
-| P2-07 | Single-pass MultiPV | Medium | Large | P2-04 | `ai/analysis.go` | MultiPV tests | Comparable sorted lines | PV corruption |
+| P2-07 | Single-pass MultiPV — DONE `[R]` (2e7ee62) | Medium | Large | P2-04 | `ai/analysis.go`, `analysis_multipv_test.go` | Test showed TT generation advanced once per analysis | One iterative deepening pass; comparable sorted candidate lines | PV corruption |
 | P2-08 | Chess960 analysis FEN fix | High | Small | None | `ai/analysis.go`, `chess/variant.go` | 960 analysis test | Castling candidates in 960 | FEN rejection |
 | P2-09 | PGN/SAN import | Medium | Large | None | `chess/notation.go` new parser | PGN round-trip suite | Export/import/export stable | Ambiguity |
 

@@ -94,7 +94,7 @@ Commit examples:
 | P2-04 | PVS | DONE | Medium | P2-01, P2-02 | `[R]` mate, TT and iterative-deepening suites pass with PVS | Zero-window search + re-search on fail-high | Complete | fefd130 |
 | P2-05 | Aspiration windows | DONE | Medium | P2-04 | `[R]` depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Complete | c0d1cb4 |
 | P2-06 | Move-ordering upgrades | DONE | Medium | None | `[R]` counter-move test + BenchmarkOrderMoves (baseline 30921 ns/op -> 9209 ns/op locally) | sort.Slice ordering and counter-move bonus; mate suite green | Complete | be33249 |
-| P2-07 | Single-pass MultiPV | TODO | Medium | P2-04 | MultiPV tests | Sorted comparable lines | Pending | — |
+| P2-07 | Single-pass MultiPV | DONE | Medium | P2-04 | `[R]` generation-count and sorted-line tests | One iterative deepening pass; comparable sorted candidate lines | Complete | 2e7ee62 |
 | P2-08 | Chess960 analysis FEN fix | TODO | High | None | 960 analysis test | Castling candidates in 960 | Pending | — |
 | P2-09 | PGN/SAN import | TODO | Medium | None | PGN round-trip suite | Export/import/export stable | Pending | — |
 
