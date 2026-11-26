@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -56,24 +57,8 @@ func main() {
 	if addr == "" {
 		addr = server.DefaultListenAddr
 	}
-	go func() {
-		ticker := time.NewTicker(server.SweepInterval)
-		defer ticker.Stop()
-		for range ticker.C {
-			mgr.Rooms().SweepStale(server.StaleSeatTimeout)
-		}
-	}()
-	// Finished rooms get a five-minute rematch grace period; idle rooms are
-	// reclaimed after ten/twenty minutes. Subscriber channels are closed too.
-	stopJanitor := mgr.RunRoomJanitor(server.JanitorInterval)
-
-	go func() {
-		ticker := time.NewTicker(server.ClockTickInterval)
-		defer ticker.Stop()
-		for range ticker.C {
-			mgr.TickClocks(time.Now())
-		}
-	}()
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	backgroundDone := startBackground(bgCtx, mgr)
 
 	srv := &http.Server{Addr: addr, Handler: newHandler(mgr, webFS)}
 	go func() {
@@ -85,10 +70,60 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	<-quit
-	stopJanitor()
-	ctx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
+	log.Printf("shutdown: draining HTTP requests")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
 	defer cancel()
-	_ = srv.Shutdown(ctx)
+	_ = srv.Shutdown(shutdownCtx)
+	stopBackground()
+	<-backgroundDone
+	server.ShutdownEvaluator()
+	log.Printf("shutdown: flushing durable state")
+	if err := mgr.Flush(); err != nil {
+		log.Printf("shutdown flush: %v", err)
+	}
+}
+
+// startBackground owns every periodic worker. Cancelling ctx stops the seat
+// sweeper, clock ticker and room/arena janitor; the returned channel closes
+// once all three have exited.
+func startBackground(ctx context.Context, mgr *server.Manager) <-chan struct{} {
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(server.SweepInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				mgr.Rooms().SweepStale(server.StaleSeatTimeout)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(server.ClockTickInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				mgr.TickClocks(time.Now())
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		stopJanitor := mgr.RunRoomJanitor(server.JanitorInterval)
+		<-ctx.Done()
+		stopJanitor()
+	}()
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	return done
 }
 
 // newHandler builds the full HTTP handler including browser security headers.

@@ -281,8 +281,33 @@ func (m *Manager) TickClocks(now time.Time) {
 	m.rooms.TickClocks(now)
 }
 
-func (m *Manager) Rooms() *RoomManager              { return m.rooms }
-func (m *Manager) Arenas() *ArenaManager            { return m.arenas }
+func (m *Manager) Rooms() *RoomManager   { return m.rooms }
+func (m *Manager) Arenas() *ArenaManager { return m.arenas }
+
+// Flush writes every live game and arena to the durable store. It is called
+// during graceful shutdown so no in-memory state is lost on exit.
+func (m *Manager) Flush() error {
+	m.mu.RLock()
+	games := make([]*Game, 0, len(m.games))
+	for _, g := range m.games {
+		games = append(games, g)
+	}
+	m.mu.RUnlock()
+	var firstErr error
+	for _, g := range games {
+		g.mu.Lock()
+		err := g.persistLocked()
+		g.mu.Unlock()
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if err := m.arenas.PersistAll(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
+}
+
 func (m *Manager) Transport() realtime.Transport    { return m.transport }
 func (m *Manager) Mode() string                     { return m.mode }
 func (m *Manager) AblyKeyConfigured() bool          { return m.ablyKey != "" }

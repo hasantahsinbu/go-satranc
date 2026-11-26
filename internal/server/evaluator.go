@@ -24,16 +24,38 @@ type evalJob struct {
 // goroutine. Moves are applied immediately and the evaluation bar is updated
 // when a search completes.
 type Evaluator struct {
-	jobs    chan evalJob
-	workers int
-	once    sync.Once
+	jobs     chan evalJob
+	workers  int
+	once     sync.Once
+	stop     chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 func newEvaluator(workers int) *Evaluator {
-	return &Evaluator{jobs: make(chan evalJob, 64), workers: workers}
+	return &Evaluator{jobs: make(chan evalJob, 64), workers: workers, stop: make(chan struct{})}
 }
 
 var defaultEvaluator = newEvaluator(2)
+
+// Stop cancels queued jobs and joins every worker. It is safe to call twice.
+func (e *Evaluator) Stop() {
+	e.stopOnce.Do(func() {
+		close(e.stop)
+		for {
+			select {
+			case job := <-e.jobs:
+				abandonJob(job)
+			default:
+				e.wg.Wait()
+				return
+			}
+		}
+	})
+}
+
+// ShutdownEvaluator drains the process-wide evaluation pool on exit.
+func ShutdownEvaluator() { defaultEvaluator.Stop() }
 
 // abandonJob cancels a job that will never run and clears the game's pending
 // flag so the evaluation bar does not report "analyzing" forever.
@@ -74,27 +96,34 @@ func (e *Evaluator) Submit(job evalJob) {
 
 func (e *Evaluator) start() {
 	for i := 0; i < e.workers; i++ {
+		e.wg.Add(1)
 		go func() {
-			for job := range e.jobs {
-				if job.ctx.Err() != nil {
-					abandonJob(job)
-					continue
+			defer e.wg.Done()
+			for {
+				select {
+				case <-e.stop:
+					return
+				case job := <-e.jobs:
+					if job.ctx.Err() != nil {
+						abandonJob(job)
+						continue
+					}
+					deadline := time.Now().Add(ai.Analysis.TimeBudget)
+					ev, result := ai.Analyze(job.pos, ai.Analysis, deadline, job.ctx.Done())
+					if job.ctx.Err() != nil {
+						abandonJob(job)
+						continue
+					}
+					job.game.mu.Lock()
+					if job.gen == job.game.evalGen && job.fen == job.game.pos.FEN() {
+						job.game.deepEval = ev
+						job.game.deepEvalHash = job.pos.Hash
+						job.game.deepEvalDepth = result.Depth
+						job.game.deepBestMove = result.Move
+						job.game.evalPending = false
+					}
+					job.game.mu.Unlock()
 				}
-				deadline := time.Now().Add(ai.Analysis.TimeBudget)
-				ev, result := ai.Analyze(job.pos, ai.Analysis, deadline, job.ctx.Done())
-				if job.ctx.Err() != nil {
-					abandonJob(job)
-					continue
-				}
-				job.game.mu.Lock()
-				if job.gen == job.game.evalGen && job.fen == job.game.pos.FEN() {
-					job.game.deepEval = ev
-					job.game.deepEvalHash = job.pos.Hash
-					job.game.deepEvalDepth = result.Depth
-					job.game.deepBestMove = result.Move
-					job.game.evalPending = false
-				}
-				job.game.mu.Unlock()
 			}
 		}()
 	}

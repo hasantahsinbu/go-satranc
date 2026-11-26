@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"go-satranc/internal/server"
 )
@@ -48,6 +50,17 @@ func TestSecurityHeadersOnEmbeddedPages(t *testing.T) {
 		if strings.HasSuffix(path, ".js") && !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
 			t.Errorf("%s: script content type changed: %s", path, rec.Header().Get("Content-Type"))
 		}
+	}
+}
+
+func TestBackgroundWorkersStopOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := startBackground(ctx, server.NewManagerWithConfig("internal", ""))
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background workers did not stop after context cancellation")
 	}
 }
 
