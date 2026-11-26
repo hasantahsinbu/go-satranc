@@ -79,7 +79,7 @@ Commit examples:
 | P1-09 | Reset berserk flags | TODO | Medium | None | Berserk reset test | New game fresh eligibility | `[S]` | Pending | — |
 | P1-10 | Request cancellation for analysis/eval | TODO | High | None | Context cancellation test | Cancelled work stops promptly | `[S]` | Pending | — |
 | P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
-| P1-12 | Stop token/key leakage | TODO | Critical | None | SSE payload + URL secret assertions | No tokens in arena SSE; no API secret in URL | `[S]` | Pending | — |
+| P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | pending |
 | P1-13 | Global rate limiting | TODO | Critical | P0-04 | 429 JSON tests per endpoint class | Per-IP and per-credential budgets; chat composed | `[S]` | Pending | — |
 | P1-14 | Request-size/query limits | TODO | High | None | Oversized body/query tests | 1 MiB JSON cap; bounded queries; editor clock clamped | `[S]` | Pending | — |
 | P1-15 | Race reproduction harness | TODO | Critical | P0-04 | Targeted race tests for arena/series | `go test -race` runs in CI; labels updated only after reproduction | `[S]` | Pending | — |
@@ -167,7 +167,7 @@ Commit examples:
 | Bo3 non-atomic transition | `[S]` | Not confirmed | Source inspection only |
 | Bo3 seat-color swap | `[S]` | Not confirmed | Source inspection only |
 | Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
-| Token leakage in arena SSE | `[S]` | Not confirmed | Source inspection only |
-| Ably key exposure via URL | `[S]` | Not confirmed | Source inspection only |
+| Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
+| Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |
 
 Do not change any row from `[S]` to `[R]` without a linked race test output, HTTP test output, or browser reproduction note.

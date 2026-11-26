@@ -145,9 +145,8 @@
   class AblyTransport extends RealtimeTransport {
     connect(){
       if(typeof Ably==='undefined') throw new Error('Ably SDK not loaded');
-      const key=this.opts.ablyKey||'';
-      if(!key && !config.ablyKeyConfigured) throw new Error('No Ably API key');
-      const authUrl='/api/ably-token?clientId='+encodeURIComponent(this.opts.clientId||'')+(key?'&key='+encodeURIComponent(key):'');
+      if(!config.ablyKeyConfigured) throw new Error('No Ably API key configured on server');
+      const authUrl='/api/ably-token?clientId='+encodeURIComponent(this.opts.clientId||'');
       this.ably=new Ably.Realtime({authUrl:authUrl,clientId:this.opts.clientId||undefined});
       this.channel=this.ably.channels.get('room:'+this.opts.roomId);
       this.channel.subscribe(msg=>this.emit({type:msg.name||'state',data:msg.data}));
@@ -2159,8 +2158,7 @@
 
   function connectTransport(){
     if(transport) transport.close();
-    const savedKey=safeStorageGet('satranc-ably-key')||'';
-    transport=RealtimeManager.create({roomId:roomId,clientId:clientId,seat:seat,ablyKey:savedKey});
+    transport=RealtimeManager.create({roomId:roomId,clientId:clientId,seat:seat});
     transport.onEvent(onRealtimeEvent);
     if(transport instanceof InternalTransport) setConn('on',config.transportMode==='ably'?'fallback (SSE)':'internal (SSE)');
     else setConn('on','ably');
@@ -3033,8 +3031,7 @@
       toast('PGN downloaded');
     }catch(e){ toast('Download unavailable'); }
   });
-  const ablyKeyEl=$('ablyKey'); if(ablyKeyEl){ ablyKeyEl.value=safeStorageGet('satranc-ably-key')||''; }
-  on('ablyKey', 'change',()=>{ const el=$('ablyKey'); if(el) safeStorageSet('satranc-ably-key',el.value.trim()); });
+
 
   // Review, PGN, reactions and session controls.
   function reviewable(){ return state&&state.status!=='playing'&&reviewSnapshots.length>1; }

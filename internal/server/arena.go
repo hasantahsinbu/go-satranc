@@ -372,8 +372,6 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 		p1.LastOpponent, p2.LastOpponent = p2.ID, p1.ID
 		payload := map[string]any{
 			"arenaId": a.ID, "roomId": room.ID, "white": p1.ID, "black": p2.ID,
-			"clients": map[string]string{p1.ID: hostID, p2.ID: ""},
-			"tokens":  map[string]string{p1.ID: hostToken, p2.ID: ""},
 		}
 		m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, payload))
 		m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_pairing", "arena:"+a.ID, payload))

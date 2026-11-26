@@ -19,15 +19,12 @@ func handleConfig(w http.ResponseWriter, mgr *Manager) {
 	})
 }
 
-// handleAblyToken produces a signed Ably token request. The key may be
-// supplied by the UI (fallback field) when ABLY_API_KEY is not set server-side.
+// handleAblyToken produces a signed Ably token request using only the
+// server-configured key. Client-supplied keys are never accepted from URLs.
 func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	key := mgr.ablyKey
-	if pasted := strings.TrimSpace(r.URL.Query().Get("key")); pasted != "" {
-		key = pasted
-	}
 	if key == "" {
-		writeJSON(w, http.StatusBadRequest, APIError{Error: "No Ably API key configured. Paste one in the menu."})
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "No Ably API key configured on server"})
 		return
 	}
 	clientID := strings.TrimSpace(r.URL.Query().Get("clientId"))

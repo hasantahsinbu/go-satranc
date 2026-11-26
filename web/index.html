@@ -129,8 +129,8 @@
 
       <details style="margin-top:10px">
         <summary style="cursor:pointer;color:var(--muted);font-size:13px">Connection settings</summary>
-        <label for="ablyKey">Ably API key (fallback if not set on server)</label>
-        <input id="ablyKey" type="password" spellcheck="false" placeholder="appId.keyId:secret">
+        <label for="ablyKey">Ably authentication uses the server-configured key</label>
+        <input id="ablyKey" type="password" readonly placeholder="Configured on server">
         <p class="muted">Realtime transport: <span id="transportLabel">detecting...</span></p>
       </details>
 
