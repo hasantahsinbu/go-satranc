@@ -58,22 +58,12 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	best := moves[0]
 	bestScore := Evaluate(&root)
 	finishedDepth := 0
+	prevScore := bestScore
+	useAspiration := false
+	const aspirationWindow = 50
 
-	for depth := 1; depth <= cfg.MaxDepth; depth++ {
-		if s.timeUp() {
-			break
-		}
-		ordered := append([]chess.Move(nil), moves...)
-		for i, m := range ordered {
-			if m == best {
-				ordered[0], ordered[i] = ordered[i], ordered[0]
-				break
-			}
-		}
-		ttMove, _, _, _ := TTProbe(RuleAwareKey(root.Hash, root.Halfmove, repeats[root.Hash]), depth, -INF, INF, 0)
-		orderMoves(s, &root, ordered[1:], 0, ttMove)
-
-		alpha, beta := -INF, INF
+	searchRoot := func(ordered []chess.Move, depth, alpha, beta int) (chess.Move, int, bool, bool) {
+		originalAlpha, originalBeta := alpha, beta
 		curBest, curScore := ordered[0], -INF
 		for i, m := range ordered {
 			if s.timeUp() {
@@ -101,11 +91,45 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 			if score > alpha {
 				alpha = score
 			}
+			if alpha >= beta {
+				break
+			}
 		}
+		return curBest, curScore, curScore <= originalAlpha, curScore >= originalBeta
+	}
+
+	for depth := 1; depth <= cfg.MaxDepth; depth++ {
+		if s.timeUp() {
+			break
+		}
+		ordered := append([]chess.Move(nil), moves...)
+		for i, m := range ordered {
+			if m == best {
+				ordered[0], ordered[i] = ordered[i], ordered[0]
+				break
+			}
+		}
+		ttMove, _, _, _ := TTProbe(RuleAwareKey(root.Hash, root.Halfmove, repeats[root.Hash]), depth, -INF, INF, 0)
+		orderMoves(s, &root, ordered[1:], 0, ttMove)
+
+		alpha, beta := -INF, INF
+		if useAspiration && prevScore < mateThreshold && prevScore > -mateThreshold {
+			alpha = prevScore - aspirationWindow
+			beta = prevScore + aspirationWindow
+		}
+		curBest, curScore, failLow, failHigh := searchRoot(ordered, depth, alpha, beta)
 		if s.stopped {
 			break
 		}
+		if useAspiration && (failLow || failHigh) {
+			curBest, curScore, _, _ = searchRoot(ordered, depth, -INF, INF)
+			if s.stopped {
+				break
+			}
+		}
 		best, bestScore, finishedDepth = curBest, curScore, depth
+		prevScore = bestScore
+		useAspiration = true
 		if bestScore >= mateThreshold || time.Now().After(s.deadline) {
 			break
 		}
