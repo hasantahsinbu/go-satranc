@@ -128,8 +128,8 @@ All findings below are `[S]` source-inspection findings unless explicitly marked
 3. `[S]` Bo3/Bo5 non-atomic transition: `manager.go:116-160` unlocks at `:134` and relocks at `:138`, allowing stale settings/host color to be applied after concurrent mutation.
 4. `[R]` Bo3/Bo5 color swap broken: `manager.go:139-145` changes `g.playerColor` but not `room.Host.Color`/`Guest.Color`; move authorization uses seat colors (`room.go:291-295`), so the swapped game can become unplayable.
 5. `[R]` Timeouts bypass result bookkeeping: `room.go:693-717` sets `FinishedAt` but never calls `notifyGameOver`; arena/series results are missed. `stateForLocked` can also finish a game during a read (`game.go:417-420`).
-6. `[S]` Draw precedence bug: `search.go:234` and `game.go:292-305` return draw before checking no-legal-moves; quiet mate at halfmove 100 can be scored/declared a draw.
-7. `[S]` 75-move rule absent; 50-move treated as automatic. FIDE semantics are not modeled.
+6. `[R]` Draw precedence bug: `search.go:234` and `game.go:292-305` return draw before checking no-legal-moves; quiet mate at halfmove 100 can be scored/declared a draw.
+7. `[R]` 75-move rule absent; 50-move treated as automatic. FIDE semantics are now partially modeled; claim API remains pending.
 8. `[S]` Insufficient material applied to KOTH: bare-kings KOTH is still winnable by reaching the centre (`variant.go:230-242`), but `search.go:234`/`game.go:296` draw it.
 9. `[R]` Host authorization bypass: `arena.go:245-247,286-289` permits empty `req.HostID` to skip the check.
 10. `[R]` Seat/identity spoofing: `clientId` and `playerId` are client-asserted; `arena_pairing` leaks host `clientId`/`seatToken` (`arena.go:371-377`).
@@ -351,7 +351,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P1-03 | Atomic series transition — DONE `[S]` (3bf6b2c) | Critical | Medium | P1-01, P1-02 | `manager.go`, `series_swap_test.go`, `race_harness_test.go` | Race harness plus non-race deadlock test | `room.mu` held across entire transition; finding stays `[S]` until CI race | `[S]` | Deadlock if careless |
 | P1-04 | Swap seat colors in Bo3/Bo5 | Critical | Medium | P1-03 | `manager.go`, `room.go` | Two-game series integration test where both sides move after reset | Both seats can legally move after color swap | `[S]` | Snapshot/legalMoves bugs |
 | P1-05 | Unify finish/result bookkeeping — DONE `[R]` (2bf0e00) | Critical | Large | P1-03 | `room.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Moves/actions/timeouts all notify hooks exactly once | `[R]` | Broad behavioral change |
-| P1-06 | Draw precedence plus 75-move rule | Critical | Medium | None | `search.go`, `game.go`, `status.go` | Mate-at-halfmove-100 and 149/150-ply tests | Mate wins; 150 plies draw; 100 plies claimable not automatic | `[S]` | Result reason changes |
+| P1-06 | Draw precedence plus 75-move rule — DONE `[R]` | Critical | Medium | None | `search.go`, `game.go`, `status.go`, `draw_rules_test.go` | HTTP/AI tests reproduced draw-before-mate and 50-move auto draw | Mate wins at halfmove 100; 150 plies draw; 100 plies claimable, not automatic; claim API still pending | `[R]` | Result reason changes |
 | P1-07 | Variant-aware terminal rules | High | Small | P1-06 | `search.go`, `game.go`, `variant.go` | Bare-king KOTH and Atomic endgame tests | KOTH bare kings not auto-drawn; variants use correct terminal logic | `[S]` | Search time |
 | P1-08 | Timeouts invoke hooks; janitor order — DONE `[R]` (2bf0e00) | High | Small | P1-05 | `room.go`, `manager.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Timeout hooks invoked; arena Tick runs before room expiry cleanup | `[R]` | Ordering |
 | P1-09 | Reset berserk flags on reset | Medium | Small | None | `game.go` | Berserk reset test | New game starts with fresh berserk eligibility | `[S]` | None |

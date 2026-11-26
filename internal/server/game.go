@@ -285,24 +285,24 @@ func (g *Game) checkGameEnd() {
 			return
 		}
 	}
-	if g.hashes[g.pos.Hash] >= 3 {
-		g.finish(chess.Draw("threefold repetition"))
-		return
-	}
-	if g.pos.Halfmove >= 100 {
-		g.finish(chess.Draw("fifty-move rule"))
-		return
-	}
-	if chess.InsufficientMaterial(&g.pos) {
-		g.finish(chess.Draw("insufficient material"))
-		return
-	}
 	if g.pos.NoLegalMoves() {
 		if chess.InCheck(&g.pos) {
 			g.finish(chess.Win(g.pos.STM.Opponent(), "checkmate"))
 		} else {
 			g.finish(chess.Draw("stalemate"))
 		}
+		return
+	}
+	if g.pos.Halfmove >= chess.SeventyFiveMovePlies {
+		g.finish(chess.Draw("seventy-five-move rule"))
+		return
+	}
+	if g.hashes[g.pos.Hash] >= 3 {
+		g.finish(chess.Draw("threefold repetition"))
+		return
+	}
+	if chess.InsufficientMaterial(&g.pos) {
+		g.finish(chess.Draw("insufficient material"))
 	}
 }
 

@@ -231,7 +231,15 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
-	if p.Halfmove >= 100 || chess.InsufficientMaterial(p) {
+	inCheck := chess.InCheck(p)
+	moves := chess.GenerateLegalMoves(p)
+	if len(moves) == 0 {
+		if inCheck {
+			return -MATE + ply
+		}
+		return 0
+	}
+	if p.Halfmove >= chess.SeventyFiveMovePlies || chess.InsufficientMaterial(p) {
 		return 0
 	}
 	if depth <= 0 {
@@ -251,7 +259,6 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		s.ttHits++
 		return ttScore
 	}
-	inCheck := chess.InCheck(p)
 
 	if !inCheck && s.cfg.UseNullMove && depth >= 3 && beta < mateThreshold && hasNonPawnMaterial(p, p.STM) {
 		nu := chess.MakeNullMove(p)
@@ -276,13 +283,6 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		}
 	}
 
-	moves := chess.GenerateLegalMoves(p)
-	if len(moves) == 0 {
-		if inCheck {
-			return -MATE + ply
-		}
-		return 0
-	}
 	orderMoves(s, p, moves, ply, ttMove)
 
 	best, bestMove := -INF, chess.Move{}

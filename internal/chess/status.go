@@ -1,5 +1,14 @@
 package chess
 
+const (
+	FiftyMoveClaimPlies  = 100
+	SeventyFiveMovePlies = 150
+)
+
+// ClaimableFiftyMove reports whether the fifty-move rule may be claimed.
+// It is deliberately not automatic; the 75-move rule is automatic.
+func ClaimableFiftyMove(p *Position) bool { return p.Halfmove >= FiftyMoveClaimPlies }
+
 // Result describes a finished game. Winner==0 means a draw.
 type Result struct {
 	Winner Color
