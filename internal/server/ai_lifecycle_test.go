@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,8 +47,12 @@ func TestAIGameKeepsReplying(t *testing.T) {
 						t.Fatalf("%s: no legal player move at ply %d", variant, len(st.Moves))
 					}
 					mv := st.LegalMoves[0]
+					promo := ""
+					if idx := strings.Index(mv.SAN, "="); idx >= 0 && idx+1 < len(mv.SAN) {
+						promo = strings.ToLower(string(mv.SAN[idx+1]))
+					}
 					before := len(st.Moves)
-					rec = postJSON(t, h, "/api/move", `{"gameId":"`+id+`","from":"`+mv.From+`","to":"`+mv.To+`"}`)
+					rec = postJSON(t, h, "/api/move", `{"gameId":"`+id+`","from":"`+mv.From+`","to":"`+mv.To+`","promo":"`+promo+`"}`)
 					var moved GameResponse
 					if err := json.Unmarshal(rec.Body.Bytes(), &moved); err != nil || !moved.OK {
 						t.Fatalf("%s: player move failed: %v %s", variant, err, rec.Body.String())
