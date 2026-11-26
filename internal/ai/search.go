@@ -57,7 +57,7 @@ func scoreMove(s *searchCtx, p *chess.Position, m, ttMove chess.Move, ply int) i
 		if scale <= 0 {
 			scale = 16
 		}
-		score = 100000 + pieceValue(victimPiece)*scale - attacker
+		score = 100000 + pieceValue(victimPiece)*scale - attacker + StaticExchange(p, m)*scale/16
 	}
 	if m.Flags.Has(chess.FlagPromotion) {
 		score += 90000 + pieceValue(m.Promo)
