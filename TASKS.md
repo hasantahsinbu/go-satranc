@@ -1,0 +1,173 @@
+# go-satranc — Practical Task Tracker
+
+Companion to `ROADMAP.md`. This file tracks execution status only. Updating this file and `ROADMAP.md` is part of every checkpoint.
+
+Status values: `TODO`, `IN PROGRESS`, `BLOCKED`, `DONE`.  
+Evidence values: `[S]` source-inspection finding, `[R]` runtime-confirmed, `[A]` assumption/recommendation.
+
+## Execution rules
+
+1. One task per commit. No unrelated changes.
+2. Critical bug fixes require the regression test before or alongside implementation.
+3. Preserve existing APIs and frontend behavior unless the task explicitly requires a change.
+4. No SQLite, PostgreSQL, NNUE, Syzygy, or new module dependency without the relevant ADR.
+5. A concurrency bug may be marked `[R]` only after `go test -race` reproduces or validates it.
+6. Complete the checkpoint checklist below before marking a task `DONE`.
+
+## Checkpoint checklist (copy into the task note)
+
+- [ ] Task-specific regression test run
+- [ ] `go test ./...`
+- [ ] `go vet ./...`
+- [ ] `go test -race ./...` in CI for concurrency/security tasks
+- [ ] `node --check` on affected JS
+- [ ] Static asset/DOM audit for frontend tasks
+- [ ] `git diff --check`
+- [ ] `git diff --stat`
+- [ ] `git diff` reviewed
+- [ ] `ROADMAP.md` updated
+- [ ] `TASKS.md` updated
+- [ ] Small focused commit created: `<type>(<scope>): <description>`
+
+Commit examples:
+
+- `fix(server): harden arena host authorization`
+- `fix(chess): correct draw precedence`
+- `test(server): reproduce arena pairing race`
+- `docs(roadmap): move security mitigations into phase 1`
+
+---
+
+## Priority queue — Recommended first 10
+
+| Order | ID | Why now | Parallel? |
+|---|---|---|---|
+| 1 | P0-04 | CI/race gate prerequisite for runtime evidence | No |
+| 2 | P1-15 | Race harness; needed before calling races `[R]` | Yes, after P0-04 |
+| 3 | P1-11 | Small critical authz fix | Yes |
+| 4 | P1-12 | Token/key leakage mitigation | Yes |
+| 5 | P1-13 | Global rate limiting / DoS mitigation | Yes |
+| 6 | P1-14 | Request-size and query-length limits | Yes |
+| 7 | P1-01 | Arena `Status` fix after regression test | After P1-15 |
+| 8 | P1-02 | Arena `Finished` fix after regression test | After P1-15; separate commit |
+| 9 | P1-03 + P1-04 | Series atomicity and seat-color swap | Sequence together |
+| 10 | P1-05 + P1-08 | Unified finish bookkeeping and timeout hooks | After P1-03 |
+
+---
+
+## Phase 0 — Audit, CI, baselines
+
+| ID | Task | Status | Pri | Deps | Regression test / evidence | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | pending |
+| P0-02 | Benchmark suite skeleton | TODO | High | P0-01 | Benchmarks compile | `go test -bench=. -benchmem` runs | Pending | — |
+| P0-03 | Record baseline profiles | TODO | High | P0-02 | No invented numbers | Numbers stored with date/machine/commit | Pending | — |
+| P0-04 | CI test/vet/build/race skeleton | TODO | High | P0-01 | CI green; race job present | Gates run; local race limitation documented | Pending | — |
+
+## Phase 1 — Critical correctness, concurrency, immediate security
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Evidence | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|---|
+| P1-01 | Arena `Status` lock fix | TODO | Critical | P1-15 | Race test for Join/Tick/HostAction | Read under `m.mu`; race clean or remains `[S]` | `[S]` | Pending | — |
+| P1-02 | Arena `Finished` lock fix | TODO | Critical | P1-15 | Race test for Tick/RecordResult/Leave | Snapshot under lock; no double count | `[S]` | Pending | — |
+| P1-03 | Atomic series transition | TODO | Critical | P1-01, P1-02 | Concurrent rematch/game-over test | `room.mu` held throughout | `[S]` | Pending | — |
+| P1-04 | Swap seat colors in Bo3/Bo5 | TODO | Critical | P1-03 | Two-game series test | Both seats move after swap | `[S]` | Pending | — |
+| P1-05 | Unified finish bookkeeping | TODO | Critical | P1-03 | Timeout/series/arena hook tests | Moves/actions/timeouts notify hooks once | `[S]` | Pending | — |
+| P1-06 | Draw precedence + 75-move rule | TODO | Critical | None | Mate-at-100 and 149/150-ply tests | Mate wins; 150 plies draw | `[S]` | Pending | — |
+| P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
+| P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
+| P1-09 | Reset berserk flags | TODO | Medium | None | Berserk reset test | New game fresh eligibility | `[S]` | Pending | — |
+| P1-10 | Request cancellation for analysis/eval | TODO | High | None | Context cancellation test | Cancelled work stops promptly | `[S]` | Pending | — |
+| P1-11 | Host-action authz hardening | TODO | Critical | None | Empty/foreign/valid `hostId` table test | Invalid host gets JSON 403/400; valid unchanged | `[S]` | Pending | — |
+| P1-12 | Stop token/key leakage | TODO | Critical | None | SSE payload + URL secret assertions | No tokens in arena SSE; no API secret in URL | `[S]` | Pending | — |
+| P1-13 | Global rate limiting | TODO | Critical | P0-04 | 429 JSON tests per endpoint class | Per-IP and per-credential budgets; chat composed | `[S]` | Pending | — |
+| P1-14 | Request-size/query limits | TODO | High | None | Oversized body/query tests | 1 MiB JSON cap; bounded queries; editor clock clamped | `[S]` | Pending | — |
+| P1-15 | Race reproduction harness | TODO | Critical | P0-04 | Targeted race tests for arena/series | `go test -race` runs in CI; labels updated only after reproduction | `[S]` | Pending | — |
+
+## Phase 2 — Engine
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P2-01 | Repetition-aware search | TODO | High | P1-06 | Repetition suite | Search avoids repeating drawn positions | Pending | — |
+| P2-02 | TT rule-state hardening | TODO | High | P2-01 | TT halfmove/repetition tests | Draw scores not reused | Pending | — |
+| P2-03 | SEE + capture pruning | TODO | High | None | Tactic suite | Losing captures pruned safely | Pending | — |
+| P2-04 | PVS | TODO | Medium | P2-01, P2-02 | Mate/TT tests | Re-search on fail-high | Pending | — |
+| P2-05 | Aspiration windows | TODO | Medium | P2-04 | Depth regression | Narrow window with fallback | Pending | — |
+| P2-06 | Move-ordering upgrades | TODO | Medium | None | Benchmark plus mate tests | Faster sort, no mate regression | Pending | — |
+| P2-07 | Single-pass MultiPV | TODO | Medium | P2-04 | MultiPV tests | Sorted comparable lines | Pending | — |
+| P2-08 | Chess960 analysis FEN fix | TODO | High | None | 960 analysis test | Castling candidates in 960 | Pending | — |
+| P2-09 | PGN/SAN import | TODO | Medium | None | PGN round-trip suite | Export/import/export stable | Pending | — |
+
+## Phase 3 — Backend/persistence/session migration
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P3-00 | ADR-STORAGE-001 | TODO | Critical | None | N/A | Dependency/persistence choice approved | Pending | — |
+| P3-01 | Storage interfaces | TODO | High | P3-00 | Interface tests | Repos for games/users/ratings/tournaments | Pending | — |
+| P3-02 | Approved storage implementation | TODO | High | P3-01 | Migration tests | Matches ADR; no unapproved dependency | Pending | — |
+| P3-03 | Full session/token model | TODO | Critical | P1-11..P1-14, P3-02 | Authz matrix | Server-issued credentials required | Pending | — |
+| P3-04 | Persist games/events | TODO | High | P3-02 | Recovery tests | Restart recovery works | Pending | — |
+| P3-05 | Persist tournaments/statistics | TODO | Medium | P3-02, P3-03 | Persistence tests | Standings survive restart | Pending | — |
+| P3-06 | Glicko-2 service | TODO | Medium | P3-05 | Rating tests | Per-variant updates | Pending | — |
+| P3-07 | SSE resume/replay | TODO | Medium | P3-02 | Replay tests | Last-Event-ID works | Pending | — |
+
+## Phase 4 — Frontend
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P4-01 | Extract shared SVG/nav | TODO | Medium | None | Static audit | No duplicated defs/nav | Pending | — |
+| P4-02 | Core modules | TODO | High | None | JS syntax/smoke | `GS` facade works | Pending | — |
+| P4-03 | Split analysis.js imports | TODO | High | P4-02 | Analysis smoke | No `with(S)` | Pending | — |
+| P4-04 | Board/arrow renderer extraction | TODO | High | P4-02 | Visual regression | One renderer both pages | Pending | — |
+| P4-05 | Page controllers | TODO | Medium | P4-02 | Page smoke | No `init()` branching | Pending | — |
+| P4-06 | Accessibility pass | TODO | High | P4-04 | A11y checklist | Keyboard moves, focus rings, live regions | Pending | — |
+| P4-07 | Timer/state scheduler | TODO | Medium | P4-02 | Timer tests | Timers active only where needed | Pending | — |
+| P4-08 | SW hash versioning | TODO | Medium | P4-01 | SW tests | Cache auto-bump | Pending | — |
+
+## Phase 5 — Analysis/training
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P5-01 | Evaluation graph | TODO | Medium | P4-04 | Frontend test | Hover ply shows eval | Pending | — |
+| P5-02 | Classification v2 | TODO | Medium | P2 | API tests | Deterministic classes | Pending | — |
+| P5-03 | Opening explorer | TODO | Medium | P3-05 | API tests | Stats by ECO/opening | Pending | — |
+| P5-04 | Puzzle verification | TODO | High | P2 | Puzzle tests | Uniqueness verified | Pending | — |
+| P5-05 | Review mistakes queue | TODO | Medium | P5-01, P5-02 | Integration test | Mistakes replayable | Pending | — |
+| P5-06 | Endgame practice | TODO | Low | P2, P5-04 | Rule tests | Variant-aware drills | Pending | — |
+
+## Phase 6 — Accounts/ratings/competitive
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P6-01 | User accounts | TODO | High | P3-03 | Auth tests | Register/login/logout; no secrets logged | Pending | — |
+| P6-02 | Rating exposure | TODO | Medium | P3-06, P6-01 | API tests | Per-variant ratings shown | Pending | — |
+| P6-03 | Real round-robin | TODO | Medium | P1, P3-05 | Tournament tests | True schedule | Pending | — |
+| P6-04 | Enforce berserk/tournament rules | TODO | High | P1-11..P1-14, P6-01 | Authz/rule tests | Server-side eligibility | Pending | — |
+| P6-05 | Matchmaking | TODO | Low | P3, P6-01 | Simulation | Fair rating-based pairing | Pending | — |
+
+## Phase 7 — Production readiness
+
+| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
+|---|---|---|---|---|---|---|---|---|
+| P7-01 | Load/abuse tests for rate limits | TODO | High | P1-13 | Load tests | Capacity documented | Pending | — |
+| P7-02 | Security headers/CSP | TODO | High | None | HTTP header tests | Headers present; SW works | Pending | — |
+| P7-03 | Graceful shutdown/drain | TODO | High | P3 | Shutdown tests | No goroutine leaks | Pending | — |
+| P7-04 | Observability | TODO | Medium | P3 | Integration tests | Structured logs/metrics; no secrets | Pending | — |
+| P7-05 | Secret removal/release hygiene | TODO | High | All | Secret scan | Binary removed; tags created | Pending | — |
+| P7-06 | Release hardening | TODO | High | All | Full gate | Versioned release with rollback | Pending | — |
+
+---
+
+## Evidence log
+
+| Finding | Evidence | Runtime confirmation | Notes |
+|---|---|---|---|
+| Arena `Status` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
+| Arena `Finished` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
+| Bo3 non-atomic transition | `[S]` | Not confirmed | Source inspection only |
+| Bo3 seat-color swap | `[S]` | Not confirmed | Source inspection only |
+| Host auth bypass | `[S]` | Not confirmed | Source inspection only |
+| Token leakage in arena SSE | `[S]` | Not confirmed | Source inspection only |
+| Ably key exposure via URL | `[S]` | Not confirmed | Source inspection only |
+
+Do not change any row from `[S]` to `[R]` without a linked race test output, HTTP test output, or browser reproduction note.
