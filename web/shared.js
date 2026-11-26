@@ -2544,17 +2544,18 @@
   }
   function endPuzzleRush(){
     if(!puzzleRush) return;
-    clearInterval(puzzleRush.timer);
+    if(window.GSTimers&&puzzleRush.timer==='rush') GSTimers.clear('rush'); else clearInterval(puzzleRush.timer);
     saveRushScore(puzzleRush.score);
     toast('Puzzle Rush ended · '+puzzleRush.score+' points');
     puzzleRush=null; puzzle=null; renderRush();
   }
   function startPuzzleRush(){
     puzzleRush={started:Date.now(),score:0,strikes:0,streak:0,timer:null};
-    puzzleRush.timer=setInterval(()=>{
+    puzzleRush.timer='rush';
+    if(window.GSTimers) GSTimers.add('rush',()=>{
       renderRush();
       if(Date.now()-puzzleRush.started>=RUSH_SECONDS*1000) endPuzzleRush();
-    },250);
+    },250,['play','puzzles']);
     puzzleIndex=0;
     startPuzzle(puzzleList[puzzleIndex]);
     renderRush();
@@ -2764,11 +2765,12 @@
     if(rs) seat=rs.yourSeat;
     connectTransport();
     if(rs) handleRoomState(rs,null);
-    if(pingTimer) clearInterval(pingTimer);
-    pingTimer=setInterval(()=>{ if(mode==='online'&&!spectatorId) roomPost('ping'); },CONFIG.timers.ping);
+    if(window.GSTimers) GSTimers.clear('ping');
+    if(window.GSTimers) GSTimers.add('ping',()=>{ if(mode==='online'&&!spectatorId) roomPost('ping'); },CONFIG.timers.ping,['play'],()=>mode==='online'&&!!roomId);
   }
 
   function leaveRoom(){
+    if(window.GSTimers) GSTimers.clear('ping');
     notifyLeave();
     APP.transport.reset();
     APP.session.reset();
@@ -3192,9 +3194,9 @@
       renderEval(d.evaluation);
     }catch(e){}
   }
-  setInterval(pollEval,CONFIG.timers.pollEval);
+  if(window.GSTimers) GSTimers.add('eval',pollEval,CONFIG.timers.pollEval,['play']);
 
-  setInterval(async()=>{
+  if(window.GSTimers) GSTimers.add('ai',async()=>{
     if(mode!=='ai'||!gameId) return;
     try{
       const d=await api('/api/state?gameId='+encodeURIComponent(gameId));
@@ -3203,10 +3205,10 @@
         d.state.status!==state.status||d.state.turn!==state.turn;
       if(changed&&d.state.moves.length>= (state?state.moves.length:0)) applyState(d.state);
     }catch(e){}
-  },CONFIG.timers.pollAI);
+  },CONFIG.timers.pollAI,['play'],()=>mode==='ai'&&!!gameId);
   // Fast fallback only while no EventSource is connected. An open SSE stream
   // pushes moves instantly, so polling is completely disabled in that case.
-  setInterval(async()=>{
+  if(window.GSTimers) GSTimers.add('room',async()=>{
     if(mode!=='online'||!roomId) return;
     const open=(directStream&&directStream.readyState===1)||
       (transport instanceof InternalTransport&&transport.es&&transport.es.readyState===1);
@@ -3215,7 +3217,7 @@
       const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId));
       if(d.ok&&d.state&&(!roomState||d.state.version!==roomState.version)) handleRoomState(d.state,null);
     }catch(e){}
-  },CONFIG.timers.pollRoom);
+  },CONFIG.timers.pollRoom,['play'],()=>mode==='online'&&!!roomId);
 
   async function initPlayPage(){
     arrangeCompactToolbars();
@@ -3228,7 +3230,7 @@
   }
   async function initTournamentsPage(){
     refreshArenaList();
-    setInterval(()=>{ refreshArenaList(); },5000);
+    if(window.GSTimers) GSTimers.add('arena',()=>refreshArenaList(),5000,['tournaments']);
     const arena=new URLSearchParams(location.search).get('arena');
     if(arena) await joinArena(arena);
   }
@@ -3247,6 +3249,7 @@
       navigator.serviceWorker.register('/sw.js').catch(()=>{});
     }
     setActiveNav(PAGE);
+    if(window.GSTimers) GSTimers.configure(PAGE);
   }
   init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.
