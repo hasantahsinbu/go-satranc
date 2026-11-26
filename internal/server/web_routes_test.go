@@ -15,6 +15,8 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
 		"/editor.html", "/archive.html", "/settings.html", "/endgame.html",
 		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js", "/endgame.js",
+		"/account.js", "/core/dom.js", "/core/api.js", "/core/timers.js",
+		"/board/render.js", "/pages/analysis.js", "/pages/endgame.js", "/pages/puzzles.js",
 	}
 	for _, route := range routes {
 		rec := httptest.NewRecorder()

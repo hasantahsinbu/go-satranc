@@ -154,7 +154,7 @@ Commit examples:
 | P7-03 | Graceful shutdown/drain | DONE | High | P3 | `[R]` `TestManagerFlushPersistsLiveGamesAndArenas` + `TestBackgroundWorkersStopOnCancel` + `TestEvaluatorWorkersExitOnStop` | Context-driven ticker shutdown, evaluator drain, full state flush before exit | Complete | 85c6ef8 |
 | P7-04 | Observability | DONE | Medium | P3 | `[R]` `TestStructuredLogRedactsSecrets` + `TestHealthAndMetricsEndpoints` | Redacted JSON logs; `/healthz` and `/api/metrics` with uptime, live counts and request counters | Complete | 2e78239 |
 | P7-05 | Secret removal/release hygiene | DONE | High | All | `[R]` `TestReleaseHygieneGitignore` + `TestReleaseHygieneNoHardcodedSecrets` + `TestReadmeCoversReleaseTopics` | Binary untracked but present locally; no hardcoded secrets; README covers features/architecture/build/test/run | Complete | 0c7a03c |
-| P7-06 | Release hardening | TODO | High | All | Full gate | Versioned release with rollback | Pending | — |
+| P7-06 | Release hardening | DONE | High | All | `[R]` `TestReleaseHTTPSmoke` + full Section 12 gate run | All gates green; nested assets fixed; all phases complete; annotated `v2.0.0.2` tag | Complete | pending |
 
 ---
 

@@ -432,7 +432,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P7-03 | Graceful shutdown/drain — DONE `[R]` (85c6ef8) | High | Medium | P3 | `main.go`, `internal/server/evaluator.go`, `internal/server/manager.go`, `shutdown_test.go`, `main_test.go` | `[R]` worker-exit, idempotent evaluator stop and flush/restart tests | SIGINT/SIGTERM drains HTTP then stops sweep/clock/janitor tickers and evaluator workers; all live games/arenas flushed before exit | In-flight games |
 | P7-04 | Observability — DONE `[R]` (2e78239) | Medium | Large | P3 | `internal/server/observability.go`, `observability_test.go`, `main.go`, `accounts.go` | `[R]` redaction, counter and endpoint integration tests | JSON log lines with recursive credential redaction; `/healthz` and `/api/metrics` expose uptime, active games/rooms/arenas and request/status counters | Data volume |
 | P7-05 | Secret removal and release hygiene — DONE `[R]` (0c7a03c) | High | Medium | All | `.gitignore`, `README.md`, `release_hygiene_test.go` | `[R]` ignore/untrack and secret-scan tests | `satranc` and `/data/` ignored; binary removed from index but kept locally; zero hardcoded secret patterns; comprehensive README added (tag in P7-06) | Rollback |
-| P7-06 | Release hardening | High | Medium | All | CI, docs | Full gate | Versioned release with rollback tag | Rollback |
+| P7-06 | Release hardening — DONE `[R]` | High | Medium | All | `internal/server/web.go`, `web_routes_test.go`, `main_test.go`, `ROADMAP.md`, `TASKS.md` | `[R]` full Section 12 gate run + 34-route HTTP smoke (automated and live binary) | All mandatory gates green; nested asset routes fixed; all phases marked complete; annotated tag `v2.0.0.2` created | Rollback |
 
 ---
 
@@ -562,6 +562,8 @@ Parallelism: the security track (P1-11..P1-15) and correctness track (P1-03..P1-
 - Small, reviewable commits only; no unrelated changes in a commit.
 - `ROADMAP.md` and `TASKS.md` current.
 - Rollback tag created before release.
+
+Release verification (P7-06): `go test ./...`, `go vet ./...`, `node --check` on all web JS (0 inline scripts), the Python static asset/DOM audit (0 new issues), `CGO_ENABLED=0 go build -ldflags="-s -w" -o satranc .`, and the HTTP smoke test all passed. The smoke test covered every page and alias, embedded assets (including nested `core/`, `board/` and `pages/` modules), `/sw.js`, `/puzzles.json`, `/manifest.json`, `/assets-manifest.json`, `/healthz`, `/api/metrics` and key APIs both through the in-process handler and a live binary. `go test -race` remains a CI-only gate locally (no cgo headers); no local race report is claimed.
 
 ---
 

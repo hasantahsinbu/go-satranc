@@ -92,9 +92,23 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 		name, ok := pageRoutes[p]
 		if !ok {
 			name = strings.TrimPrefix(path.Clean(p), "/")
-			if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") {
+			if name == "" || strings.Contains(name, "..") || strings.HasPrefix(name, ".") {
 				http.NotFound(w, r)
 				return
+			}
+			if strings.Contains(name, "/") {
+				prefixOK := false
+				for _, prefix := range []string{"core/", "board/", "pages/"} {
+					if strings.HasPrefix(name, prefix) {
+						prefixOK = true
+						break
+					}
+				}
+				ext := strings.ToLower(path.Ext(name))
+				if !prefixOK || (ext != ".js" && ext != ".css" && ext != ".svg") {
+					http.NotFound(w, r)
+					return
+				}
 			}
 		}
 		data, err := fs.ReadFile(sub, name)

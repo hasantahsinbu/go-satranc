@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go-satranc/internal/server"
+	"go-satranc/internal/storage"
 )
 
 func TestEmbeddedManifest(t *testing.T) {
@@ -49,6 +50,54 @@ func TestSecurityHeadersOnEmbeddedPages(t *testing.T) {
 		}
 		if strings.HasSuffix(path, ".js") && !strings.Contains(rec.Header().Get("Content-Type"), "javascript") {
 			t.Errorf("%s: script content type changed: %s", path, rec.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestReleaseHTTPSmoke(t *testing.T) {
+	store, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	mgr := server.NewManagerWithConfig("internal", "")
+	mgr.SetStore(store)
+	h := newHandler(mgr, webFS)
+	routes := []string{
+		"/", "/index.html", "/analysis", "/analysis.html", "/puzzles", "/puzzles.html",
+		"/tournaments", "/tournaments.html", "/editor", "/editor.html",
+		"/archive", "/archive.html", "/settings", "/settings.html", "/endgame", "/endgame.html",
+		"/shared.css", "/shared.js", "/shared-shell.js", "/analysis.js", "/endgame.js",
+		"/account.js", "/core/dom.js", "/board/render.js", "/pages/analysis.js", "/pages/endgame.js",
+		"/sw.js", "/puzzles.json", "/manifest.json", "/assets-manifest.json",
+		"/api/config", "/api/ratings?username=nobody", "/api/endgame/drills?variant=koth",
+		"/healthz", "/api/metrics",
+	}
+	for _, path := range routes {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			if strings.HasPrefix(path, "/api/ratings") && rec.Code == http.StatusNotFound {
+				continue
+			}
+			t.Errorf("GET %s -> %d: %s", path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("GET %s: missing security headers", path)
+		}
+	}
+	postRoutes := []string{
+		"/api/new", "/api/analyze/mistakes", "/api/analyze/position",
+		"/api/auth/register", "/api/auth/login", "/api/auth/me", "/api/auth/logout",
+		"/api/endgame/verify", "/api/matchmaking/join", "/api/matchmaking/poll", "/api/matchmaking/leave",
+	}
+	for _, path := range postRoutes {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusMethodNotAllowed || strings.TrimSpace(rec.Body.String()) == "404 page not found" {
+			t.Errorf("POST %s -> %d: route missing", path, rec.Code)
 		}
 	}
 }
