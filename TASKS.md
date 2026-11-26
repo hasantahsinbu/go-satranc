@@ -60,7 +60,7 @@ Commit examples:
 | ID | Task | Status | Pri | Deps | Regression test / evidence | Acceptance | Checkpoint | Commit |
 |---|---|---|---|---|---|---|---|---|
 | P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | pending |
-| P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | pending |
+| P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | 5775600 |
 | P0-03 | Record baseline profiles | TODO | High | P0-02 | No invented numbers | Numbers stored with date/machine/commit | Pending | — |
 | P0-04 | CI test/vet/build/race skeleton | TODO | High | P0-01 | CI green; race job present | Gates run; local race limitation documented | Pending | — |
 
