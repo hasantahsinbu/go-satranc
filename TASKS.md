@@ -82,7 +82,7 @@ Commit examples:
 | P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | 72c8377 |
 | P1-13 | Global rate limiting | DONE | Critical | P0-04 | `[R]` HTTP tests showed unlimited `/api/new` requests | 429 JSON after strict budget; per-IP and per-credential budgets; chat composed | `[R]` | Complete | 749ddda |
 | P1-14 | Request-size/query limits | DONE | High | None | `[R]` HTTP tests reproduced unbounded query and editor clock values | 1 MiB JSON cap verified; bounded queries; editor clock clamped | `[R]` | Complete | 2218593 |
-| P1-15 | Race reproduction harness | DONE | Critical | P0-04 | `[S]` harness added; local race blocked by missing cgo headers | Targeted race tests present; CI race job configured; labels remain `[S]` locally | `[S]` | Complete | pending |
+| P1-15 | Race reproduction harness | DONE | Critical | P0-04 | `[S]` harness added; local race blocked by missing cgo headers | Targeted race tests present; CI race job configured; labels remain `[S]` locally | `[S]` | Complete | eec7d4a |
 
 ## Phase 2 — Engine
 
