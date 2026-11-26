@@ -61,7 +61,7 @@ Commit examples:
 |---|---|---|---|---|---|---|---|---|
 | P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | pending |
 | P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | 5775600 |
-| P0-03 | Record baseline profiles | DONE | High | P0-02 | `[R]` benchmark output stored in `docs/BENCHMARKS.md` | Numbers stored with date/machine/commit | Complete | pending |
+| P0-03 | Record baseline profiles | DONE | High | P0-02 | `[R]` benchmark output stored in `docs/BENCHMARKS.md` | Numbers stored with date/machine/commit | Complete | 94219cc |
 | P0-04 | CI test/vet/build/race skeleton | TODO | High | P0-01 | CI green; race job present | Gates run; local race limitation documented | Pending | — |
 
 ## Phase 1 — Critical correctness, concurrency, immediate security

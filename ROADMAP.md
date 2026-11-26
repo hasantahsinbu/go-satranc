@@ -339,7 +339,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 |---|---|---|---|---|---|---|---|---|
 | P0-01 | Finalize this audit and unresolved questions — DONE | High | Medium | None | `ROADMAP.md`, `TASKS.md` | `[S]`; all 14 deliverables reviewed | Documents complete; no source modified | Stale assumptions |
 | P0-02 | Add benchmark suite skeleton — DONE `[R]` (5775600) | High | Medium | P0-01 | `internal/ai/bench_test.go`, `internal/chess/bench_test.go`, `internal/realtime/bench_test.go`, `internal/server/bench_test.go` | Benchmarks executed with `-benchtime=100x -benchmem` | `go test -bench=. -benchmem` runs | Measurement noise |
-| P0-03 | Record baseline profiles/outputs — DONE `[R]` | High | Small | P0-02 | `docs/BENCHMARKS.md` | Benchmark output captured with date/machine/commit | Numbers stored with commit/date and machine notes | Machine variance |
+| P0-03 | Record baseline profiles/outputs — DONE `[R]` (94219cc) | High | Small | P0-02 | `docs/BENCHMARKS.md` | Benchmark output captured with date/machine/commit | Numbers stored with commit/date and machine notes | Machine variance |
 | P0-04 | Add CI skeleton with test/vet/build/race jobs | High | Medium | P0-01 | `.github/workflows/ci.yml`, Makefile | CI green on fork PRs; race job present | test/vet/build/race gates run; race unavailable locally is documented | Environment setup |
 
 ### PHASE 1 - Critical correctness, concurrency, and immediate security
