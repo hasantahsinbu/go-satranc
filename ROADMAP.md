@@ -387,7 +387,7 @@ Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critic
 | P3-04 | Persist games/events — DONE `[R]` (fb835c3) | High | Large | P3-02 | `server/game.go`, `manager.go`, `storage.go`, `game_persistence_test.go`, `main.go` | Manager-restart recovery test | Active game state and event stream survive restart | Clock reconstruction |
 | P3-05 | Persist tournaments/statistics — DONE `[R]` (f9c5d9d) | Medium | Large | P3-02, P3-03 | `server/arena.go`, `manager.go`, `tournament_persistence_test.go`, `main.go` | Manager-restart standings recovery test | Tournaments and standings survive manager restart | Schema evolution |
 | P3-06 | Glicko-2 service — DONE `[R]` (505a348) | Medium | Large | P3-05 | `internal/rating/glicko2.go`, `glicko2_test.go` | Direction, strength and idle-period tests pass | Per-variant Glicko-2 service with unit tests | Rating inflation |
-| P3-07 | SSE resume/replay — DONE `[R]` | Medium | Large | P3-02 | `realtime/realtime.go`, `realtime_test.go`, `server/handlers.go`, `room_handlers.go`, `arena_handlers.go` | Replay-after-sequence test | Last-Event-ID replay wired into room and arena SSE handlers | Event retention |
+| P3-07 | SSE resume/replay — DONE `[R]` (06710be) | Medium | Large | P3-02 | `realtime/realtime.go`, `realtime_test.go`, `server/handlers.go`, `room_handlers.go`, `arena_handlers.go` | Replay-after-sequence test | Last-Event-ID replay wired into room and arena SSE handlers | Event retention |
 
 ### PHASE 4 - Frontend modularization and UX
 
