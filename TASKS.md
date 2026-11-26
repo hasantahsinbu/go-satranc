@@ -77,7 +77,7 @@ Commit examples:
 | P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
 | P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
 | P1-09 | Reset berserk flags | DONE | Medium | None | `[R]` `TestRematchClearsBerserkFlags` reproduced stale flags | New game starts fresh eligibility | `[R]` | Complete | be2b7e2 |
-| P1-10 | Request cancellation for analysis/eval | TODO | High | None | Context cancellation test | Cancelled work stops promptly | `[S]` | Pending | — |
+| P1-10 | Request cancellation for analysis/eval | DONE | High | None | `[R]` canceled-context HTTP test reproduced long-running work | Cancelled requests return 499 promptly; search workers receive context | `[R]` | Complete | b46e2f2 |
 | P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
 | P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | 72c8377 |
 | P1-13 | Global rate limiting | DONE | Critical | P0-04 | `[R]` HTTP tests showed unlimited `/api/new` requests | 429 JSON after strict budget; per-IP and per-credential budgets; chat composed | `[R]` | Complete | 749ddda |
@@ -170,6 +170,7 @@ Commit examples:
 | Draw precedence and 75-move rule | `[R]` | Confirmed by `TestQuietMateAtHalfmove100IsNotDraw` and AI search test | Mate at halfmove 100 was scored as draw; 50-move clock ended games automatically |
 | KOTH insufficient-material misclassification | `[R]` | Confirmed by `TestKOTHBareKingsAreNotAutomaticallyDrawn` | Bare-king KOTH was declared drawn before fix |
 | Berserk flags survive reset | `[R]` | Confirmed by `TestRematchClearsBerserkFlags` | Rematch exposed stale berserk eligibility before fix |
+| Analysis ignores request cancellation | `[R]` | Confirmed by `TestCanceledAnalysisRequestsReturnPromptly` | Canceled request ran a full analysis before fix |
 | Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
 | Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
 | Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |
