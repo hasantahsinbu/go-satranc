@@ -76,7 +76,7 @@ Commit examples:
 | P1-06 | Draw precedence + 75-move rule | TODO | Critical | None | Mate-at-100 and 149/150-ply tests | Mate wins; 150 plies draw | `[S]` | Pending | — |
 | P1-07 | Variant-aware terminal rules | TODO | High | P1-06 | Bare-king KOTH/Atomic endgame tests | Variants use correct terminal logic | `[S]` | Pending | — |
 | P1-08 | Timeouts invoke hooks; janitor order | TODO | High | P1-05 | Timeout hook regression test | Series/arena scoring on timeout | `[S]` | Pending | — |
-| P1-09 | Reset berserk flags | TODO | Medium | None | Berserk reset test | New game fresh eligibility | `[S]` | Pending | — |
+| P1-09 | Reset berserk flags | DONE | Medium | None | `[R]` `TestRematchClearsBerserkFlags` reproduced stale flags | New game starts fresh eligibility | `[R]` | Complete | be2b7e2 |
 | P1-10 | Request cancellation for analysis/eval | TODO | High | None | Context cancellation test | Cancelled work stops promptly | `[S]` | Pending | — |
 | P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
 | P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | 72c8377 |
