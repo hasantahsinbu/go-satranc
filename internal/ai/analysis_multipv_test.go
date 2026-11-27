@@ -30,6 +30,22 @@ func TestAnalyzePositionMultiPV(t *testing.T) {
 	}
 }
 
+func TestAnalyzePositionLinesIncludePrincipalVariation(t *testing.T) {
+	p := chess.NewGame()
+	r := AnalyzePosition(&p, "standard", 3, 250*time.Millisecond)
+	if len(r.Lines) == 0 {
+		t.Fatal("no candidate lines returned")
+	}
+	for i, line := range r.Lines {
+		if len(line.PV) == 0 {
+			t.Fatalf("line %d (%s) has an empty principal variation: %+v", i, line.Move, line)
+		}
+		if len(line.PV[0]) < 4 {
+			t.Fatalf("line %d PV has invalid UCI move %q", i, line.PV[0])
+		}
+	}
+}
+
 func TestAnalyzePositionWhitePerspective(t *testing.T) {
 	// Black to move while Black is up a rook: scores must be negative from
 	// White's perspective, not flipped by the side to move.

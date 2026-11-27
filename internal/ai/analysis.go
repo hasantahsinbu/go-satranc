@@ -40,14 +40,17 @@ func moveUCI(m chess.Move) string {
 
 // pvFromTT follows the current generation's TT entries for a short principal
 // variation. It must be called before the next search bumps the generation.
+// The starting position has already had one move made from the search root,
+// so its repetition count matches the one used when the search stored it.
 func pvFromTT(p *chess.Position, plies int) []string {
 	out := make([]string, 0, plies)
 	pos := p.Clone()
+	repeats := map[uint64]int{pos.Hash: 1}
 	for i := 0; i < plies; i++ {
 		if chess.VariantWinner(&pos) != 0 {
 			break
 		}
-		mv, _, _, found := TTProbe(RuleAwareKey(pos.Hash, pos.Halfmove, 0), 0, -INF, INF, 0)
+		mv, _, _, found := TTProbe(RuleAwareKey(pos.Hash, pos.Halfmove, repeats[pos.Hash]), 0, -INF, INF, 0)
 		if !found || mv == (chess.Move{}) {
 			break
 		}
@@ -63,12 +66,12 @@ func pvFromTT(p *chess.Position, plies int) []string {
 		}
 		out = append(out, moveUCI(mv))
 		u := chess.MakeMove(&pos, mv)
+		repeats[pos.Hash]++
 		if pos.NoLegalMoves() {
+			repeats[pos.Hash]--
 			chess.UnmakeMove(&pos, mv, u)
 			break
 		}
-		chess.UnmakeMove(&pos, mv, u)
-		chess.MakeMove(&pos, mv)
 	}
 	return out
 }

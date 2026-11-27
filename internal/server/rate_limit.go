@@ -68,14 +68,16 @@ func apiRateStrict(path string) bool {
 
 func (l *apiRateLimiter) allow(ip, credential string, strict bool) bool {
 	ipLimit, credLimit := apiNormalIPLimit, apiNormalCredLimit
+	tier := "normal"
 	if strict {
 		ipLimit, credLimit = apiStrictIPLimit, apiStrictCredLimit
+		tier = "strict"
 	}
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	ok := l.allowKey("ip:"+ip, ipLimit, now)
-	if credential != "" && !l.allowKey("cred:"+credential, credLimit, now) {
+	ok := l.allowKey("ip:"+tier+":"+ip, ipLimit, now)
+	if credential != "" && !l.allowKey("cred:"+tier+":"+credential, credLimit, now) {
 		ok = false
 	}
 	return ok

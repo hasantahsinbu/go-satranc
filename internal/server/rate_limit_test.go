@@ -18,6 +18,52 @@ func rateRequest(h http.Handler, ip, credential, path string) int {
 	return rec.Code
 }
 
+func rateGetRequest(h http.Handler, ip, credential, path string) int {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.RemoteAddr = ip + ":1234"
+	if credential != "" {
+		req.Header.Set("X-Client-Id", credential)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+func TestAPIRateLimiterTiersHaveIndependentBuckets(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	for i := 0; i < apiStrictIPLimit+5; i++ {
+		if code := rateGetRequest(h, "192.0.2.30", "", "/api/config"); code != http.StatusOK {
+			t.Fatalf("normal request %d unexpectedly limited: %d", i, code)
+		}
+	}
+	if code := rateRequest(h, "192.0.2.30", "", "/api/new"); code != http.StatusOK {
+		t.Fatalf("strict request after normal traffic = %d, want 200", code)
+	}
+
+	mgr = NewManagerWithConfig("internal", "")
+	h = APIHandler(mgr)
+	for i := 0; i < apiStrictIPLimit; i++ {
+		if code := rateRequest(h, "192.0.2.31", "", "/api/new"); code != http.StatusOK {
+			t.Fatalf("strict request %d unexpectedly limited: %d", i, code)
+		}
+	}
+	if code := rateGetRequest(h, "192.0.2.31", "", "/api/config"); code != http.StatusOK {
+		t.Fatalf("normal request after strict traffic = %d, want 200", code)
+	}
+
+	mgr = NewManagerWithConfig("internal", "")
+	h = APIHandler(mgr)
+	for i := 0; i < apiStrictCredLimit+5; i++ {
+		if code := rateGetRequest(h, "192.0.2.32", "shared", "/api/config"); code != http.StatusOK {
+			t.Fatalf("normal credential request %d unexpectedly limited: %d", i, code)
+		}
+	}
+	if code := rateRequest(h, "192.0.2.32", "shared", "/api/new"); code != http.StatusOK {
+		t.Fatalf("strict request after normal credential traffic = %d, want 200", code)
+	}
+}
+
 func TestAPIRateLimiterStrictIPBudget(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
