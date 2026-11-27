@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"go-satranc/internal/ai"
@@ -35,6 +36,33 @@ func TestPuzzleEndpoints(t *testing.T) {
 	}
 	if !hint.OK || hint.HintFrom != move[:2] {
 		t.Fatalf("bad hint: %+v", hint)
+	}
+}
+
+func TestRandomPuzzleEndpointServesVerifiedPuzzle(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	srv := httptest.NewServer(APIHandler(mgr))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/api/puzzles/random")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var out PuzzleRandomResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.OK || out.Puzzle == nil {
+		t.Fatalf("no puzzle returned: %+v", out)
+	}
+	if out.Puzzle.FEN == "" || len(out.Puzzle.Solution) == 0 || len(out.Puzzle.States) == 0 {
+		t.Fatalf("incomplete puzzle: %+v", out.Puzzle)
+	}
+	if _, ok := ai.PuzzleByID(out.Puzzle.ID); !ok {
+		t.Fatalf("random puzzle %s is not verified", out.Puzzle.ID)
 	}
 }
 

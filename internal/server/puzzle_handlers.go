@@ -1,11 +1,27 @@
 package server
 
 import (
+	"math/rand"
 	"net/http"
 	"strings"
 
 	"go-satranc/internal/ai"
 )
+
+func handleRandomPuzzle(w http.ResponseWriter, r *http.Request) {
+	verified := make([]ai.Puzzle, 0, len(ai.Puzzles))
+	for _, p := range ai.Puzzles {
+		if _, ok := ai.PuzzleByID(p.ID); ok {
+			verified = append(verified, p)
+		}
+	}
+	if len(verified) == 0 {
+		writeJSON(w, http.StatusServiceUnavailable, PuzzleRandomResponse{Error: "no verified puzzles available"})
+		return
+	}
+	p := verified[rand.Intn(len(verified))]
+	writeJSON(w, http.StatusOK, PuzzleRandomResponse{OK: true, Puzzle: &p})
+}
 
 func handlePuzzleMove(w http.ResponseWriter, r *http.Request) {
 	var req PuzzleMoveRequest

@@ -2574,7 +2574,7 @@
     renderRush();
   }
   function renderPuzzleStats(){
-    $('puzzleStats').textContent=puzzleStats.solved+' solved · streak '+puzzleStats.streak;
+    $('puzzleStats').textContent=puzzleStats.solved+' çözüldü · seri '+puzzleStats.streak;
   }
   function parseFENBoard(fen){
     const board=Array(64).fill(0);
@@ -2623,7 +2623,7 @@
     showGame(); roomPanel.hidden=true;
     showPuzzleUI(true);
     setPuzzleState(p.fen);
-    $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · Find the best move';
+    $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · En iyi hamleyi bul · Sıra sizde';
     renderPuzzleStats();
   }
   function handlePuzzleTap(sq){
@@ -2653,11 +2653,10 @@
           puzzleRush.strikes++; puzzleRush.streak=0; renderRush();
           if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); return; }
         }
-        toast('Not the move — try again'); renderBoard(); return;
+        toast('Yanlış hamle, tekrar dene'); renderBoard(); return;
       }
-      applyPuzzleBoardMove(from,to);
       puzzle.currentFen=d.nextFen;
-      state.fen=d.nextFen;
+      setPuzzleState(d.nextFen);
       if(d.solved){
         puzzle.solved=true;
         if(!puzzle._counted){
@@ -2671,15 +2670,15 @@
           puzzleRush.score+=10+Math.min(puzzleRush.streak,10)*2;
           renderRush();
         }
-        $('puzzlePromptText').textContent='Solved! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
-        renderPuzzleStats(); toast('Puzzle solved');
+        $('puzzlePromptText').textContent='Bulmaca çözüldü! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
+        renderPuzzleStats(); toast('Bulmaca çözüldü!');
       }else if(d.autoMove&&d.autoFen){
-        applyPuzzleBoardMove(d.autoMove.from,d.autoMove.to);
-        puzzle.currentFen=d.autoFen; state.fen=d.autoFen;
-        $('puzzlePromptText').textContent='Opponent replied — find the next move';
+        puzzle.currentFen=d.autoFen;
+        setPuzzleState(d.autoFen);
+        $('puzzlePromptText').textContent='Rakip hamlesini yaptı · Sıra sizde';
       }
       renderBoard();
-    }catch(e){ toast('Puzzle request failed'); }
+    }catch(e){ toast('Bulmaca isteği başarısız'); }
   }
   async function puzzleHint(){
     try{
@@ -2919,6 +2918,16 @@
   on('puzzleHintBtn', 'click',puzzleHint);
   on('puzzleRetryBtn', 'click',()=>{ if(puzzle) startPuzzle(puzzle); });
   on('puzzleNextBtn', 'click',nextPuzzle);
+  on('puzzleRandomBtn', 'click',async()=>{
+    try{
+      const d=await api('/api/puzzles/random');
+      if(!d.ok||!d.puzzle){ toast('Bulmaca yüklenemedi'); return; }
+      const p=d.puzzle;
+      puzzleList=[p]; puzzleIndex=0;
+      startPuzzle(p);
+      toast('Rastgele bulmaca hazır · Sıra sizde');
+    }catch(e){ toast('Bulmaca yüklenemedi'); }
+  });
   on('fenBtn', 'click',()=>{
     const fen=$('fenInput').value.trim();
     if(!fen){ toast('Enter a FEN first'); return; }

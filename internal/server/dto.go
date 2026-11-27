@@ -160,6 +160,12 @@ type SpectateResponse struct {
 	State       *RoomState `json:"state,omitempty"`
 }
 
+type PuzzleRandomResponse struct {
+	OK     bool      `json:"ok"`
+	Error  string    `json:"error,omitempty"`
+	Puzzle *ai.Puzzle `json:"puzzle,omitempty"`
+}
+
 type PuzzleMoveRequest struct {
 	ID    string `json:"id"`
 	FEN   string `json:"fen"`

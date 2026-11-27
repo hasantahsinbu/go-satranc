@@ -14,7 +14,7 @@
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
-  let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null;
+  let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null, evalGraphTimer=null;
   let mistakesQueue=[], mistakeAbort=null;
 
   // -------------------------------------------------------------------------
@@ -74,7 +74,7 @@
     if(!n.board) n.board=parseFENBoard(n.fen||'');
     if(!n.children) n.children=[];
     analysis.currentNodeId=id; analysisSelected=null;
-    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis();
+    renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis(); scheduleEvalGraph();
   }
   function analysisFindChild(parent,uci){
     if(!parent) return null;
@@ -167,18 +167,24 @@
     evalGraphData=values||[];
     const host=$('analysisEvalGraph'); if(!host) return;
     host.innerHTML=''; host.hidden=false;
-    const max=Math.max(200,...evalGraphData.map(v=>Math.min(Math.abs(v.cp),800)));
+    const max=Math.max(200,...evalGraphData.map(v=>Math.min(Math.abs(v.cp||0),800)));
+    const summary=evalGraphData.length?('Hamle 1–'+evalGraphData.length):'Hamle bazlı değerlendirme';
     evalGraphData.forEach((v,i)=>{
+      const cp=v.cp||0;
       const bar=document.createElement('div');
-      bar.className='bar '+(v.color==='b'?'black':'white')+((i+1)===currentPly?' current':'');
-      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(v.cp),800)/max*100))+'%';
-      bar.title='Hamle '+(i+1)+' '+formatSanTR(v.san||'')+' · '+(v.cp/100).toFixed(2)+(v.mate?(' M'+v.mate):'');
+      bar.className='bar '+(v.color==='b'?'black':'white')+' '+(cp>=0?'adv-white':'adv-black')+((i+1)===currentPly?' current':'');
+      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(cp),800)/max*100))+'%';
+      bar.title='Hamle '+(i+1)+' '+formatSanTR(v.san||'')+' · '+(cp>=0?'Beyaz +':'Siyah +')+(Math.abs(cp)/100).toFixed(2)+(v.mate?(' · M'+v.mate):'');
       bar.onclick=()=>{ if(v.node) analysisGoto(v.node.id); };
       bar.onmouseenter=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=bar.title; };
+      bar.onmouseleave=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=summary; };
       host.appendChild(bar);
     });
-    const meta=$('analysisGraphMeta');
-    if(meta) meta.textContent=evalGraphData.length?('Hamle 1–'+evalGraphData.length):'Hamle bazlı değerlendirme';
+    const meta=$('analysisGraphMeta'); if(meta) meta.textContent=summary;
+  }
+  function scheduleEvalGraph(){
+    clearTimeout(evalGraphTimer);
+    evalGraphTimer=setTimeout(()=>{ void buildEvalGraph(); },180);
   }
   async function buildEvalGraph(){
     if(!analysis||GS.mode!=='analysis') return;
@@ -310,7 +316,7 @@
     analysisTimer=setTimeout(requestLiveAnalysis,120);
   }
   async function requestLiveAnalysis(){
-    const snap=analysisSnap(); if(!snap||!analysis||mode!=='analysis') return;
+    const snap=analysisSnap(); if(!snap||!analysis||GS.mode!=='analysis') return;
     if(analysisAbort) analysisAbort.abort();
     analysisAbort=new AbortController();
     const ctrl=analysisAbort;
@@ -324,6 +330,7 @@
       analysisLines=d.lines||[];
       $('analysisEvalMeta').textContent=analysisArrows?('m'+analysisLines.length):'kapalı';
       renderAnalysisArrows();
+      void buildEvalGraph();
     }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='—'; }
   }
   async function analysisMove(from,to,promo,uciOverride){
@@ -396,6 +403,8 @@
         children:[],comment:'',nag:''}},
       currentNodeId:'root'};
     analysisLines=[]; mistakesQueue=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
+    evalGraphData=[]; evalGraphCache.clear(); clearTimeout(evalGraphTimer);
+    const graph=$('analysisEvalGraph'); if(graph){ graph.innerHTML=''; graph.hidden=true; }
     renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); renderMistakesQueue(); scheduleAnalysis();
   }
   async function analysisApplySAN(parent,san,meta){
@@ -869,6 +878,8 @@
       }
       try{ sessionStorage.removeItem('pendingAnalysisGame'); }catch(e){}
     }
+    void buildEvalGraph();
   }
+  window.LiveAnalysis={start:()=>{ void buildEvalGraph(); }};
   initAnalysis();
 })();
