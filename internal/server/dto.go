@@ -361,6 +361,8 @@ type AnalyzeResponse struct {
 	Plies         []AnalyzePly `json:"plies"`
 	WhiteAccuracy float64      `json:"whiteAccuracy"`
 	BlackAccuracy float64      `json:"blackAccuracy"`
+	Result        string       `json:"result,omitempty"`
+	ResultReason  string       `json:"resultReason,omitempty"`
 }
 
 // Mistake is one replayable inaccuracy from a game analysis. FEN is the

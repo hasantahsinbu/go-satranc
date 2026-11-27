@@ -1400,7 +1400,7 @@
       const rec={
         id:'game:'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
         pgn:state.pgn||'',fen:state.fen,date:new Date().toISOString().slice(0,10),
-        result:state.status,variant:state.variant||'standard',eco:state.ecoCode||'',
+        result:state.status,reason:state.resultReason||'',variant:state.variant||'standard',eco:state.ecoCode||'',
         moves:state.moves.slice(),
         snapshots:(reviewSnapshots||[]).map(s=>({
           ply:s.ply,board:Array.from(s.board||[]),moves:(s.moves||[]).slice(),
@@ -1549,6 +1549,7 @@
       variant:captured.variant||(state&&state.variant)||'standard',
       startFen:captured.fen||gameInitialFen||pgnStartFen(captured.pgn||state&&state.pgn)||'',
       pgn:captured.pgn||(state&&state.pgn)||'',
+      result:state&&state.status||'',resultReason:state&&state.resultReason||'',
       whiteName:'White',blackName:'Black'
     };
     try{ sessionStorage.setItem('pendingAnalysisGame',JSON.stringify(handoff)); }catch(e){}
@@ -1559,6 +1560,7 @@
     if(!g) return;
     const handoff={moves:(g.moves||[]).slice(),variant:g.variant||'standard',
       startFen:g.fen||pgnStartFen(g.pgn)||'',pgn:g.pgn||'',
+      result:g.result||'',resultReason:g.reason||'',
       whiteName:'White',blackName:'Black'};
     try{ sessionStorage.setItem('pendingAnalysisGame',JSON.stringify(handoff)); }catch(e){}
     window.location.href='/analysis';

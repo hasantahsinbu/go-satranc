@@ -48,13 +48,16 @@ func parseUCIMove(p *chess.Position, uci string) (chess.Move, bool) {
 // matchMove resolves a SAN or UCI token against legal moves.
 func matchMove(p *chess.Position, token string) (chess.Move, bool) {
 	t := strings.TrimSpace(token)
-	t = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(t, "#"), "+"), "!")
+	stripped := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(t, "#"), "+"), "!")
 	if m, ok := parseUCIMove(p, t); ok {
 		return m, true
 	}
-	for _, m := range chess.GenerateLegalMoves(p) {
-		if chess.MoveToSAN(p, m) == t {
-			return m, true
+	moves := chess.GenerateLegalMoves(p)
+	for _, candidate := range []string{t, stripped} {
+		for _, m := range moves {
+			if chess.MoveToSAN(p, m) == candidate {
+				return m, true
+			}
 		}
 	}
 	return chess.Move{}, false
@@ -237,6 +240,47 @@ func absInt(v int) int {
 		return -v
 	}
 	return v
+}
+
+func pgnTag(pgn, key string) string {
+	for _, line := range strings.Split(pgn, "\n") {
+		line = strings.TrimSpace(line)
+		prefix := "[" + key + " "
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		parts := strings.SplitN(line, "\"", 3)
+		if len(parts) >= 2 {
+			return parts[1]
+		}
+	}
+	return ""
+}
+
+// decisiveResult infers a game result from an explicit PGN tag or from a
+// checkmate on the final move. Games without either stay unknown ("*") so a
+// decisive archive entry is never silently reported as a draw.
+func decisiveResult(pgn string, plies []AnalyzePly) (string, string) {
+	result, reason := "", ""
+	if tag := pgnTag(pgn, "Result"); tag == "1-0" || tag == "0-1" || tag == "1/2-1/2" {
+		result = tag
+		reason = pgnTag(pgn, "Termination")
+	}
+	if len(plies) > 0 {
+		last := plies[len(plies)-1]
+		if strings.HasSuffix(last.SAN, "#") {
+			if last.Color == "w" {
+				result = "1-0"
+			} else {
+				result = "0-1"
+			}
+			reason = "checkmate"
+		}
+	}
+	if result == "" {
+		return "*", reason
+	}
+	return result, reason
 }
 
 func accuracyFor(losses []int) float64 {
@@ -506,9 +550,11 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			Classification: classification, Loss: loss,
 		})
 	}
+	result, resultReason := decisiveResult(req.PGN, plies)
 	return AnalyzeResponse{
 		OK: true, Variant: variant, Plies: plies,
 		WhiteAccuracy: accuracyFor(whiteLosses), BlackAccuracy: accuracyFor(blackLosses),
+		Result: result, ResultReason: resultReason,
 	}, http.StatusOK
 }
 

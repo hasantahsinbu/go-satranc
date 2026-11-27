@@ -14,6 +14,7 @@
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
+  let analysisGameResult='', analysisGameReason='';
   let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null, evalGraphTimer=null;
   let mistakesQueue=[], mistakeAbort=null;
 
@@ -404,6 +405,7 @@
       currentNodeId:'root'};
     analysisLines=[]; mistakesQueue=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
     evalGraphData=[]; evalGraphCache.clear(); clearTimeout(evalGraphTimer);
+    analysisGameResult=''; analysisGameReason=''; renderAnalysisResultLabel();
     const graph=$('analysisEvalGraph'); if(graph){ graph.innerHTML=''; graph.hidden=true; }
     renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); renderMistakesQueue(); scheduleAnalysis();
   }
@@ -421,7 +423,22 @@
       return node;
     }catch(e){ return null; }
   }
-  async function loadLiveFromMoves(moves,variant,startFen,pgn,parsedTree,savedTree,currentNodeId,idSeq){
+  function pgnTagValue(text,key){
+    const re=new RegExp('\\['+key+'\\s+"([^"]+)"\\]','i');
+    const found=String(text||'').match(re);
+    return found?found[1]:'';
+  }
+  function renderAnalysisResultLabel(){
+    const el=$('analysisResult'); if(!el) return;
+    const result=analysisGameResult;
+    if(!result||result==='*'){ el.textContent=''; return; }
+    const label=result==='1-0'?'Beyaz kazandı':result==='0-1'?'Siyah kazandı':'Berabere';
+    const reasons={checkmate:'Şah mat',timeout:'Zaman',resignation:'Teslim',stalemate:'Pat',
+      'draw agreed':'Anlaşma','fifty-move rule':'50 hamle','threefold repetition':'Üç tekrar'};
+    const reason=reasons[analysisGameReason]||analysisGameReason||'';
+    el.textContent=label+(reason?' · '+reason:'');
+  }
+  async function loadLiveFromMoves(moves,variant,startFen,pgn,parsedTree,savedTree,currentNodeId,idSeq,meta){
     await resetLiveAnalysis(variant);
     if(savedTree&&savedTree.root){
       analysis.nodes=JSON.parse(JSON.stringify(savedTree));
@@ -429,6 +446,9 @@
       analysis.currentNodeId=analysis.nodes[currentNodeId||'root']?currentNodeId:'root';
       analysis.startFen=startFen||(analysis.nodes.root&&analysis.nodes.root.fen)||analysis.startFen;
       analysis.pgn=pgn||analysis.pgn||'';
+      analysisGameResult=(meta&&meta.result)||pgnTagValue(pgn,'Result')||'';
+      analysisGameReason=(meta&&meta.resultReason)||pgnTagValue(pgn,'Termination')||'';
+      renderAnalysisResultLabel();
       lastRenderedAnalysisMoveCount=-1;
       analysisGoto(analysis.currentNodeId);
       return;
@@ -451,6 +471,16 @@
       }
     }
     analysis.pgn=pgn||'';
+    analysisGameResult=(meta&&meta.result)||pgnTagValue(pgn,'Result')||'';
+    analysisGameReason=(meta&&meta.resultReason)||pgnTagValue(pgn,'Termination')||'';
+    if(!analysisGameResult||analysisGameResult==='*'){
+      const line=analysisMainLine(); const last=line[line.length-1];
+      if(last&&/#$/.test(last.san||'')){
+        analysisGameResult=last.color==='w'?'1-0':'0-1';
+        analysisGameReason='checkmate';
+      }
+    }
+    renderAnalysisResultLabel();
     analysisGoto(analysisRoot().id);
   }
   // ---- PGN variation/comment parsing and tree builders ----
@@ -525,8 +555,14 @@
   function analysisToPGN(){
     if(!analysis) return '';
     const root=analysisRoot(), first=root.children.length?analysisNode(root.children[0]):null;
+    let result=analysisGameResult||pgnTagValue(analysis.pgn,'Result')||'*';
+    if(result==='*'){
+      const line=analysisMainLine(); const last=line[line.length-1];
+      if(last&&/#$/.test(last.san||'')) result=last.color==='w'?'1-0':'0-1';
+    }
     const tags=['[Event "Live Analysis"]','[Site "go-satranc"]','[Date "'+new Date().toISOString().slice(0,10)+'"]',
-      '[White "Analysis"]','[Black "Analysis"]','[Result "*"]'];
+      '[White "Analysis"]','[Black "Analysis"]','[Result "'+result+'"]'];
+    if(analysisGameReason) tags.push('[Termination "'+analysisGameReason+'"]');
     if(analysis.variant&&analysis.variant!=='standard') tags.push('[Variant "'+analysis.variant+'"]');
     if(analysis.startFen&&analysis.startFen!=='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
       tags.push('[FEN "'+analysis.startFen+'"]');
@@ -873,7 +909,7 @@
     if(handoff){
       const moves=(handoff.moves||[]).slice();
       if(moves.length||handoff.pgn||handoff.startFen||handoff.fen){
-        await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'');
+        await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'',null,null,null,null,handoff);
         await analysisStepEnd();
       }
       try{ sessionStorage.removeItem('pendingAnalysisGame'); }catch(e){}
