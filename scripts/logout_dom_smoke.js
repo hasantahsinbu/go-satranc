@@ -49,11 +49,14 @@ const window={
 window.window=window;
 window.GSAccount={};
 
+function delayed(value,ms){
+  return new Promise(resolve=>setTimeout(()=>resolve(value),ms));
+}
 function fetchStub(url,opts){
   calls.push({url,opts:opts||{}});
-  if(url==='/api/me') return Promise.resolve({ok:true,json:()=>Promise.resolve({ok:true,authenticated:true,user:{id:'u1',username:'tester'}})});
+  if(url==='/api/me') return delayed({ok:true,json:()=>Promise.resolve({ok:true,authenticated:true,user:{id:'u1',username:'tester'}})},10);
   if(url==='/api/ratings/me') return Promise.resolve({ok:true,json:()=>Promise.resolve({ok:true,ratings:[{variant:'standard',rating:1500,deviation:350}]})});
-  if(url==='/api/logout') return Promise.resolve({ok:true,json:()=>Promise.resolve({ok:true})});
+  if(url==='/api/logout') return delayed({ok:true,json:()=>Promise.resolve({ok:true})},30);
   return Promise.resolve({ok:true,json:()=>Promise.resolve({ok:true})});
 }
 const document={
@@ -70,15 +73,21 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root,'web/account.js'),'utf8'),sandbox,{filename:'web/account.js'});
 
 (async()=>{
-  await new Promise(r=>setTimeout(r,0));
+  await new Promise(r=>setTimeout(r,40));
   assert.strictEqual(byId('accountSignedInControls').hidden,false,'signed-in panel should be visible before logout');
   assert.strictEqual(byId('accountGuestControls').hidden,true,'guest panel should be hidden before logout');
 
   let prevented=0, stopped=0;
   const logout=listeners.accountLogoutBtn&&listeners.accountLogoutBtn.click;
   assert.strictEqual(typeof logout,'function','logout click listener not bound');
-  await logout({preventDefault:()=>{prevented++;},stopPropagation:()=>{stopped++;}});
-  await new Promise(r=>setTimeout(r,0));
+  // Start a second refresh that is still in flight when logout is clicked;
+  // it must not re-apply the logged-in state afterwards.
+  window.GS.initAccountPage();
+  const pending=logout({preventDefault:()=>{prevented++;},stopPropagation:()=>{stopped++;}});
+  assert.strictEqual(byId('accountSignedInControls').hidden,true,'DOM must swap before the fetch resolves');
+  assert.strictEqual(byId('accountGuestControls').hidden,false,'guest form must show synchronously');
+  await pending;
+  await new Promise(r=>setTimeout(r,40));
 
   const ajax=calls.find(c=>c.url==='/api/logout');
   assert(ajax,'no AJAX request to /api/logout');

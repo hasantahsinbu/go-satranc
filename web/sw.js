@@ -36,10 +36,8 @@ self.addEventListener('fetch',e=>{
     }).catch(()=>caches.match(key,{ignoreSearch:true}).then(hit=>hit||Response.error())));
     return;
   }
-  e.respondWith(caches.match(e.request).then(hit=>{
-    const network=fetch(e.request).then(resp=>{
-      caches.open(CACHE).then(c=>safePut(c,e.request.url,resp)); return resp;
-    }).catch(()=>hit);
-    return hit||network;
-  }));
+  e.respondWith(fetch(e.request).then(resp=>{
+    caches.open(CACHE).then(c=>safePut(c,e.request.url,resp));
+    return resp;
+  }).catch(()=>caches.match(e.request)));
 });

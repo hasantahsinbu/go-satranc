@@ -84,6 +84,7 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(manifest)
 			return
 		}
@@ -118,6 +119,7 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		switch {
 		case strings.HasSuffix(name, ".html"):
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")

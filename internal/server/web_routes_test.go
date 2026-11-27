@@ -119,6 +119,30 @@ func TestWebRouterMIMEAnd404(t *testing.T) {
 	}
 }
 
+func TestAccountAssetsAreFreshAndLogoutButtonIsSafe(t *testing.T) {
+	router := NewWebRouter(os.DirFS("../.."))
+	for _, route := range []string{"/account", "/account.html", "/account.js", "/pages/account.js", "/core/api.js"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", route, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("%s: Cache-Control = %q, want no-store", route, got)
+		}
+	}
+	html, err := os.ReadFile("../../web/account.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(html), `id="accountLogoutBtn"`) != 1 {
+		t.Fatal("account page must contain exactly one logout button")
+	}
+	if !strings.Contains(string(html), `id="accountLogoutBtn" type="button"`) {
+		t.Fatal("logout button must be type=button")
+	}
+}
+
 func TestServiceWorkerNeverCachesAPIResponses(t *testing.T) {
 	data, err := os.ReadFile("../../web/sw.js")
 	if err != nil {
@@ -130,6 +154,9 @@ func TestServiceWorkerNeverCachesAPIResponses(t *testing.T) {
 	}
 	if strings.Contains(sw, "'/api/me'") || strings.Contains(sw, "cache.put('/api/") {
 		t.Fatal("service worker caches an API response")
+	}
+	if strings.Contains(sw, "return hit||network") {
+		t.Fatal("service worker serves stale JS/CSS from cache before the network")
 	}
 }
 

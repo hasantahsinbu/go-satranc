@@ -4,7 +4,7 @@
   const pages=window.GSPages=(window.GSPages||{});
   const page=document.body&&document.body.dataset.page||'';
   pages.account=function(){
-    if(window.GSAccount&&GS.initAccountPage) GS.initAccountPage();
+    if(window.GSAccount&&!window.GSAccount.ready&&GS.initAccountPage) GS.initAccountPage();
     if(window.GSAccount&&GS.setAccountState) GS.setAccountState(window.GSAccount.user(),window.GSAccount.ratings());
     return !!window.GSAccount;
   };

@@ -331,6 +331,7 @@ func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		_ = mgr.Accounts().Logout(token)
 	}
 	LogEvent("info", "auth.logout", map[string]any{"result": "ok"})
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true})
 }
 
@@ -338,6 +339,7 @@ func handleMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if requestCanceled(w, r) {
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	token := ""
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		token = cookie.Value

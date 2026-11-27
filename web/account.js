@@ -5,7 +5,7 @@
   const TOKEN_KEY='satranc-auth-token';
   const AUTH_KEYS=[TOKEN_KEY,'gs_session','satranc-user','satranc-account'];
   const VARIANT_TR={standard:'Standart',chess960:'Chess960',threecheck:'Üç Şah',koth:'KOTH (Tepe Kralı)',atomic:'Atomik'};
-  let currentUser=null, ratings=[];
+  let currentUser=null, ratings=[], authGeneration=0;
   const account=window.GSAccount={
     token:()=>safeStorageGet(TOKEN_KEY)||'',
     user:()=>currentUser,
@@ -62,11 +62,12 @@
       password:(p&&p.value||'')
     };
   }
-  async function loadRatings(){
+  async function loadRatings(gen){
     ratings=[];
     if(!account.token()) return;
     try{
       const d=await api('/api/ratings/me',{token:account.token()});
+      if(gen!==undefined&&gen!==authGeneration) return;
       if(d&&d.ok&&d.ratings) ratings=d.ratings;
     }catch(e){ ratings=[]; }
   }
@@ -85,6 +86,7 @@
     if(badge){ badge.textContent='Misafir'; badge.setAttribute('aria-label','Giriş Yap'); badge.title='Giriş Yap'; }
   }
   function clearClientAuth(){
+    authGeneration++;
     AUTH_KEYS.forEach(key=>{
       try{ localStorage.removeItem(key); }catch(e){}
       try{ sessionStorage.removeItem(key); }catch(e){}
@@ -99,6 +101,7 @@
     notifyAccountChanged();
   }
   async function refresh(){
+    const gen=++authGeneration;
     const token=account.token();
     if(!token){ clearClientAuth(); return; }
     let fromMe=null;
@@ -107,6 +110,7 @@
       const state=await r.json();
       if(state&&state.ok&&state.authenticated&&state.user) fromMe=state.user;
     }catch(e){}
+    if(gen!==authGeneration) return;
     if(fromMe){
       currentUser=fromMe;
     }else{
@@ -116,11 +120,13 @@
         else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
       }catch(e){ currentUser=null; }
     }
-    if(currentUser) await loadRatings(); else ratings=[];
+    if(currentUser) await loadRatings(gen); else ratings=[];
+    if(gen!==authGeneration) return;
     render();
     notifyAccountChanged();
   }
   async function submit(path){
+    const gen=++authGeneration;
     const req=fields();
     if(!req.username||!req.password){ toast('Kullanıcı adı ve şifre gerekli'); return; }
     try{
@@ -131,7 +137,8 @@
         if(!data.token) return;
         safeStorageSet(TOKEN_KEY,data.token);
         currentUser=data.user||null;
-        loadRatings().then(()=>{ render(); notifyAccountChanged(); }); render(); notifyAccountChanged();
+        loadRatings(gen).then(()=>{ if(gen!==authGeneration) return; render(); notifyAccountChanged(); });
+        render(); notifyAccountChanged();
         const pw=$('accountPassword'); if(pw) pw.value='';
         toast(path.indexOf('register')>=0?'Hesap oluşturuldu':'Giriş yapıldı');
       });
@@ -139,19 +146,21 @@
   }
   async function logout(e){
     if(e){ e.preventDefault(); e.stopPropagation(); }
+    // Swap to the guest view synchronously, before the network request, so
+    // the UI never waits on the server (or a stalled request).
+    clearClientAuth();
+    const u=$('accountUsername'), em=$('accountEmail'), p=$('accountPassword');
+    if(u) u.value=''; if(em) em.value=''; if(p) p.value='';
+    toast('Çıkış yapıldı');
     try{
       await fetch('/api/logout',{
         method:'POST', credentials:'same-origin', cache:'no-store',
         headers:{'X-Requested-With':'XMLHttpRequest'}
       });
     }catch(err){
-      // Local state is reset even if the server is unreachable or the
-      // session had already expired.
+      // Already signed out locally; the server may be unreachable.
     }finally{
-      clearClientAuth();
-      const u=$('accountUsername'), em=$('accountEmail'), p=$('accountPassword');
-      if(u) u.value=''; if(em) em.value=''; if(p) p.value='';
-      toast('Çıkış yapıldı');
+      if(currentUser||account.token()) clearClientAuth();
     }
   }
   const variantSelect=$('variant');
@@ -161,8 +170,9 @@
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));
   if(out) out.addEventListener('click',logout);
   window.GSAccount.logout=logout;
+  window.GSAccount.ready=true;
   const settings=$('accountSettingsBtn');
   if(settings) settings.addEventListener('click',()=>{ window.location.href='/settings'; });
-  if(GS) GS.initAccountPage=()=>account.refresh();
+  if(GS) GS.initAccountPage=()=>refresh();
   refresh();
 })();
