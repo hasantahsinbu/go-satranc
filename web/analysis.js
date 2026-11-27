@@ -10,6 +10,7 @@
     syncSoundToggle, scheduleSave, appearance
   }=GS;
   const dom=Core.dom||{}, coreApi=Core.api||{}, storageCore=Core.storage||{}, notifier=Core.notify||{};
+  const formatSanTR=dom.formatSanTR||Core.formatSanTR||GS.formatSanTR||(san=>String(san==null?'':san));
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
@@ -93,6 +94,8 @@
   function renderAnalysisArrows(){
     const svg=$('analysisEngineOverlay');
     if(!svg||!window.GSBoard) return;
+    const snap=analysisSnap();
+    if(!snap||!(snap.legalMoves||[]).length){ GSBoard.drawArrows(svg,[],analysisOrientation,0.11); return; }
     const colors=['#27c98a','#5b9dff','#f0b429'], widths=[0.14,0.11,0.09];
     const arrows=(analysisLines||[]).slice(0,analysisArrows).map((line,i)=>{
       const m=String(line.move||'');
@@ -124,7 +127,7 @@
   function analysisToken(node,label){
     const cell=document.createElement('span');
     cell.className='move-cell'+(analysis.currentNodeId===node.id?' active-move':'');
-    cell.textContent=label+(node.nag||'');
+    cell.textContent=formatSanTR(label)+(node.nag||'');
     cell.title='Hamle '+(node.ply||'')+' — git';
     cell.addEventListener('click',()=>analysisGoto(node.id));
     return cell;
@@ -169,7 +172,7 @@
       const bar=document.createElement('div');
       bar.className='bar '+(v.color==='b'?'black':'white')+((i+1)===currentPly?' current':'');
       bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(v.cp),800)/max*100))+'%';
-      bar.title='Hamle '+(i+1)+' '+(v.san||'')+' · '+(v.cp/100).toFixed(2)+(v.mate?(' M'+v.mate):'');
+      bar.title='Hamle '+(i+1)+' '+formatSanTR(v.san||'')+' · '+(v.cp/100).toFixed(2)+(v.mate?(' M'+v.mate):'');
       bar.onclick=()=>{ if(v.node) analysisGoto(v.node.id); };
       bar.onmouseenter=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=bar.title; };
       host.appendChild(bar);
@@ -208,7 +211,7 @@
       d.moves.forEach(m=>{
         const row=document.createElement('div'); row.className='hrow';
         row.style.gridTemplateColumns='42px 1fr 1fr';
-        const mv=document.createElement('span'); mv.textContent=m.san;
+        const mv=document.createElement('span'); mv.textContent=formatSanTR(m.san);
         const eco=document.createElement('span'); eco.className='muted'; eco.textContent=m.code||'';
         const stats=document.createElement('span'); stats.textContent=m.games?(m.games+' oyun · B '+m.white+' · B+B '+m.draw+' · S '+m.black):'—';
         row.append(mv,eco,stats); host.appendChild(row);
@@ -225,11 +228,15 @@
   function replayMistake(m){
     const root=analysisRoot();
     const pre=root&&root.fen===m.fen?root:analysisMainLine().find(n=>n.fen===m.fen);
-    if(pre) analysisGoto(pre.id);
+    if(pre){
+      analysisGoto(pre.id);
+      if(analysisAbort) analysisAbort.abort();
+      clearTimeout(analysisTimer);
+    }
     analysisLines=m.bestMoveUci?[{move:m.bestMoveUci,san:m.bestMoveSan||'',scoreCp:0,mateIn:0,pv:[]}]:[];
     renderAnalysisArrows();
     const meta=$('mistakesReviewMeta');
-    if(meta) meta.textContent='Hamle '+(m.ply||0)+' · '+(m.san||'')+' → '+(m.bestMoveSan||m.bestMoveUci||'—');
+    if(meta) meta.textContent='Hamle '+(m.ply||0)+' · '+formatSanTR(m.san||'')+' → '+formatSanTR(m.bestMoveSan||m.bestMoveUci||'—');
     toast(pre?'Hata pozisyonuna gidildi':'Pozisyon ağaçta yok');
   }
   function renderMistakesQueue(){
@@ -241,10 +248,10 @@
       const row=document.createElement('div'); row.className='hrow';
       row.style.gridTemplateColumns='42px 1fr 1fr auto';
       const num=document.createElement('span'); num.className='num'; num.textContent=(m.ply||0)+'.';
-      const played=document.createElement('span'); played.textContent=m.san||'';
+      const played=document.createElement('span'); played.textContent=formatSanTR(m.san||'');
       played.style.cursor='pointer'; played.title='Hata pozisyonuna git';
       played.onclick=()=>replayMistake(m);
-      const best=document.createElement('span'); best.className='muted'; best.textContent=m.bestMoveSan||'';
+      const best=document.createElement('span'); best.className='muted'; best.textContent=formatSanTR(m.bestMoveSan||'');
       row.append(num,played,best,mistakeBadge(m.classification)); host.appendChild(row);
     });
   }

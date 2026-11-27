@@ -106,10 +106,48 @@ type ClassificationInput struct {
 	AlternativeGap int
 	PVPlies        int
 	Sacrifice      bool
-	Mate           int
+	Mate           int // non-zero when this move delivers checkmate, not when the opponent has a forced mate
+	Forced         bool
+	Doomed         bool
+}
+
+// moverCPLoss converts White-perspective evaluations into the centipawn loss
+// suffered by the side that made the move. A checkmating or forced move is
+// handled by the caller, which forces the loss to zero.
+func moverCPLoss(beforeWhite, afterWhite int, mover chess.Color) int {
+	loss := beforeWhite - afterWhite
+	if mover == chess.Black {
+		loss = afterWhite - beforeWhite
+	}
+	if loss < 0 {
+		return 0
+	}
+	return loss
+}
+
+// classificationEvalCP maps a mate score onto a large centipawn value so a
+// forced mate is never compared against an ordinary centipawn evaluation.
+func classificationEvalCP(cp, mate int) int {
+	if mate > 0 {
+		return 10000
+	}
+	if mate < 0 {
+		return -10000
+	}
+	return cp
 }
 
 func classifyMoveV2(in ClassificationInput) string {
+	// A delivered checkmate and a forced reply are never mistakes, regardless
+	// of how noisy the surrounding engine evaluations are.
+	if in.Mate != 0 || in.Forced {
+		return ""
+	}
+	// When the position was already lost and every legal move stays lost, a
+	// survival move is at most an inaccuracy, never a blunder.
+	if in.Doomed && in.Loss > 40 {
+		return "?!"
+	}
 	if in.Loss <= 10 && in.Phase != "opening" && in.AlternativeGap >= 150 && in.PVPlies >= 3 && in.Sacrifice {
 		return "!!"
 	}
@@ -390,12 +428,13 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			phase = gamePhase(&pos)
 		}
 		sacrifice := isSacrifice(&pos, mv)
+		legalMoves := len(chess.GenerateLegalMoves(&pos))
 		alternatives := ai.AnalyzePositionWithCancel(&pos, variant, 3, budget, r.Context().Done())
 		gap, pvPlies := 0, 0
 		bestLineCp := prev
 		bestAltUCI, bestAltSAN := "", ""
 		if len(alternatives.Lines) > 0 {
-			bestLineCp = alternatives.Lines[0].ScoreCp
+			bestLineCp = classificationEvalCP(alternatives.Lines[0].ScoreCp, alternatives.Lines[0].MateIn)
 			pvPlies = len(alternatives.Lines[0].PV)
 			bestAltUCI = alternatives.Lines[0].Move
 			bestAltSAN = alternatives.Lines[0].SAN
@@ -412,17 +451,27 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			bestUCI = moveToUCI(bm)
 			bestSAN = chess.MoveToSAN(&pos, bm)
 		}
-		bestMover, playedMover := bestLineCp, cur
-		if mover == chess.Black {
-			bestMover, playedMover = -bestLineCp, -cur
-		}
-		loss := bestMover - playedMover
-		if loss < 0 {
+		afterWhite := classificationEvalCP(cur, curEval.Mate)
+		loss := moverCPLoss(bestLineCp, afterWhite, mover)
+		isMate := strings.HasSuffix(san, "#") || (pos.NoLegalMoves() && chess.InCheck(&pos))
+		forced := legalMoves == 1
+		if isMate || forced {
 			loss = 0
+		}
+		bestMover := bestLineCp
+		playedMover := afterWhite
+		if mover == chess.Black {
+			bestMover, playedMover = -bestLineCp, -afterWhite
+		}
+		doomed := bestMover <= -900 && playedMover <= -900 && !isMate && !forced
+		mateFlag := 0
+		if isMate {
+			mateFlag = 1
 		}
 		classification := classifyMoveV2(ClassificationInput{
 			Loss: loss, Phase: phase, AlternativeGap: gap,
-			PVPlies: pvPlies, Sacrifice: sacrifice, Mate: curEval.Mate,
+			PVPlies: pvPlies, Sacrifice: sacrifice, Mate: mateFlag,
+			Forced: forced, Doomed: doomed,
 		})
 		if mover == chess.White {
 			whiteLosses = append(whiteLosses, loss)

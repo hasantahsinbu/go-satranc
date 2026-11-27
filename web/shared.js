@@ -10,6 +10,7 @@
     eval:{divisor:400,minPct:2,maxPct:98,mateCp:10000}
   };
   const $ = id => document.getElementById(id);
+  const formatSanTR = (window.GSCore && window.GSCore.formatSanTR) || (san => String(san == null ? '' : san));
   const PAGE = document.body && document.body.dataset.page || 'play';
   function on(id,type,fn,opts){ const el=$(id); if(el) el.addEventListener(type,fn,opts); return el; }
   const boardEl=$('board'), historyEl=$('history'), statusPill=$('statusPill');
@@ -1167,7 +1168,7 @@
   function moveCell(text,ply,active,badge){
     const cell=document.createElement('span');
     cell.className='move-cell'+(active?' active-move':'');
-    cell.textContent=text||'';
+    cell.textContent=formatSanTR(text);
     if(badge) cell.appendChild(badge);
     if(text){
       cell.title='Hamle '+ply+' — git';
@@ -1186,12 +1187,13 @@
     const latestPly=!viewState||reviewIndex>=reviewSnapshots.length-1;
     const finished=!!(state&&state.status!=='playing');
     const autoScroll=(opts.newMove===undefined?movesChanged:!!opts.newMove)&&!finished&&nearBottom&&latestPly;
+    const activePly=viewState?(viewState.ply||0):-1;
     historyEl.innerHTML='';
     for(let i=0;i<m.length;i+=2){
       const row=document.createElement('div'); row.className='hrow';
       const num=document.createElement('span'); num.className='num'; num.textContent=(i/2+1)+'.';
-      const w=moveCell(m[i]||'',i+1,reviewIndex===i+1,moveBadge(i+1));
-      const b=moveCell(m[i+1]||'',i+2,reviewIndex===i+2,moveBadge(i+2));
+      const w=moveCell(m[i]||'',i+1,activePly===i+1,moveBadge(i+1));
+      const b=moveCell(m[i+1]||'',i+2,activePly===i+2,moveBadge(i+2));
       row.append(num,w,b); historyEl.appendChild(row);
     }
     historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
@@ -1268,9 +1270,14 @@
     if(ev.mate) return ev.mate>0?CONFIG.eval.mateCp:-CONFIG.eval.mateCp;
     return ev.centipawns||0;
   }
-  function classifySwing(prevEv,curEv,mover){
+  function classifySwing(prevEv,curEv,mover,snap){
     if(!prevEv||!curEv) return 'Best';
+    if(snap&&((snap.legal===0&&snap.inCheck)||/\#$/.test(String(snap.lastMove&&snap.lastMove.san||'')))) return 'Best';
+    if(snap&&snap.legal===1) return 'Best';
     const swing=(evalCp(curEv)-evalCp(prevEv))*(mover==='w'?1:-1);
+    const beforeMover=evalCp(prevEv)*(mover==='w'?1:-1);
+    const afterMover=evalCp(curEv)*(mover==='w'?1:-1);
+    if(beforeMover<=-900&&afterMover<=-900) return swing>=CONFIG.review.good?'Good':'?!';
     if(swing>=CONFIG.review.best) return 'Best';
     if(swing>=CONFIG.review.good) return 'Good';
     if(swing>=CONFIG.review.inaccuracy) return '?!';
@@ -1280,7 +1287,7 @@
   function recomputeBadges(){
     for(let i=1;i<reviewSnapshots.length;i++){
       const snap=reviewSnapshots[i];
-      snap.badge=classifySwing(reviewSnapshots[i-1].evaluation,snap.evaluation,i%2===1?'w':'b');
+      snap.badge=classifySwing(reviewSnapshots[i-1].evaluation,snap.evaluation,i%2===1?'w':'b',snap);
     }
     renderHistory();
   }
@@ -1291,6 +1298,7 @@
       moves:(s.moves||[]).slice(0,ply),
       lastMove:s.lastMove?JSON.parse(JSON.stringify(s.lastMove)):null,
       inCheck:!!s.inCheck,
+      legal:(s.legalMoves||[]).length,
       turn:s.turn,
       material:JSON.parse(JSON.stringify(s.material||{advantage:0,capturedWhite:[],capturedBlack:[]})),
       evaluation:JSON.parse(JSON.stringify(s.evaluation||{centipawns:0,mate:0})),
@@ -1313,22 +1321,26 @@
     const snap=snapshotOf(s,ply);
     const prev=reviewSnapshots[ply-1]||last;
     const mover=ply%2===1?'w':'b';
-    snap.badge=classifySwing(prev.evaluation,snap.evaluation,mover);
+    snap.badge=classifySwing(prev.evaluation,snap.evaluation,mover,snap);
     reviewSnapshots.push(snap);
   }
   function setReviewIndex(i){
     if(!reviewSnapshots.length) return;
     reviewIndex=Math.max(0,Math.min(reviewSnapshots.length-1,i));
     viewState=reviewSnapshots[reviewIndex];
-    $('reviewLabel').textContent=(reviewIndex===0?'Start':('Ply '+reviewIndex+' · '+(reviewSnapshots[reviewIndex].moves.slice(-1)[0]||'')))
-      +' · '+(reviewSnapshots[reviewIndex].badge||'');
+    const ply=viewState.ply||0;
+    $('reviewLabel').textContent=(ply===0?'Start':('Ply '+ply+' · '+formatSanTR(viewState.moves.slice(-1)[0]||'')))
+      +' · '+(viewState.badge||'');
+    APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
     renderBoard(); renderCaptured(); renderHistory(); renderEval(viewState.evaluation);
     showReviewBestArrow(viewState,reviewIndex);
   }
   const bestMoveCache=new Map();
   async function showReviewBestArrow(snap,index){
     if(!snap||!['?!','?','??'].includes(snap.badge)) return;
-    const parent=reviewSnapshots[snap.ply-1];
+    const ply=snap.ply||0;
+    if(ply===0||snap.legal===0) return;
+    const parent=reviewSnapshots[ply-1];
     const fen=parent&&parent.fen;
     if(!fen||String(fen).indexOf('optimistic:')===0) return;
     let best=bestMoveCache.get(fen);
@@ -1480,7 +1492,7 @@
     (r.plies||[]).forEach(p=>{
       const bar=document.createElement('div'); bar.className='bar'+(p.color==='b'?' black':'');
       bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(p.centipawns),800)/max*100))+'%';
-      bar.title='Move '+(p.ply)+' '+p.san+': '+(p.centipawns/100).toFixed(2);
+      bar.title='Move '+(p.ply)+' '+formatSanTR(p.san)+': '+(p.centipawns/100).toFixed(2);
       chart.appendChild(bar);
     });
     const list=$('analysisMoves'); if(!list) return;
@@ -1491,8 +1503,8 @@
       const badge=p.classification?document.createElement('span'):document.createElement('span');
       badge.textContent=p.classification||'';
       badge.className='move-badge '+(p.classification==='??'?'blunder':p.classification==='?'?'mistake':p.classification==='?!'?'inaccuracy':'best');
-      const mv=document.createElement('span'); mv.textContent=p.san;
-      const best=document.createElement('span'); best.className='muted'; best.textContent=p.bestMoveSan||'';
+      const mv=document.createElement('span'); mv.textContent=formatSanTR(p.san);
+      const best=document.createElement('span'); best.className='muted'; best.textContent=formatSanTR(p.bestMoveSan||'');
       const cp=document.createElement('span'); cp.textContent=(p.centipawns/100).toFixed(2);
       row.append(badge,mv,best,cp); list.appendChild(row);
     });
@@ -3278,7 +3290,7 @@
   window.GS = {
     $: $, api: api, toast: toast, on: on, PAGE: PAGE, APP: APP, CONFIG: CONFIG,
     parseFENBoard: parseFENBoard, makePieceEl: makePieceEl,
-    applyEvalBar: applyEvalBar, evalLabel: evalLabel,
+    applyEvalBar: applyEvalBar, evalLabel: evalLabel, formatSanTR: formatSanTR,
     dbGet: dbGet, dbSet: dbSet, dbDelete: dbDelete, openThemeDB: openThemeDB,
     idbDone: idbDone, dbFallback: dbFallback,
     safeStorageGet: safeStorageGet, safeStorageSet: safeStorageSet,

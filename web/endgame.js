@@ -2,6 +2,7 @@
   const GS=window.GS;
   if(!GS) return;
   const {$,api,toast,on,parseFENBoard,makePieceEl}=GS;
+  const formatSanTR=(window.GSCore&&window.GSCore.formatSanTR)||GS.formatSanTR||(san=>String(san==null?'':san));
   const boardHost=$('endgameBoard');
   if(!boardHost||!window.GSBoard) return;
   let drills=[], drill=null, fen='', plays=[], legal=[], selected=null, lastMove=null;
@@ -25,7 +26,7 @@
       host.innerHTML='';
       plays.forEach((m,i)=>{
         const cell=document.createElement('span'); cell.className='move-cell';
-        cell.textContent=(i%2===0?Math.floor(i/2)+1+'. ':'')+(m.san||m.uci||'');
+        cell.textContent=(i%2===0?Math.floor(i/2)+1+'. ':'')+formatSanTR(m.san||m.uci||'');
         host.appendChild(cell);
       });
     }
