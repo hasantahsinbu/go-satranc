@@ -18,6 +18,7 @@
     window.GSBoard.renderSquares(boardHost,board,{
       orientation:orientation,selected:selected,targets:targets,lastMove:lastMove
     },makePieceEl);
+    if(window.GSBoard.drawArrows) window.GSBoard.drawArrows($('endgameOverlay'),[],orientation);
     const top=$('endgameTopLabel'),bottom=$('endgameBottomLabel');
     if(top) top.textContent=orientation==='b'?'Beyaz':'Siyah';
     if(bottom) bottom.textContent=orientation==='b'?'Siyah':'Beyaz';

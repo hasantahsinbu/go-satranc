@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -27,6 +29,46 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		if rec.Body.Len() == 0 {
 			t.Errorf("%s: empty body", route)
 		}
+	}
+}
+
+func TestEndgamePageLoadsSharedBoardAssets(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile("../../web/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	endgame := read("endgame.html")
+	reference := read("analysis.html")
+	if !strings.Contains(endgame, `href="/shared.css"`) {
+		t.Fatal("endgame.html does not load shared.css")
+	}
+	scriptTag := regexp.MustCompile(`<script src="([^"]+)"></script>`)
+	srcs := func(page string) []string {
+		var out []string
+		for _, m := range scriptTag.FindAllStringSubmatch(page, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	want, got := srcs(reference), srcs(endgame)
+	if len(want) == 0 || len(got) == 0 {
+		t.Fatal("no script tags found")
+	}
+	shared := want[:len(want)-2]
+	if len(got) < len(shared) {
+		t.Fatalf("endgame loads %d scripts, want at least %d shared scripts", len(got), len(shared))
+	}
+	for i := range shared {
+		if got[i] != shared[i] {
+			t.Fatalf("script %d = %q, want %q", i, got[i], shared[i])
+		}
+	}
+	css := read("shared.css")
+	if !strings.Contains(css, "#endgameOverlay") {
+		t.Fatal("shared.css does not position #endgameOverlay over the board")
 	}
 }
 
