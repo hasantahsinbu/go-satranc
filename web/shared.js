@@ -1155,7 +1155,8 @@
     const badge=document.createElement('span');
     const token=String(snap.badge).toLowerCase().replace(/[^a-z]/g,'');
     const cls=({'?!':'inaccuracy','?':'mistake','??':'blunder','!?':'inaccuracy','!!':'best',
-      best:'best',good:'good',inaccuracy:'inaccuracy',mistake:'mistake',blunder:'blunder'})[token]||'';
+      best:'best',good:'good',book:'best',forced:'best',brilliant:'best',
+      inaccuracy:'inaccuracy',mistake:'mistake',blunder:'blunder'})[token]||'';
     badge.className='move-badge '+cls;
     badge.textContent=snap.badge;
     return badge;
@@ -1502,7 +1503,7 @@
       row.style.gridTemplateColumns='32px 1fr 1fr 56px';
       const badge=p.classification?document.createElement('span'):document.createElement('span');
       badge.textContent=p.classification||'';
-      badge.className='move-badge '+(p.classification==='??'?'blunder':p.classification==='?'?'mistake':p.classification==='?!'?'inaccuracy':'best');
+      badge.className='move-badge '+({'Blunder':'blunder','Mistake':'mistake','Inaccuracy':'inaccuracy','??':'blunder','?':'mistake','?!':'inaccuracy'}[p.classification]||'best');
       const mv=document.createElement('span'); mv.textContent=formatSanTR(p.san);
       const best=document.createElement('span'); best.className='muted'; best.textContent=formatSanTR(p.bestMoveSan||'');
       const cp=document.createElement('span'); cp.textContent=(p.centipawns/100).toFixed(2);

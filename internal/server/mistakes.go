@@ -8,7 +8,7 @@ import (
 // review queue. Good and brilliant moves are intentionally excluded.
 func isMistakeClassification(classification string) bool {
 	switch classification {
-	case "?!", "?", "??":
+	case "Inaccuracy", "Mistake", "Blunder", "?!", "?", "??":
 		return true
 	default:
 		return false

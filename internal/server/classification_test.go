@@ -10,24 +10,67 @@ import (
 
 func TestClassifyMoveV2BrilliantIsDeterministic(t *testing.T) {
 	brilliant := ClassificationInput{
-		Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4, Sacrifice: true, Mate: 0,
+		Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4,
+		Sacrifice: true, Advantage: 120, Mate: 0,
 	}
-	if got := classifyMoveV2(brilliant); got != "!!" {
-		t.Fatalf("brilliant classification = %q, want !!", got)
+	if got := classifyMoveV2(brilliant); got != "Brilliant" {
+		t.Fatalf("brilliant classification = %q, want Brilliant", got)
 	}
 	tests := []struct {
 		name  string
 		input ClassificationInput
 	}{
-		{"opening", ClassificationInput{Loss: 0, Phase: "opening", AlternativeGap: 220, PVPlies: 4, Sacrifice: true}},
-		{"small_gap", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 80, PVPlies: 4, Sacrifice: true}},
-		{"short_pv", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 1, Sacrifice: true}},
-		{"not_sacrifice", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4}},
-		{"lost_cp", ClassificationInput{Loss: 60, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4, Sacrifice: true}},
+		{"opening", ClassificationInput{Loss: 0, Phase: "opening", AlternativeGap: 220, PVPlies: 4, Sacrifice: true, Advantage: 120}},
+		{"small_gap", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 80, PVPlies: 4, Sacrifice: true, Advantage: 120}},
+		{"short_pv", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 1, Sacrifice: true, Advantage: 120}},
+		{"not_sacrifice", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4, Advantage: 120}},
+		{"lost_cp", ClassificationInput{Loss: 60, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4, Sacrifice: true, Advantage: 120}},
+		{"worse_position", ClassificationInput{Loss: 0, Phase: "middlegame", AlternativeGap: 220, PVPlies: 4, Sacrifice: true, Advantage: -300}},
 	}
 	for _, tc := range tests {
-		if got := classifyMoveV2(tc.input); got == "!!" {
+		if got := classifyMoveV2(tc.input); got == "Brilliant" {
 			t.Fatalf("%s incorrectly classified as brilliant", tc.name)
+		}
+	}
+}
+
+func TestClassifyMoveV2DeterministicThresholds(t *testing.T) {
+	cases := []struct {
+		loss int
+		want string
+	}{
+		{0, "Best"}, {15, "Best"}, {16, "Good"}, {45, "Good"},
+		{46, "Inaccuracy"}, {110, "Inaccuracy"}, {111, "Mistake"},
+		{250, "Mistake"}, {251, "Blunder"},
+	}
+	for _, tc := range cases {
+		if got := classifyMoveV2(ClassificationInput{Loss: tc.loss, Phase: "endgame"}); got != tc.want {
+			t.Fatalf("loss %d -> %q, want %q", tc.loss, got, tc.want)
+		}
+	}
+	if got := classifyMoveV2(ClassificationInput{Loss: 500, Book: true}); got != "Book" {
+		t.Fatalf("book move classified as %q, want Book", got)
+	}
+	if got := classifyMoveV2(ClassificationInput{Loss: 500, Forced: true}); got != "Forced" {
+		t.Fatalf("forced move classified as %q, want Forced", got)
+	}
+}
+
+func TestNormalOpeningMovesAreNotTacticalBadges(t *testing.T) {
+	r := httptest.NewRequest("POST", "/api/analyze", strings.NewReader("{}"))
+	resp, status := analyzeGame(r, AnalyzeRequest{
+		Moves: []string{"e2e4", "e7e5", "g1f3", "b8c6", "f1b5"},
+		Variant: "standard", BudgetMS: 40,
+	})
+	if status != 200 || !resp.OK || len(resp.Plies) != 5 {
+		t.Fatalf("analyze failed: status=%d resp=%+v", status, resp)
+	}
+	for _, p := range resp.Plies {
+		switch p.Classification {
+		case "Book", "Best", "Good":
+		default:
+			t.Fatalf("ply %d (%s) classified %q with loss %d; want Book/Best/Good",
+				p.Ply, p.SAN, p.Classification, p.Loss)
 		}
 	}
 }
@@ -36,21 +79,21 @@ func TestCheckmateNeverClassifiedAsBad(t *testing.T) {
 	for _, mate := range []int{1, -1, 2, -2} {
 		in := ClassificationInput{Loss: 500, Phase: "middlegame", Mate: mate,
 			AlternativeGap: 300, PVPlies: 4, Sacrifice: true}
-		if got := classifyMoveV2(in); got == "?!" || got == "?" || got == "??" {
+		if got := classifyMoveV2(in); got == "Inaccuracy" || got == "Mistake" || got == "Blunder" {
 			t.Fatalf("mate=%d with loss=%d classified as %q, want Best", mate, in.Loss, got)
 		}
 	}
 }
 
 func TestForcedMoveNeverClassifiedAsBad(t *testing.T) {
-	if got := classifyMoveV2(ClassificationInput{Loss: 500, Forced: true}); got == "?!" || got == "?" || got == "??" {
-		t.Fatalf("forced move with loss=500 classified as %q, want Best", got)
+	if got := classifyMoveV2(ClassificationInput{Loss: 500, Forced: true}); got != "Forced" {
+		t.Fatalf("forced move classified as %q, want Forced", got)
 	}
 }
 
 func TestLostPositionNeverLabelsSurvivalMoveBlunder(t *testing.T) {
 	in := ClassificationInput{Loss: 400, Phase: "endgame", Doomed: true}
-	if got := classifyMoveV2(in); got == "??" || got == "?" {
+	if got := classifyMoveV2(in); got == "Blunder" || got == "Mistake" {
 		t.Fatalf("survival move in a lost position classified as %q", got)
 	}
 }
@@ -95,7 +138,7 @@ func TestAnalyzeMateAndForcedMovesEndToEnd(t *testing.T) {
 				t.Fatalf("analyze failed: status=%d resp=%+v", status, resp)
 			}
 			p := resp.Plies[0]
-			if c := p.Classification; c == "?!" || c == "?" || c == "??" {
+			if c := p.Classification; c == "Inaccuracy" || c == "Mistake" || c == "Blunder" {
 				t.Fatalf("%s (%s) classified as %q; loss=%d", tc.name, p.SAN, c, p.Loss)
 			}
 			if tc.name == "black_gain" && p.Loss != 0 {
@@ -110,7 +153,7 @@ func TestClassifyMoveV2BasicBuckets(t *testing.T) {
 		loss int
 		want string
 	}{
-		{5, ""}, {25, "?!"}, {70, "?"}, {200, "??"},
+		{5, "Best"}, {25, "Good"}, {70, "Inaccuracy"}, {200, "Mistake"},
 	}
 	for _, tc := range cases {
 		if got := classifyMoveV2(ClassificationInput{Loss: tc.loss, Phase: "endgame", PVPlies: 1}); got != tc.want {

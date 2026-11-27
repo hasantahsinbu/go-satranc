@@ -109,6 +109,8 @@ type ClassificationInput struct {
 	Mate           int // non-zero when this move delivers checkmate, not when the opponent has a forced mate
 	Forced         bool
 	Doomed         bool
+	Book           bool
+	Advantage      int // mover-perspective evaluation after the move, used for Brilliant
 }
 
 // moverCPLoss converts White-perspective evaluations into the centipawn loss
@@ -138,31 +140,38 @@ func classificationEvalCP(cp, mate int) int {
 }
 
 func classifyMoveV2(in ClassificationInput) string {
-	// A delivered checkmate and a forced reply are never mistakes, regardless
-	// of how noisy the surrounding engine evaluations are.
-	if in.Mate != 0 || in.Forced {
-		return ""
+	// Book and forced moves, and delivered checkmate, are never tactical badges.
+	if in.Mate != 0 {
+		return "Best"
+	}
+	if in.Forced {
+		return "Forced"
+	}
+	if in.Book {
+		return "Book"
 	}
 	// When the position was already lost and every legal move stays lost, a
 	// survival move is at most an inaccuracy, never a blunder.
-	if in.Doomed && in.Loss > 40 {
-		return "?!"
+	if in.Doomed && in.Loss > 45 {
+		return "Inaccuracy"
 	}
-	if in.Loss <= 10 && in.Phase != "opening" && in.AlternativeGap >= 150 && in.PVPlies >= 3 && in.Sacrifice {
-		return "!!"
-	}
-	if in.Loss <= 10 && in.Phase != "opening" && in.AlternativeGap >= 100 {
-		return "!"
+	// Brilliant requires a material sacrifice that keeps at least equality,
+	// a multi-ply forced line, and alternatives at least 150 cp worse.
+	if in.Phase != "opening" && in.Sacrifice && in.Loss <= 15 && in.Advantage >= 0 &&
+		in.AlternativeGap >= 150 && in.PVPlies >= 3 {
+		return "Brilliant"
 	}
 	switch {
-	case in.Loss <= 10:
-		return ""
-	case in.Loss <= 40:
-		return "?!"
-	case in.Loss <= 120:
-		return "?"
+	case in.Loss <= 15:
+		return "Best"
+	case in.Loss <= 45:
+		return "Good"
+	case in.Loss <= 110:
+		return "Inaccuracy"
+	case in.Loss <= 250:
+		return "Mistake"
 	default:
-		return "??"
+		return "Blunder"
 	}
 }
 
@@ -412,8 +421,6 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 	pos := start.Clone()
 	plies := make([]AnalyzePly, 0, len(tokens))
 	var whiteLosses, blackLosses []int
-	prevEval := evalPosition(&pos, cfg, budget, r.Context().Done())
-	prev := prevEval.Centipawns
 	for i, tok := range tokens {
 		mv, ok := matchMove(&pos, tok)
 		if !ok {
@@ -429,17 +436,26 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		}
 		sacrifice := isSacrifice(&pos, mv)
 		legalMoves := len(chess.GenerateLegalMoves(&pos))
+		beforeEval := evalPosition(&pos, cfg, budget, r.Context().Done())
+		bestEvalWhite := classificationEvalCP(beforeEval.Centipawns, beforeEval.Mate)
 		alternatives := ai.AnalyzePositionWithCancel(&pos, variant, 3, budget, r.Context().Done())
 		gap, pvPlies := 0, 0
-		bestLineCp := prev
 		bestAltUCI, bestAltSAN := "", ""
 		if len(alternatives.Lines) > 0 {
-			bestLineCp = classificationEvalCP(alternatives.Lines[0].ScoreCp, alternatives.Lines[0].MateIn)
 			pvPlies = len(alternatives.Lines[0].PV)
 			bestAltUCI = alternatives.Lines[0].Move
 			bestAltSAN = alternatives.Lines[0].SAN
 			if len(alternatives.Lines) > 1 {
 				gap = absInt(alternatives.Lines[0].ScoreCp - alternatives.Lines[1].ScoreCp)
+			}
+		}
+		book := false
+		if i < 10 && variant == string(chess.VariantStandard) && absInt(bestEvalWhite) <= 250 {
+			for _, om := range ai.OpeningMoves(prevFEN) {
+				if om.UCI == uci {
+					book = true
+					break
+				}
 			}
 		}
 		chess.MakeMove(&pos, mv)
@@ -452,16 +468,19 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			bestSAN = chess.MoveToSAN(&pos, bm)
 		}
 		afterWhite := classificationEvalCP(cur, curEval.Mate)
-		loss := moverCPLoss(bestLineCp, afterWhite, mover)
-		isMate := strings.HasSuffix(san, "#") || (pos.NoLegalMoves() && chess.InCheck(&pos))
-		forced := legalMoves == 1
-		if isMate || forced {
+		loss := moverCPLoss(bestEvalWhite, afterWhite, mover)
+		if loss < 5 {
 			loss = 0
 		}
-		bestMover := bestLineCp
+		isMate := strings.HasSuffix(san, "#") || (pos.NoLegalMoves() && chess.InCheck(&pos))
+		forced := legalMoves == 1
+		if isMate || forced || book {
+			loss = 0
+		}
+		bestMover := bestEvalWhite
 		playedMover := afterWhite
 		if mover == chess.Black {
-			bestMover, playedMover = -bestLineCp, -afterWhite
+			bestMover, playedMover = -bestEvalWhite, -afterWhite
 		}
 		doomed := bestMover <= -900 && playedMover <= -900 && !isMate && !forced
 		mateFlag := 0
@@ -471,7 +490,7 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		classification := classifyMoveV2(ClassificationInput{
 			Loss: loss, Phase: phase, AlternativeGap: gap,
 			PVPlies: pvPlies, Sacrifice: sacrifice, Mate: mateFlag,
-			Forced: forced, Doomed: doomed,
+			Forced: forced, Doomed: doomed, Book: book, Advantage: playedMover,
 		})
 		if mover == chess.White {
 			whiteLosses = append(whiteLosses, loss)
@@ -486,7 +505,6 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			BestAltUCI: bestAltUCI, BestAltSAN: bestAltSAN,
 			Classification: classification, Loss: loss,
 		})
-		prev = cur
 	}
 	return AnalyzeResponse{
 		OK: true, Variant: variant, Plies: plies,

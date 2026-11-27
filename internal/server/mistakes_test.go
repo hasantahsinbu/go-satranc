@@ -46,8 +46,9 @@ func TestAnalyzeMistakesEndpointReplaysBlunder(t *testing.T) {
 	if m.Ply != 1 || m.PlayedUCI != "a1a2" {
 		t.Fatalf("bad mistake header: %+v", m)
 	}
-	if m.Classification != "?" && m.Classification != "??" {
-		t.Fatalf("blunder not classified: %+v", m)
+	if m.Classification != "Inaccuracy" && m.Classification != "Mistake" && m.Classification != "Blunder" &&
+		m.Classification != "?" && m.Classification != "??" {
+		t.Fatalf("mistake not classified: %+v", m)
 	}
 	if m.FEN != startFEN {
 		t.Fatalf("pre-move FEN not replayable: got %q want %q", m.FEN, startFEN)

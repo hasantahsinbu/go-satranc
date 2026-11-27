@@ -221,7 +221,7 @@
   }
   function mistakeBadge(classification){
     const badge=document.createElement('span');
-    badge.className='move-badge '+(classification==='??'?'blunder':classification==='?'?'mistake':'inaccuracy');
+    badge.className='move-badge '+({'Blunder':'blunder','Mistake':'mistake','Inaccuracy':'inaccuracy','??':'blunder','?':'mistake','?!':'inaccuracy'}[classification]||'inaccuracy');
     badge.textContent=classification||'';
     return badge;
   }
