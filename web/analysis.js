@@ -543,6 +543,16 @@
 
   // ---- Move action bar ----
   let analysisDraftNag='';
+  function syncNagButtons(){
+    const editor=$('analysisNoteEditor'); if(!editor) return;
+    const node=analysisCurrent();
+    const nag=(node&&node.nag)||analysisDraftNag||'';
+    editor.querySelectorAll('[data-nag]').forEach(b=>{
+      const active=b.dataset.nag===nag;
+      b.classList.toggle('active',active);
+      b.setAttribute('aria-pressed',active?'true':'false');
+    });
+  }
   function renderAnalysisActionBar(){
     const node=analysisCurrent(), root=!node||node.id==='root';
     const note=$('analysisNoteBtn'), del=$('analysisDeleteBtn'), promo=$('analysisPromoteBtn');
@@ -551,6 +561,8 @@
     if(promo) promo.hidden=root||!analysisIsSubvariation(node);
     const editor=$('analysisNoteEditor');
     if(editor&&analysisNoteEditorOpen&&root){ editor.hidden=true; analysisNoteEditorOpen=false; }
+    analysisDraftNag=(node&&node.nag)||'';
+    syncNagButtons();
   }
   function toggleAnalysisNoteEditor(){
     const node=analysisCurrent(); if(!node||node.id==='root') return;
@@ -560,7 +572,7 @@
     if(analysisNoteEditorOpen){
       analysisDraftNag=node.nag||'';
       const input=$('analysisNoteInput'); if(input) input.value=node.comment||'';
-      editor.querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b.dataset.nag===analysisDraftNag));
+      syncNagButtons();
     }
   }
   function saveAnalysisNote(){
@@ -570,7 +582,7 @@
     node.nag=analysisDraftNag||'';
     analysisNoteEditorOpen=false;
     const editor=$('analysisNoteEditor'); if(editor) editor.hidden=true;
-    renderLiveMoves(); renderAnalysisActionBar(); toast('Not kaydedildi');
+    renderLiveMoves(); renderAnalysisActionBar(); syncNagButtons(); toast('Not kaydedildi');
   }
   function deleteAnalysisMove(){
     const node=analysisCurrent(); if(!node||!node.parentId) return;
@@ -821,13 +833,18 @@
     on('analysisNoteCancelBtn','click',()=>{ analysisNoteEditorOpen=false; const ed=$('analysisNoteEditor'); if(ed) ed.hidden=true; });
     on('analysisNagClearBtn','click',()=>{
       analysisDraftNag='';
-      const ed=$('analysisNoteEditor'); if(ed) ed.querySelectorAll('[data-nag]').forEach(b=>b.classList.remove('active'));
+      const node=analysisCurrent();
+      if(node&&node.id!=='root'){ node.nag=''; renderLiveMoves(); }
+      syncNagButtons();
     });
     const ed=$('analysisNoteEditor');
     if(ed) ed.querySelectorAll('[data-nag]').forEach(btn=>{
       btn.addEventListener('click',()=>{
-        analysisDraftNag=btn.dataset.nag;
-        ed.querySelectorAll('[data-nag]').forEach(b=>b.classList.toggle('active',b===btn));
+        const nag=btn.dataset.nag;
+        analysisDraftNag=analysisDraftNag===nag?'':nag;
+        const node=analysisCurrent();
+        if(node&&node.id!=='root'){ node.nag=analysisDraftNag; renderLiveMoves(); }
+        syncNagButtons();
       });
     });
     on('analysisPgnImportBtn','click',importAnalysisPGN);
