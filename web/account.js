@@ -3,6 +3,7 @@
   if(!GS) return;
   const {$,api,toast,safeStorageGet,safeStorageSet,safeStorageRemove}=GS;
   const TOKEN_KEY='satranc-auth-token';
+  const VARIANT_TR={standard:'Standart',chess960:'Chess960',threecheck:'Üç Şah',koth:'KOTH (Tepe Kralı)',atomic:'Atomik'};
   let currentUser=null, ratings=[];
   const account=window.GSAccount={
     token:()=>safeStorageGet(TOKEN_KEY)||'',
@@ -26,7 +27,7 @@
       ratings.forEach(r=>{
         const row=document.createElement('div'); row.className='hrow';
         row.style.gridTemplateColumns='1fr auto';
-        const name=document.createElement('span'); name.textContent=r.variant;
+        const name=document.createElement('span'); name.textContent=VARIANT_TR[r.variant]||r.variant;
         const value=document.createElement('span'); value.textContent=r.rating+' ± '+r.deviation;
         row.append(name,value); table.appendChild(row);
       });
@@ -38,6 +39,8 @@
       lobby.hidden=!currentUser||!r;
       lobby.textContent=r?(currentUser.username+' · '+r.variant+' '+r.rating):'';
     }
+    const badge=$('accountBadge');
+    if(badge) badge.textContent=currentUser?currentUser.username:'Hesap';
     const bottom=$('accountRatingBottom');
     if(bottom){
       const r=account.ratingFor(activeVariant());
@@ -105,5 +108,8 @@
   if(reg) reg.addEventListener('click',()=>submit('/api/auth/register'));
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));
   if(out) out.addEventListener('click',logout);
+  const settings=$('accountSettingsBtn');
+  if(settings) settings.addEventListener('click',()=>{ window.location.href='/settings'; });
+  if(GS) GS.initAccountPage=()=>account.refresh();
   refresh();
 })();

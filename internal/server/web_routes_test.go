@@ -13,12 +13,12 @@ import (
 func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 	router := NewWebRouter(os.DirFS("../.."))
 	routes := []string{
-		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame",
+		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame", "/account",
 		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
-		"/editor.html", "/archive.html", "/settings.html", "/endgame.html",
+		"/editor.html", "/archive.html", "/settings.html", "/endgame.html", "/account.html",
 		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js", "/endgame.js",
 		"/account.js", "/core/dom.js", "/core/api.js", "/core/timers.js",
-		"/board/render.js", "/pages/analysis.js", "/pages/endgame.js", "/pages/puzzles.js",
+		"/board/render.js", "/pages/analysis.js", "/pages/endgame.js", "/pages/puzzles.js", "/pages/account.js",
 	}
 	for _, route := range routes {
 		rec := httptest.NewRecorder()
@@ -29,6 +29,32 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		if rec.Body.Len() == 0 {
 			t.Errorf("%s: empty body", route)
 		}
+	}
+}
+
+func TestAccountAndSettingsPagesAreSeparate(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile("../../web/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	account, settings, shell := read("account.html"), read("settings.html"), read("shared-shell.js")
+	if !strings.Contains(account, `id="accountPanel"`) || !strings.Contains(account, `id="accountRatings"`) {
+		t.Fatal("account page is missing account profile or ratings markup")
+	}
+	if !strings.Contains(account, `/pages/account.js`) {
+		t.Fatal("account page does not load its controller")
+	}
+	if strings.Contains(settings, `id="accountPanel"`) || strings.Contains(settings, `id="accountRegisterBtn"`) {
+		t.Fatal("settings page still contains account controls")
+	}
+	if !strings.Contains(settings, `id="boardPresets"`) || !strings.Contains(settings, `id="soundPresets"`) {
+		t.Fatal("settings page is missing appearance/sound preferences")
+	}
+	if !strings.Contains(shell, `'/account'`) || !strings.Contains(shell, `id="accountBadge"`) {
+		t.Fatal("shared navigation is missing the account link or header badge")
 	}
 }
 

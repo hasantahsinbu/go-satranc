@@ -1,5 +1,5 @@
 let CACHE='go-satranc-legacy';
-let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/endgame','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/endgame.js','/manifest.json','/sw.js','/puzzles.json'];
+let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/endgame.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
   e.waitUntil((async()=>{
     try{
