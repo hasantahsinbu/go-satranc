@@ -200,6 +200,53 @@ func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
 	}
 }
 
+func TestAJAXLogoutEndpointClearsCookieAndGuestState(t *testing.T) {
+	srv, _, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+
+	reg := authRequest(t, srv.Config.Handler, "/api/auth/register",
+		`{"username":"ajaxlogout","password":"supersecret"}`)
+	if reg.Code != http.StatusOK {
+		t.Fatalf("register status %d: %s", reg.Code, reg.Body.String())
+	}
+	var auth AuthResponse
+	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/logout", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	srv.Config.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("ajax logout = %d %s, want 200 ok", rec.Code, rec.Body.String())
+	}
+	cleared := false
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookieName && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("ajax logout did not clear cookie: %v", rec.Result().Cookies())
+	}
+
+	me := httptest.NewRecorder()
+	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	srv.Config.Handler.ServeHTTP(me, meReq)
+	var state MeResponse
+	if err := json.Unmarshal(me.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Authenticated || state.User != nil {
+		t.Fatalf("ajax logout left authenticated state: %+v", state)
+	}
+}
+
 func TestAccountsSurviveRestartAndGuestsRemainCompatible(t *testing.T) {
 	dir := t.TempDir()
 	srv, _, store := authServer(t, dir)

@@ -24,6 +24,8 @@
     if(signed) signed.hidden=!currentUser;
     const table=$('accountRatings');
     if(table){
+      table.hidden=!currentUser;
+      table.style.display=currentUser?'':'none';
       table.innerHTML='';
       ratings.forEach(r=>{
         const row=document.createElement('div'); row.className='hrow';
@@ -69,28 +71,51 @@
     }catch(e){ ratings=[]; }
   }
   function notifyAccountChanged(){
+    try{ window.dispatchEvent(new CustomEvent('gs:auth-changed',{detail:{user:currentUser}})); }catch(e){}
     try{ window.dispatchEvent(new CustomEvent('gsaccount:changed',{detail:{user:currentUser,ratings:ratings}})); }catch(e){}
     if(GS&&GS.setAccountState) GS.setAccountState(currentUser,ratings);
+  }
+  function swapToGuestDOM(){
+    const signed=$('accountSignedInControls'), guest=$('accountGuestControls'), table=$('accountRatings');
+    if(signed){ signed.hidden=true; signed.style.display='none'; }
+    if(guest){ guest.hidden=false; guest.style.display=''; }
+    if(table){ table.hidden=true; table.style.display='none'; table.innerHTML=''; }
+    const status=$('accountStatus'); if(status) status.textContent='';
+    const badge=$('accountBadge');
+    if(badge){ badge.textContent='Misafir'; badge.setAttribute('aria-label','Giriş Yap'); badge.title='Giriş Yap'; }
   }
   function clearClientAuth(){
     AUTH_KEYS.forEach(key=>{
       try{ localStorage.removeItem(key); }catch(e){}
       try{ sessionStorage.removeItem(key); }catch(e){}
     });
-    try{ if(GS) GS.accountUser=null; }catch(e){}
     currentUser=null; ratings=[];
-    if(GS&&GS.clearAccountState) GS.clearAccountState();
+    if(GS){
+      GS.user=null; GS.session=null; GS.accountUser=null; GS.accountRatings=[];
+      if(GS.clearAccountState) GS.clearAccountState();
+    }
     render();
+    swapToGuestDOM();
     notifyAccountChanged();
   }
   async function refresh(){
     const token=account.token();
     if(!token){ clearClientAuth(); return; }
+    let fromMe=null;
     try{
-      const d=await api('/api/auth/me',{token:token});
-      if(d&&d.ok&&d.user){ currentUser=d.user; }
-      else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
-    }catch(e){ currentUser=null; }
+      const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});
+      const state=await r.json();
+      if(state&&state.ok&&state.authenticated&&state.user) fromMe=state.user;
+    }catch(e){}
+    if(fromMe){
+      currentUser=fromMe;
+    }else{
+      try{
+        const d=await api('/api/auth/me',{token:token});
+        if(d&&d.ok&&d.user){ currentUser=d.user; }
+        else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
+      }catch(e){ currentUser=null; }
+    }
     if(currentUser) await loadRatings(); else ratings=[];
     render();
     notifyAccountChanged();
@@ -112,17 +137,20 @@
       });
     }catch(e){ toast('İşlem başarısız'); }
   }
-  async function logout(){
-    const token=account.token();
+  async function logout(e){
+    if(e){ e.preventDefault(); e.stopPropagation(); }
     try{
-      await api('/api/auth/logout',{token:token});
-    }catch(e){
-      // The local session is cleared even when the server is unreachable or
-      // the session had already expired.
+      await fetch('/api/logout',{
+        method:'POST', credentials:'same-origin', cache:'no-store',
+        headers:{'X-Requested-With':'XMLHttpRequest'}
+      });
+    }catch(err){
+      // Local state is reset even if the server is unreachable or the
+      // session had already expired.
     }finally{
       clearClientAuth();
-      const u=$('accountUsername'), e=$('accountEmail'), p=$('accountPassword');
-      if(u) u.value=''; if(e) e.value=''; if(p) p.value='';
+      const u=$('accountUsername'), em=$('accountEmail'), p=$('accountPassword');
+      if(u) u.value=''; if(em) em.value=''; if(p) p.value='';
       toast('Çıkış yapıldı');
     }
   }
@@ -132,6 +160,7 @@
   if(reg) reg.addEventListener('click',()=>submit('/api/auth/register'));
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));
   if(out) out.addEventListener('click',logout);
+  window.GSAccount.logout=logout;
   const settings=$('accountSettingsBtn');
   if(settings) settings.addEventListener('click',()=>{ window.location.href='/settings'; });
   if(GS) GS.initAccountPage=()=>account.refresh();

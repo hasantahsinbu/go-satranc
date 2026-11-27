@@ -36,9 +36,9 @@
   let accountState={user:null,ratings:[]};
   function updateAccountBadge(user){
     const badge=$('accountBadge'); if(!badge) return;
-    badge.textContent=(user&&user.username)||'Hesap';
-    badge.setAttribute('aria-label',user?('Hesap: '+user.username):'Hesap');
-    badge.title=user?('Hesap: '+user.username):'Hesap ve dereceler';
+    badge.textContent=(user&&user.username)||'Misafir';
+    badge.setAttribute('aria-label',user?('Hesap: '+user.username):'Giriş Yap');
+    badge.title=user?('Hesap: '+user.username):'Giriş Yap';
   }
   function setAccountState(user,ratings){
     accountState={user:user||null,ratings:Array.isArray(ratings)?ratings.slice():[]};
@@ -46,6 +46,7 @@
   }
   function clearAccountState(){
     accountState={user:null,ratings:[]};
+    if(window.GS){ window.GS.user=null; window.GS.session=null; }
     updateAccountBadge(null);
     const lobby=$('accountRatingLobby'); if(lobby){ lobby.hidden=true; lobby.textContent=''; }
     const bottom=$('accountRatingBottom'); if(bottom) bottom.textContent='';
@@ -53,6 +54,10 @@
   window.addEventListener('gsaccount:changed',e=>{
     const detail=(e&&e.detail)||{};
     setAccountState(detail.user,detail.ratings);
+  });
+  window.addEventListener('gs:auth-changed',e=>{
+    const user=(e&&e.detail&&e.detail.user)||null;
+    if(user) setAccountState(user,[]); else clearAccountState();
   });
   function saveSeatSession(room,token,role){
     safeStorageSet(SESSION_KEY,JSON.stringify({roomId:room,role:role,seatToken:token}));
