@@ -182,6 +182,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleAuthMe(w, r, mgr)
 		case r.URL.Path == "/api/auth/logout" && r.Method == http.MethodPost:
 			handleAuthLogout(w, r, mgr)
+		case r.URL.Path == "/api/me" && r.Method == http.MethodGet:
+			handleMe(w, r, mgr)
 		case r.URL.Path == "/api/ratings/me" && r.Method == http.MethodPost:
 			handleRatingsMe(w, r, mgr)
 		case r.URL.Path == "/api/ratings" && r.Method == http.MethodGet:

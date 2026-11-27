@@ -138,6 +138,68 @@ func TestAuthRegisterLoginMeLogoutHTTP(t *testing.T) {
 	}
 }
 
+func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
+	srv, _, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+
+	reg := authRequest(t, srv.Config.Handler, "/api/auth/register",
+		`{"username":"logoutuser","password":"supersecret"}`)
+	if reg.Code != http.StatusOK {
+		t.Fatalf("register status %d: %s", reg.Code, reg.Body.String())
+	}
+	var auth AuthResponse
+	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil || auth.Token == "" {
+		t.Fatalf("bad register response: %+v %v", auth, err)
+	}
+
+	logout := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout",
+		strings.NewReader(`{"token":"`+auth.Token+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	srv.Config.Handler.ServeHTTP(logout, req)
+	if logout.Code != http.StatusOK {
+		t.Fatalf("logout status %d: %s", logout.Code, logout.Body.String())
+	}
+	var out AuthResponse
+	if err := json.Unmarshal(logout.Body.Bytes(), &out); err != nil || !out.OK {
+		t.Fatalf("logout body = %s (%v), want ok:true", logout.Body.String(), err)
+	}
+	var cleared *http.Cookie
+	for _, c := range logout.Result().Cookies() {
+		if c.Name == sessionCookieName {
+			cleared = c
+		}
+	}
+	if cleared == nil {
+		t.Fatalf("logout did not clear %s cookie: %v", sessionCookieName, logout.Result().Cookies())
+	}
+	if cleared.MaxAge >= 0 || cleared.Path != "/" || !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("bad logout cookie: %+v", cleared)
+	}
+
+	me := httptest.NewRecorder()
+	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	srv.Config.Handler.ServeHTTP(me, meReq)
+	if me.Code != http.StatusOK {
+		t.Fatalf("me status %d: %s", me.Code, me.Body.String())
+	}
+	var state MeResponse
+	if err := json.Unmarshal(me.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if !state.OK || state.Authenticated || state.User != nil {
+		t.Fatalf("revoked cookie still authenticated: %+v", state)
+	}
+
+	again := authRequest(t, srv.Config.Handler, "/api/auth/logout", `{"token":"missing"}`)
+	if again.Code != http.StatusOK || !strings.Contains(again.Body.String(), `"ok":true`) {
+		t.Fatalf("repeat logout with missing token = %d %s, want 200 ok", again.Code, again.Body.String())
+	}
+}
+
 func TestAccountsSurviveRestartAndGuestsRemainCompatible(t *testing.T) {
 	dir := t.TempDir()
 	srv, _, store := authServer(t, dir)

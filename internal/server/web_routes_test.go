@@ -119,6 +119,20 @@ func TestWebRouterMIMEAnd404(t *testing.T) {
 	}
 }
 
+func TestServiceWorkerNeverCachesAPIResponses(t *testing.T) {
+	data, err := os.ReadFile("../../web/sw.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw := string(data)
+	if !strings.Contains(sw, "url.pathname.startsWith('/api/')") {
+		t.Fatal("service worker does not bypass /api/ requests")
+	}
+	if strings.Contains(sw, "'/api/me'") || strings.Contains(sw, "cache.put('/api/") {
+		t.Fatal("service worker caches an API response")
+	}
+}
+
 func TestAssetManifestRoute(t *testing.T) {
 	router := NewWebRouter(os.DirFS("../.."))
 	rec := httptest.NewRecorder()

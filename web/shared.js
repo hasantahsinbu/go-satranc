@@ -33,6 +33,27 @@
   function safeStorageGet(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
   function safeStorageSet(key,value){ try{ localStorage.setItem(key,value); }catch(e){} }
   function safeStorageRemove(key){ try{ localStorage.removeItem(key); }catch(e){} }
+  let accountState={user:null,ratings:[]};
+  function updateAccountBadge(user){
+    const badge=$('accountBadge'); if(!badge) return;
+    badge.textContent=(user&&user.username)||'Hesap';
+    badge.setAttribute('aria-label',user?('Hesap: '+user.username):'Hesap');
+    badge.title=user?('Hesap: '+user.username):'Hesap ve dereceler';
+  }
+  function setAccountState(user,ratings){
+    accountState={user:user||null,ratings:Array.isArray(ratings)?ratings.slice():[]};
+    updateAccountBadge(accountState.user);
+  }
+  function clearAccountState(){
+    accountState={user:null,ratings:[]};
+    updateAccountBadge(null);
+    const lobby=$('accountRatingLobby'); if(lobby){ lobby.hidden=true; lobby.textContent=''; }
+    const bottom=$('accountRatingBottom'); if(bottom) bottom.textContent='';
+  }
+  window.addEventListener('gsaccount:changed',e=>{
+    const detail=(e&&e.detail)||{};
+    setAccountState(detail.user,detail.ratings);
+  });
   function saveSeatSession(room,token,role){
     safeStorageSet(SESSION_KEY,JSON.stringify({roomId:room,role:role,seatToken:token}));
   }
@@ -259,9 +280,11 @@
     return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,variant:$('variant')?$('variant').value:'standard'});
   }
    async function api(path,body,opts){
-     const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
-     if(opts&&opts.signal) opt.signal=opts.signal;
-    const r=await fetch(path,opt);
+      const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+      opt.cache='no-store'; opt.credentials='same-origin';
+      if(opts&&opts.signal) opt.signal=opts.signal;
+      if(opts&&opts.cache) opt.cache=opts.cache;
+     const r=await fetch(path,opt);
     let data=null;
     try{ data=await r.json(); }
     catch(e){ throw new Error('Invalid response from server ('+r.status+')'); }
@@ -3306,6 +3329,9 @@
     dbGet: dbGet, dbSet: dbSet, dbDelete: dbDelete, openThemeDB: openThemeDB,
     idbDone: idbDone, dbFallback: dbFallback,
     safeStorageGet: safeStorageGet, safeStorageSet: safeStorageSet,
+    setAccountState: setAccountState, clearAccountState: clearAccountState,
+    updateAccountBadge: updateAccountBadge,
+    get accountState(){ return accountState; },
     pgnStartFen: pgnStartFen, showMenu: showMenu,
     initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
     initPlayPage: initPlayPage, initTournamentsPage: initTournamentsPage, initArchivePage: initArchivePage,

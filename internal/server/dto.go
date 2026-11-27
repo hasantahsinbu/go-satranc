@@ -486,6 +486,12 @@ type AuthResponse struct {
 	Token string      `json:"token,omitempty"`
 }
 
+type MeResponse struct {
+	OK            bool        `json:"ok"`
+	Authenticated bool        `json:"authenticated"`
+	User          *PublicUser `json:"user,omitempty"`
+}
+
 type RatingDTO struct {
 	Variant    string  `json:"variant"`
 	Rating     int     `json:"rating"`

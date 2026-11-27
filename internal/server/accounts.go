@@ -22,7 +22,23 @@ import (
 const (
 	pbkdf2Iterations = 120000
 	pbkdf2KeyLength  = 32
+	sessionCookieName = "gs_session"
 )
+
+func setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookieName, Value: token, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		MaxAge: int((24 * time.Hour) / time.Second),
+	})
+}
+
+func expireSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookieName, Value: "", Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1,
+	})
+}
 
 var (
 	errInvalidAccount  = errors.New("invalid username or password")
@@ -254,6 +270,7 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.register", map[string]any{"username": user.Username})
+	setSessionCookie(w, sess.Token)
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 
@@ -272,6 +289,7 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.login", map[string]any{"username": user.Username})
+	setSessionCookie(w, sess.Token)
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 
@@ -296,17 +314,44 @@ func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if requestCanceled(w, r) {
 		return
 	}
+	// Always clear the browser credential, even when the body is malformed or
+	// the session is already gone. Logout is idempotent for the client.
+	expireSessionCookie(w)
 	var req AuthRequest
-	if err := decode(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
-		return
+	token := req.Token
+	if err := decode(r, &req); err == nil {
+		token = req.Token
 	}
-	if err := mgr.Accounts().Logout(req.Token); err != nil {
-		writeAuthError(w, err)
-		return
+	if token == "" {
+		if cookie, err := r.Cookie(sessionCookieName); err == nil {
+			token = cookie.Value
+		}
+	}
+	if token != "" {
+		_ = mgr.Accounts().Logout(token)
 	}
 	LogEvent("info", "auth.logout", map[string]any{"result": "ok"})
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true})
+}
+
+func handleMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	token := ""
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		token = cookie.Value
+	}
+	if token == "" {
+		writeJSON(w, http.StatusOK, MeResponse{OK: true})
+		return
+	}
+	user, err := mgr.Accounts().Current(token)
+	if err != nil {
+		writeJSON(w, http.StatusOK, MeResponse{OK: true})
+		return
+	}
+	writeJSON(w, http.StatusOK, MeResponse{OK: true, Authenticated: true, User: &user})
 }
 
 func writeAuthError(w http.ResponseWriter, err error) {

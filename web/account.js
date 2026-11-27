@@ -3,6 +3,7 @@
   if(!GS) return;
   const {$,api,toast,safeStorageGet,safeStorageSet,safeStorageRemove}=GS;
   const TOKEN_KEY='satranc-auth-token';
+  const AUTH_KEYS=[TOKEN_KEY,'gs_session','satranc-user','satranc-account'];
   const VARIANT_TR={standard:'Standart',chess960:'Chess960',threecheck:'Üç Şah',koth:'KOTH (Tepe Kralı)',atomic:'Atomik'};
   let currentUser=null, ratings=[];
   const account=window.GSAccount={
@@ -39,8 +40,7 @@
       lobby.hidden=!currentUser||!r;
       lobby.textContent=r?(currentUser.username+' · '+r.variant+' '+r.rating):'';
     }
-    const badge=$('accountBadge');
-    if(badge) badge.textContent=currentUser?currentUser.username:'Hesap';
+    if(GS&&GS.updateAccountBadge) GS.updateAccountBadge(currentUser);
     const bottom=$('accountRatingBottom');
     if(bottom){
       const r=account.ratingFor(activeVariant());
@@ -68,9 +68,24 @@
       if(d&&d.ok&&d.ratings) ratings=d.ratings;
     }catch(e){ ratings=[]; }
   }
+  function notifyAccountChanged(){
+    try{ window.dispatchEvent(new CustomEvent('gsaccount:changed',{detail:{user:currentUser,ratings:ratings}})); }catch(e){}
+    if(GS&&GS.setAccountState) GS.setAccountState(currentUser,ratings);
+  }
+  function clearClientAuth(){
+    AUTH_KEYS.forEach(key=>{
+      try{ localStorage.removeItem(key); }catch(e){}
+      try{ sessionStorage.removeItem(key); }catch(e){}
+    });
+    try{ if(GS) GS.accountUser=null; }catch(e){}
+    currentUser=null; ratings=[];
+    if(GS&&GS.clearAccountState) GS.clearAccountState();
+    render();
+    notifyAccountChanged();
+  }
   async function refresh(){
     const token=account.token();
-    if(!token){ currentUser=null; ratings=[]; render(); return; }
+    if(!token){ clearClientAuth(); return; }
     try{
       const d=await api('/api/auth/me',{token:token});
       if(d&&d.ok&&d.user){ currentUser=d.user; }
@@ -78,7 +93,7 @@
     }catch(e){ currentUser=null; }
     if(currentUser) await loadRatings(); else ratings=[];
     render();
-    try{ window.dispatchEvent(new CustomEvent('gsaccount:changed',{detail:{user:currentUser,ratings:ratings}})); }catch(e){}
+    notifyAccountChanged();
   }
   async function submit(path){
     const req=fields();
@@ -91,7 +106,7 @@
         if(!data.token) return;
         safeStorageSet(TOKEN_KEY,data.token);
         currentUser=data.user||null;
-        loadRatings().then(render); render();
+        loadRatings().then(()=>{ render(); notifyAccountChanged(); }); render(); notifyAccountChanged();
         const pw=$('accountPassword'); if(pw) pw.value='';
         toast(path.indexOf('register')>=0?'Hesap oluşturuldu':'Giriş yapıldı');
       });
@@ -99,8 +114,17 @@
   }
   async function logout(){
     const token=account.token();
-    try{ await api('/api/auth/logout',{token:token}); }catch(e){}
-    safeStorageRemove(TOKEN_KEY); currentUser=null; ratings=[]; render(); toast('Çıkış yapıldı');
+    try{
+      await api('/api/auth/logout',{token:token});
+    }catch(e){
+      // The local session is cleared even when the server is unreachable or
+      // the session had already expired.
+    }finally{
+      clearClientAuth();
+      const u=$('accountUsername'), e=$('accountEmail'), p=$('accountPassword');
+      if(u) u.value=''; if(e) e.value=''; if(p) p.value='';
+      toast('Çıkış yapıldı');
+    }
   }
   const variantSelect=$('variant');
   if(variantSelect) variantSelect.addEventListener('change',render);
