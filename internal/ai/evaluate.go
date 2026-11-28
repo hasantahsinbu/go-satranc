@@ -392,6 +392,7 @@ func countAttacks(p *chess.Position, target chess.Square, c chess.Color) int {
 // seventh rank, central occupation, mobility and central control.
 func pieceActivity(p *chess.Position, c chess.Color, full bool) (mg, eg int) {
 	bishops := 0
+	var bishopColours [2]bool
 	usPawn := coloredPiece(c, chess.Pawn)
 	themPawn := coloredPiece(c.Opponent(), chess.Pawn)
 	seventh := 6
@@ -411,6 +412,7 @@ func pieceActivity(p *chess.Position, c chess.Color, full bool) (mg, eg int) {
 		switch t {
 		case chess.Bishop:
 			bishops++
+			bishopColours[(int(f)+int(r))%2] = true
 		case chess.Rook:
 			friendly, enemy := false, false
 			for rank := 0; rank < 8; rank++ {
@@ -461,7 +463,7 @@ func pieceActivity(p *chess.Position, c chess.Color, full bool) (mg, eg int) {
 			}
 		}
 	}
-	if bishops >= 2 {
+	if bishops >= 2 && bishopColours[0] && bishopColours[1] {
 		mg += 30
 		eg += 45
 	}

@@ -6,6 +6,16 @@ import (
 	"go-satranc/internal/chess"
 )
 
+func TestBishopPairRequiresOppositeColours(t *testing.T) {
+	same := mustPosition(t, "6k1/8/8/8/8/4B3/8/2B1K3 w - - 0 1")
+	opposite := mustPosition(t, "6k1/8/8/8/8/5B2/8/2B1K3 w - - 0 1")
+	sameMG, _ := pieceActivity(&same, chess.White, false)
+	oppMG, _ := pieceActivity(&opposite, chess.White, false)
+	if oppMG <= sameMG {
+		t.Fatalf("same-colour bishops scored as a pair: same=%d opposite=%d", sameMG, oppMG)
+	}
+}
+
 func TestPawnStructureFeatures(t *testing.T) {
 	passed := mustPosition(t, "4k3/8/8/3P4/8/8/8/4K3 w - - 0 1")
 	blocked := mustPosition(t, "4k3/3p4/8/3P4/8/8/8/4K3 w - - 0 1")

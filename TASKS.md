@@ -939,12 +939,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-55
-- **Task ID / Phase:** V21-55 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-55 / 10 · **Status:** DONE
 - **Title:** Correct bishop-pair colour detection and remove dead evaluation helper.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/evaluate.go`, `internal/ai/positional_test.go`
 - **Audit findings:** AI-E-02, AI-E-03, AI-E-05 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `8789b91`
 - **Regression tests first:** two same-colour bishops receive no pair bonus; king receives no centre-occupation bonus.
 - **Acceptance criteria:** match harness shows no regression; dead `evaluateFast` removed.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestBishopPair|TestPositional' -count=1 -v`; harness
