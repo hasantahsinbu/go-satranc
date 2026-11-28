@@ -7,6 +7,13 @@ import (
 	"go-satranc/internal/chess"
 )
 
+// searchRand is injectable so match runs are reproducible. Production uses a
+// fixed seed; callers that need variety may reseed explicitly.
+var searchRand = rand.New(rand.NewSource(1))
+
+// SetSearchSeed resets the engine's deterministic random source.
+func SetSearchSeed(seed int64) { searchRand = rand.New(rand.NewSource(seed)) }
+
 // IterativeDeepening runs alpha-beta search one depth at a time, returning the
 // best move from the last fully completed iteration. It checks deadline and
 // cancellation at every node so bullet (1+0) searches never overrun clocks.
@@ -135,8 +142,8 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		}
 	}
 
-	if cfg.Randomness > 0 && rand.Float64() < cfg.Randomness {
-		best = moves[rand.Intn(len(moves))]
+	if cfg.Randomness > 0 && searchRand.Float64() < cfg.Randomness {
+		best = moves[searchRand.Intn(len(moves))]
 	}
 	return SearchResult{Move: best, Score: bestScore, Depth: finishedDepth, Nodes: s.nodes}
 }

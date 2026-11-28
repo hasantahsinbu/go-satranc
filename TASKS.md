@@ -645,12 +645,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 9 — Testing, fuzzing, benchmarks and match harness
 
 ### V21-37
-- **Task ID / Phase:** V21-37 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-37 / 9 · **Status:** DONE
 - **Title:** Build a deterministic engine-vs-engine match harness.
 - **Priority / Complexity:** High / Large
 - **Dependencies:** none
 - **Target files:** `internal/ai/match_harness.go` (NEW), `internal/ai/match_harness_test.go` (NEW), `cmd/match/main.go` (NEW), `internal/ai/search_id.go` (seeded RNG injection)
 - **Audit findings:** AI-S-11 (SOURCE-VERIFIED); no harness exists
+- **Evidence / Commit:** SOURCE-VERIFIED · `cd00709`
 - **Regression tests first:** fixed-node replay of one opening with alternating colours yields identical WDL twice; seeded RNG removes nondeterminism.
 - **Acceptance criteria:** fixed-node and fixed-time modes; opening rotation; colour balance; WDL, score %, confidence interval, declared N, SPRT, NPS, depth, timeouts, illegal moves, termination reasons, PGN output.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run TestMatchHarness -count=1 -v`; `CGO_ENABLED=0 go run ./cmd/match --help`
