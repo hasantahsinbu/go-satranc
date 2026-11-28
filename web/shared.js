@@ -1085,8 +1085,16 @@
     if(Math.abs(pc)===6&&(m.to[0]==='g'||m.to[0]==='c')&&
        (m.from[1]==='1'||m.from[1]==='8')){
       const base=m.from[1]==='1'?0:56;
-      const rookFile=m.to[0]==='g'?7:0;
-      board[base+rookFile]=0;
+      const kingFile=m.from.charCodeAt(0)-97;
+      // Chess960 rooks do not necessarily start on a/h files: locate the real
+      // castling rook on the king's rank instead of assuming its file.
+      let rookSq=-1;
+      if(m.to[0]==='g'){
+        for(let f=kingFile+1;f<8;f++) if(board[base+f]===sign*4){rookSq=base+f;break;}
+      }else{
+        for(let f=kingFile-1;f>=0;f--) if(board[base+f]===sign*4){rookSq=base+f;break;}
+      }
+      if(rookSq>=0) board[rookSq]=0;
       board[base+(m.to[0]==='g'?5:3)]=sign*4;
     }
     let placed=pc;

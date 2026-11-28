@@ -571,12 +571,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-33
-- **Task ID / Phase:** V21-33 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-33 / 8 · **Status:** DONE
 - **Title:** Fix Chess960 premove ghost-board rook placement.
 - **Priority / Complexity:** Low / Small
 - **Dependencies:** none
 - **Target files:** `web/shared.js`, `scripts/chess960_premove_smoke.js` (NEW)
 - **Audit findings:** FE-15 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `5c308ad`
 - **Regression tests first:** VM test with a non-a/h rook start asserts the ghost board uses the real rook square.
 - **Acceptance criteria:** no transient wrong rook display; standard chess unchanged.
 - **Validation commands:** `node --check web/shared.js`; `node scripts/chess960_premove_smoke.js`
