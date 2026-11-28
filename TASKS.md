@@ -810,12 +810,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 10 — Engine strength and analysis intelligence
 
 ### V21-47
-- **Task ID / Phase:** V21-47 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-47 / 10 · **Status:** DONE
 - **Title:** Correct piece-square table indexing.
 - **Priority / Complexity:** High / Small
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/evaluate.go`, `internal/ai/evaluation_test.go`, `internal/ai/positional_test.go`
 - **Audit findings:** ENG-01 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `02b7270`
 - **Regression tests first:** `pstIndex(e2,White)==12`, `pstIndex(e7,Black)==12`, `pstIndex(e1,White)==4`, `pstIndex(e8,Black)==4`, `Evaluate(e4 pawn)>Evaluate(e3 pawn)`.
 - **Acceptance criteria:** match harness shows no regression; weights not retuned without evidence.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestPST' -count=1 -v`; harness before/after

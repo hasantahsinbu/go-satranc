@@ -6,6 +6,41 @@ import (
 	"go-satranc/internal/chess"
 )
 
+func TestPSTIndexMatchesAuthoredLayout(t *testing.T) {
+	cases := []struct {
+		name  string
+		sq    chess.Square
+		color chess.Color
+		want  int
+	}{
+		{"white e2", chess.ParseSquare("e2"), chess.White, 12},
+		{"black e7", chess.ParseSquare("e7"), chess.Black, 12},
+		{"white e1", chess.ParseSquare("e1"), chess.White, 4},
+		{"black e8", chess.ParseSquare("e8"), chess.Black, 4},
+	}
+	for _, tc := range cases {
+		if got := pstIndex(tc.sq, tc.color); got != tc.want {
+			t.Errorf("%s: pstIndex = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	withPawn := func(square string) chess.Position {
+		p, err := chess.FromFEN("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = square
+		return p
+	}
+	advanced, backward := withPawn("e4"), withPawn("e3")
+	advanced.Board[chess.ParseSquare("e4")] = chess.WP
+	advanced.Board[chess.ParseSquare("e2")] = 0
+	backward.Board[chess.ParseSquare("e3")] = chess.WP
+	backward.Board[chess.ParseSquare("e2")] = 0
+	if Evaluate(&advanced) <= Evaluate(&backward) {
+		t.Fatal("pawn advancement is not monotonic after PST correction")
+	}
+}
+
 func TestEvaluatePositionPerspective(t *testing.T) {
 	start := chess.NewGame()
 	if ev := EvaluatePosition(&start); ev.Centipawns != 0 || ev.Mate != 0 {

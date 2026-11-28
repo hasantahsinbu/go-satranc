@@ -107,7 +107,7 @@ func pieceValue(pc chess.Piece) int {
 
 func pstIndex(sq chess.Square, color chess.Color) int {
 	file, rank := sq&7, sq>>4
-	idx := (7-int(rank))*8 + int(file)
+	idx := int(rank)*8 + int(file)
 	if color == chess.Black {
 		idx ^= 56
 	}
