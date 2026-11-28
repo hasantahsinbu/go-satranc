@@ -364,7 +364,7 @@ func (g *Game) checkGameEnd() {
 	if chess.ClaimableFiftyMove(&g.pos) {
 		g.claimableReason = "fifty-move rule"
 	}
-	if !g.pos.IsKOTH() && chess.InsufficientMaterial(&g.pos) {
+	if g.pos.IsStandardChess() && chess.InsufficientMaterial(&g.pos) {
 		g.finish(chess.Draw("insufficient material"))
 	}
 }

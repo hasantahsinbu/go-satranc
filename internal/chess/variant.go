@@ -200,6 +200,12 @@ func castleRight(c Color, kingSide bool) uint8 {
 }
 
 // IsChess960 reports whether the position uses Fischer Random rules.
+// IsStandardChess reports variants that use a dead-material rule. Chess960 and
+// Atomic share it (bare kings cannot win); Three-Check and KOTH are live.
+func (p *Position) IsStandardChess() bool {
+	return p.Variant == "" || p.Variant == string(VariantStandard) || p.IsChess960() || p.IsAtomic()
+}
+
 func (p *Position) IsChess960() bool { return p.Variant == string(VariantChess960) }
 
 // IsThreeCheck reports whether the position uses Three-Check rules.

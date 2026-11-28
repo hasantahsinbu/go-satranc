@@ -54,7 +54,17 @@ func InsufficientMaterial(p *Position) bool {
 		}
 	}
 	for c := 0; c < 2; c++ {
-		if knights[c] > 1 || bishops[c] > 1 {
+		if knights[c] > 1 {
+			return false
+		}
+		// Multiple bishops are only live when they cover both square colours.
+		colours := 0
+		for _, present := range bishopSquares[c] {
+			if present {
+				colours++
+			}
+		}
+		if colours > 1 {
 			return false
 		}
 	}

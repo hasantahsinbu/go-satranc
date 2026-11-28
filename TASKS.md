@@ -335,12 +335,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-19
-- **Task ID / Phase:** V21-19 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-19 / 8 · **Status:** DONE
 - **Title:** Correct dead-position detection and scope it to standard chess.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `internal/chess/status.go`, `internal/ai/search.go`, `internal/chess/regression_test.go`, `internal/ai/variant_terminal_test.go`
 - **Audit findings:** CH-08, AI-S-05 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `1171115`
 - **Regression tests first:** K+B+B same-colour → insufficient; K+N vs K in Three-Check → live; KOTH bare kings → live.
 - **Acceptance criteria:** all consumers use the shared rule; variant terminal wins unaffected.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess ./internal/ai -run 'TestInsufficient|TestVariantTerminal' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
