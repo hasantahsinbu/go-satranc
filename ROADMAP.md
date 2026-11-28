@@ -1,602 +1,684 @@
-# Go Chess Platform 2.0 — Development Roadmap
+# go-satranc — Master Engineering Audit, Architecture Review & v2.1 Roadmap
 
-Revision: 2. Planning document only. Creating/revising this document did not modify application source files.
-
-## Evidence and change-control labels
-
-- `[S]` **Source-inspection finding** — observed in source; not reproduced at runtime during the audit.
-- `[R]` **Runtime-confirmed** — reproduced by a test, race detector, browser session, or benchmark.
-- `[A]` **Assumption/recommendation** — design proposal; not a claim about current behavior.
-
-At the time of this revision, the arena/series concurrency findings are `[S]`, not `[R]`. The race detector was not run successfully in this environment (cgo headers unavailable), and no race report exists yet. A task must not label a race runtime-confirmed until `go test -race` reproduces or validates it.
-
-## Change constraints
-
-- Preserve existing HTTP API shapes and frontend behavior unless the task explicitly states an intentional API/UI change.
-- Do not introduce SQLite, PostgreSQL, NNUE, Syzygy/tablebases, or any new module dependency without an explicit approved architecture decision record (ADR).
-- Engine work must remain independently developed. No external engine replacement.
-- Every Critical bug fix requires a regression test written before or alongside the implementation.
-- Every independently testable task ends with the checkpoint protocol below.
-- Commits must be small and reviewable. Do not combine unrelated fixes.
-- Update `ROADMAP.md` and `TASKS.md` at every checkpoint.
-
-## Checkpoint protocol (after every independently testable task)
-
-1. Run the task-specific regression test(s), including the new test for Critical fixes.
-2. Run `go test ./...`.
-3. Run `go vet ./...`.
-4. Review the diff: `git diff --check`, `git diff --stat`, and `git diff`.
-5. Update task status, evidence label, commit hash, and notes in `ROADMAP.md` and `TASKS.md`.
-6. Commit only that task's changes with a focused message such as `fix(server): harden arena host authorization` or `fix(chess): correct draw precedence`.
-7. For frontend tasks, additionally run `node --check` on affected JS and the static asset/DOM audit.
-8. For concurrency tasks, run the targeted `go test -race` test in CI and record the result before changing the evidence label to `[R]`.
+Revision 4 (evidence-based re-baseline). Date: 2026-11-28. Audit target: repository at HEAD `b6428a3cd0f38f7568d01fcd1a3b3b1a6a5e0a16`, branch `master`. This revision supersedes the earlier uncommitted draft; every finding below was re-checked against the source at HEAD, and every CONFIRMED label is backed by a reproduction executed during this audit. Only `ROADMAP.md` and `TASKS.md` were modified. No application source, test, configuration, data, dependency, binary or README was changed. No Phase 8–13 task was implemented. No release tag was created and no remote was pushed.
 
 ---
 
-## 1. Executive Summary
+## 1. Project status and version
 
-This repository is already a substantial chess platform: a standard-library-only Go server, an independently written engine, five variants, multiplayer rooms, SSE/Ably realtime sync, tournaments, puzzle/training features, a branching analysis board, and a seven-page frontend. It is not a prototype.
+| Item | Observed value (this audit) |
+|---|---|
+| Branch | `master` |
+| HEAD | `b6428a3cd0f38f7568d01fcd1a3b3b1a6a5e0a16` (`fix(auth): make logout immediate and stop serving stale account assets`, 2026-11-27) |
+| Tags | Only `v2.0.0.2` (lightweight tag object at `1bdee09cc9557c3c96ec94defce1aca0f3e27d88`, tagger 2026-11-27, message `go-satranc 2.0.0.2 - phase 0-7 complete`). No `v2.0.0` or `v2.0.0.1` tag exists in this checkout. |
+| Commits after tag | 11: `d77ac2e`, `09d2024`, `61fcb2d`, `c807d13`, `71839b0`, `82fce4e`, `ee2998f`, `290d43a`, `dd33163`, `da58460`, `b6428a3`. |
+| Post-tag content | Live runtime/CSP fixes; analysis classification and Turkish SAN fixes; training/graph/puzzle flow; endgame and archive rendering; dedicated `/account`; three sequential logout-UI fixes. |
+| Working tree at audit start | `M ROADMAP.md`, `M TASKS.md`, `?? promt1.txt`. The two Markdown modifications were a prior, incomplete audit draft; they were preserved as a hypothesis list and re-verified. `promt1.txt` is the instruction file and was not staged. |
+| Go / Node / OS | go1.26.8 linux/arm64; node v22.22.1; Linux 6.17.0-PRoot-Distro aarch64. `go.mod` declares module `go-satranc` with no requirements. |
 
-The highest-value work is correctness, concurrency safety, early security mitigation, persistence, and maintainability:
-
-- `[S]` Correctness gaps: draw precedence, no 75-move rule, no repetition-aware search, missing claimable-draw semantics, Chess960 analysis FEN handling, no PGN import in Go.
-- `[S]` Concurrency risks: arena `Status` and `pair.Finished` unsynchronized access, non-atomic Bo3/Bo5 transition; timeouts bypass result bookkeeping. These are source-inspection findings, not runtime-confirmed races.
-- `[S]` Security gaps: client-asserted identity, host-action authorization bypass with empty `hostId`, leaked seat tokens in arena SSE, unauthenticated Ably token minting, no global rate limiting, no server session model.
-- `[S]` Architectural debt: `web/shared.js` is a 3,344-line IIFE loaded on every page; duplicated board/arrow/FEN/nav code; no README/CI; one benchmark; no frontend tests; no persistence layer.
-- The engine roadmap must remain independent: no Stockfish/external engine dependency; improvements require local match testing and benchmarks before adoption.
-
-Recommended strategy: CI/race harness and immediate security mitigations first, then critical correctness/concurrency fixes, then engine quality, persistence/auth, frontend modularization, analysis/training, competitive systems, and production hardening.
-
-Security sequencing was revised in this document:
-
-- **Phase 1:** immediate, low-regret mitigations — host authorization, token leakage, rate limiting, request-size limits, request cancellation, race reproduction.
-- **Phase 3:** full server-issued session/token migration after storage interfaces exist.
-- **Phase 7:** production hardening — security headers, audit logging, load testing, secret removal.
-
-Baseline measurements and race-detector results were not produced during the read-only audit; Phase 0 must record them before optimization or runtime-confirmation claims are accepted.
+**What constitutes 2.0.0:** operationally the phase 0–7 implementation frozen at `v2.0.0.2`. The 11 untagged post-tag commits are production fixes and are part of the v2.1 baseline. Prior roadmap claims of "no PGN import", "no PVS/aspiration", "no persistence", "no README", "no CI" are stale; the corresponding code now exists. The audit nevertheless found that several acceptance claims overstate behavior (SEC-04, RULE-01/02/03, ENG-01/02, FE-02/03).
 
 ---
 
-## 2. Current Architecture Map
+## 2. Audit methodology
 
-### Go backend
+1. Established exact Git state, tags, log and working-tree status before any conclusion.
+2. Produced a complete tracked-file inventory with `git ls-files` (150 Go files, 35 web files, 1 script, docs/CI/config) and classified each file (source, test, asset, config, doc, runtime data, binary, deprecated).
+3. Read every source file under `internal/chess/`, `internal/ai/`, `internal/server/`, `internal/storage/`, `internal/rating/`, `internal/matchmaking/`, `internal/realtime/`, all 35 web files, the single script, and all root/CI/docs files. Test files were inspected for coverage claims and target behavior; 45 server test files were read for coverage claims rather than line-by-line.
+4. Ran non-destructive baseline gates: `go test`, `go vet`, `go test -cover`, `go test -bench`, `go build` with `CGO_ENABLED=0`, `node --check` on all 26 tracked JS files, and a `go test -race` build attempt. No source was changed to make a gate pass.
+5. Ran the built binary on loopback only, with isolated `GO_SATRANC_DATA_DIR` values, to reproduce HTTP/SSE/authorization behavior. No destructive action was sent to the pre-existing runtime data or the pre-existing `./satranc` binary.
+6. Created temporary reproduction tests in an isolated copy at `/tmp/opencode/audit-copy` (never in the repository) for chess/engine/server rule findings, executed them, and recorded observed output. All temporary artifacts are removed at the end of the audit.
+7. Assigned exactly one evidence status per finding and re-checked line numbers immediately before writing this document.
 
-| Area | Files | Responsibility |
+---
+
+## 3. Audit coverage
+
+| Subsystem | Files discovered | Inspected fully | Partial | Excluded | Coverage |
+|---|---|---|---|---|---|
+| `internal/chess/` | 26 Go (15 source, 11 test) | 26 | 0 | 0 | 100% source + tests |
+| `internal/ai/` | 34 Go (12 source, 22 test) | 34 | 0 | 0 | 100% source + tests |
+| `internal/server/` | 75 Go (30 source, 45 test) | 30 source | 45 test files (coverage-claim reading) | 0 | 100% source; partial test-line audit |
+| `internal/storage/` | 4 Go | 4 | 0 | 0 | 100% |
+| `internal/rating/` | 2 Go | 2 | 0 | 0 | 100% |
+| `internal/matchmaking/` | 2 Go | 2 | 0 | 0 | 100% |
+| `internal/realtime/` | 4 Go | 4 | 0 | 0 | 100% |
+| `web/` | 35 (9 HTML, 25 JS, 1 CSS) | 35 | 0 | 0 | 100% |
+| `scripts/` | 1 JS | 1 | 0 | 0 | 100% |
+| Root/CI/docs | 12 (`main.go`, `main_test.go`, `release_hygiene_test.go`, `Makefile`, `ci.yml`, `README.md`, `go.mod`, `.gitignore`, docs, `.commandcode/*`) | 12 | 0 | 0 | 100% |
+| `data/events.jsonl` | 1 (765,262 bytes, untracked/ignored) | 0 | 0 | 1 | Runtime log; format covered through `internal/storage/file.go` |
+| `satranc` binary | 1 (7,536,802 bytes, ignored) | 0 | executed as black box | 1 internals | Generated artifact; not overwritten |
+
+No relevant source file was skipped. Coverage stopped only at binary internals, the untracked runtime log, and the local race-detector build (Section 9). These are declared exclusions, not silent skips.
+
+**Dead / duplicate / unreferenced material (source-verified, not deleted):** `web/editor.js`, `web/puzzles.js`, `web/settings.js` are 1–3-line duplicate stubs, unreferenced by HTML but embedded, routed, hashed, precached and asserted 200 by tests. `window.GSPages` is written by all nine `web/pages/*.js` and read nowhere. Dead JS chains: `renderAnalysisResult`/`runAnalysis`/`loadArchivedAnalysis`, `loadArchivedGame`, `refreshLobby` in `web/shared.js`; duplicate declarations in `web/analysis.js:651-670` vs `789-792`. Dead Go symbols: `Move.isZero`, `ChecksDelivered`, `IsKOTHCenter`, `evaluateFast`, `ttTotalFill`, `rating.Service`/`NewService`, `IndexHandler`, `newClock`, `ListSessionsForUser`.
+
+**Hidden global state:** Zobrist tables (`internal/chess/zobrist.go:3-46`), process-global TT + generation (`internal/ai/tt.go:36-40`), book/ECO caches with wall-clock RNG, puzzle verification cache, `globalChatLimiter`, `defaultEvaluator`, `ablyHTTPClient`, `webAssetFiles`/`pageRoutes`, and 27 module-level `let`s plus the `APP` facade (`web/shared.js:78`). No Go package import cycle was found; `RoomManager` game-over callback and `ArenaManager → RoomManager` are deliberate wiring.
+
+---
+
+## 4. Evidence classification
+
+- **CONFIRMED** — directly demonstrated in this audit by an executed test, benchmark or live HTTP reproduction; runtime detail is recorded.
+- **SOURCE-VERIFIED** — established by reading exact code; not dynamically reproduced.
+- **SUSPECTED** — plausible defect requiring additional testing; never upgraded without evidence.
+- **UNVERIFIED** — required evidence could not be obtained in this environment.
+- **NOT APPLICABLE** — feature/subsystem absent from this repository.
+
+A static race is never described as runtime-reproduced: `CGO_ENABLED=1 go test -race ./...` failed to build because cgo headers (`pthread.h`, `stdlib.h`, `stdint.h`, `errno.h`) are absent. Severity: **CRITICAL** (remote exploitation, unauthorized control, competitive-integrity corruption), **HIGH** (major authz weakness, incorrect results, serious availability risk), **MEDIUM** (functional/UX/performance defects), **LOW** (cosmetic, minor gaps), **INFO** (architectural observation).
+
+---
+
+## 5. Architecture map
+
+**Startup / shutdown (`main.go`):** creates `Manager`, opens `storage.FileStore`, restores games and arenas, starts three background workers (seat sweep, 1 Hz clock tick, room/arena janitor), builds `http.Server`, wraps the mux in `SecurityHeaders(Metrics().Middleware(mux))`, waits for SIGINT/SIGTERM, drains HTTP, stops workers and evaluator, then flushes durable state. No request read/write/idle timeouts or `MaxHeaderBytes` are configured.
+
+**HTTP routing (`internal/server/handlers.go:116-243`):** 60 `case` arms covering 61 distinct `/api/` path literals (one arm handles `/api/newgame` and `/api/new`), dispatched by a flat switch; JSON decoding uses `io.LimitReader` of 1 MiB and rejects trailing JSON. Only `/api/auth/me` and `/api/ratings/me` enforce a token; `/api/me` returns 200 even with an invalid cookie. Non-API routes: `/healthz`, `/puzzles.json`, `/manifest.json`, `/sw.js`, `/assets-manifest.json`, and nine embedded HTML pages with `.html` aliases (`internal/server/web.go:44-63`).
+
+**Game lifecycle:** `Manager.Create` → `newGame`/`newMultiplayerGame` → `applyMove` under `g.mu` → `checkGameEnd` → `persistLocked` → `finish`/`notifyGameOver`. Clocks are charged in `TickClocks` and `syncClock`; AI replies run in detached goroutines with generation invalidation.
+
+**Engine lifecycle:** `IterativeDeepening` (PVS + aspiration in `search_id.go`) → `searchCtx` with deadline/cancel, `repeats` map seeded from game history → `negamax`/`quiescence` → global TT with rule-aware keys → `SearchResult` from the last completed iteration. `AnalyzePosition` uses `searchMultiPV`; `evaluator.go` runs a two-worker deep-eval pool.
+
+**Clock lifecycle:** authoritative `Clock` fields under `g.mu`; `RoomManager.TickClocks` and `Manager.TickClocks` run on 1 Hz tickers; berserk halves the clock; gifts add 15 s. Board clocks are not transmitted as authoritative client state.
+
+**Multiplayer lifecycle:** `RoomManager` owns rooms; each `Room` owns `mu`, `Host`/`Guest` seats, `Spectators`, `Version`; lock order `Room.mu → Game.mu`, publish serialized by `publishMu`. `Broadcast` builds per-view snapshots; SSE handlers subscribe to the transport.
+
+**Tournament lifecycle:** `ArenaManager` owns arenas; formats are `arena` and circle-method `round_robin` only. No Swiss, Sonneborn-Berger or Buchholz. Leaderboard sorts score desc, then fewer games; streak bonus applies from the second consecutive win.
+
+**Session lifecycle:** PBKDF2-HMAC-SHA256 accounts, `SessionManager` (in-memory + store), cookie plus JSON-body token, no rotation/expiry sweep, one-token logout.
+
+**Persistence lifecycle:** append-only JSONL events plus atomic temp-file+rename snapshots; production `Flush` re-persists games/arenas but never calls `FileStore.Snapshot()`.
+
+**SSE / Ably event flow:** internal hub with 256-event replay ring and non-blocking publish (drops to full subscribers); Ably mirror transport with wildcard capability and no replay; `ModeFromEnv` defaults to `ably`.
+
+**Frontend initialization:** nine embedded HTML pages load `shared-shell.js`, `shared.css`, `shared.js`, a `pages/<page>.js` controller plus `core/*`, `board/render.js`, `analysis.js` as needed; `document.body.dataset.page` acts as an implicit router; `window.GS`/`GSBoard` facades hold mutable state.
+
+**IndexedDB:** `go-satranc-theme` v4 stores `settings`, `assets`, `games`, `ecoStats`, `puzzleRush`, `saved_analyses`.
+
+**Service worker:** version derived from SHA-256 of `webAssetFiles`; network-first for navigations and static assets, API requests bypass the SW; no explicit offline fallback beyond cached navigation.
+
+---
+
+## 6. Findings — CONFIRMED
+
+Every finding carries ID, severity, evidence, exact path/line range, component, explanation, trigger, impact, reproduction, existing coverage, corrective direction, dependencies and regression test.
+
+### SEC-01 — Tournament host privileges taken over from publicly disclosed `hostId`
+- **Severity / evidence:** CRITICAL / CONFIRMED (live HTTP).
+- **Location:** `internal/server/arena.go:405-445` (`UpdateSettings`), `448-485` (`HostAction`), `859-862` (`StateLocked`); `internal/server/arena_handlers.go:133-202`.
+- **Component:** tournament authorization.
+- **Explanation:** `UpdateSettings`/`HostAction` authorize only `req.HostID == a.HostID`; `a.HostID` is copied from an unauthenticated create request (`arena.go:281-292`) and published in every public arena state (`arena.go:867`). No session token is consulted.
+- **Trigger:** any anonymous caller reads `/api/arena/state?id=<id>`, copies `hostId`, and POSTs settings/actions with it.
+- **Impact:** rename, reconfigure, set password/format, kick players, force start/end — competitive-integrity corruption.
+- **Reproduction (executed):** POST `/api/tournaments` `{"playerId":"victim-host",...}` → id `m6vzd5`; GET state → `hostId:"victim-host"`; POST `/tournaments/m6vzd5/settings` with `hostId:"foreign-attacker"` → **403**; with `hostId:"victim-host"` → **200**, `name:"TAKEN OVER"`.
+- **Existing coverage:** `arena_authz_test.go:9-48` codifies body `hostId` as the authority; no disclosure/session-binding test.
+- **Corrective direction:** bind host role to a server-issued authenticated identity stored at creation; remove `hostId` from request bodies and public DTOs; reject empty values.
+- **Dependencies:** `SessionManager`, `AccountService`, host-control UI (`web/shared.js:2309-2340`).
+- **Regression test:** create with session token; missing/forged/foreign token → 403; public state contains no usable host credential.
+
+### SEC-02 — Room seats reclaimable and act-able with client-supplied `clientId`, no token
+- **Severity / evidence:** CRITICAL / CONFIRMED (live HTTP).
+- **Location:** `internal/server/room.go:163-221` (`CreateWithVisibility`/`Join`), `285-296` (`seatOfLocked`), `298-323` (`Start`), `326-477`; `internal/server/session.go:87-115` (`AuthorizeSeat`, token `""` → `true` at 101-103); `internal/server/room_handlers.go:80-152`.
+- **Component:** room seats and authorization.
+- **Explanation:** host seat ID is `"host-" + realtime.RoomID()`, a separate random token from the room ID. `Join(roomID, clientID)` reclaims the host seat when `clientID` equals `room.Host.ID`, with no token, and the HTTP response returns that seat's existing `seatToken`. Browsers send no session token for room calls, so `AuthorizeSeat` returns true.
+- **Trigger:** know the host client ID (returned at creation, present in state/SSE/arena pairing) and POST join/action with it.
+- **Impact:** full game takeover — move as victim, resign, gift time, start, forge host privileges.
+- **Reproduction (executed):** create public room → `roomId=g6y2pd`, `clientId=host-ehectz`, `seatToken=3bcfbeaadc91be6e33affa3dbf949956478e`; POST `/api/room/join` with only `clientId:"host-ehectz"` → **200** with identical `seatToken`; POST `/api/room/action` with only that `clientId` and `action:"resign"` → **200**.
+- **Existing coverage:** `session_test.go:10-34` asserts the token-less legacy path is intended; no negative test for ID-only reclaim.
+- **Corrective direction:** remove token-less `AuthorizeSeat` or time-box it behind a flag; never return an existing seat token from unauthenticated `Join`; require seat tokens for `Start`, `Signal`, `Leave`, `GiftTime`, `Chat`, `Berserk`; use ≥128-bit seat IDs.
+- **Dependencies:** all room handlers; `web/shared.js:2116,2757-2786,3099-3108`.
+- **Regression test:** foreign/guessed ID join rejected; unauthenticated reclaim → 403; foreign ID cannot act even if it matches a visible ID.
+
+### SEC-03 — Unauthenticated Ably token grants wildcard access to every room
+- **Severity / evidence:** HIGH / CONFIRMED (live HTTP).
+- **Location:** `internal/server/room_handlers.go:24-37`; `internal/realtime/realtime.go:257-283` (capability at 272, TTL at 274).
+- **Component:** realtime token minting.
+- **Explanation:** `/api/ably-token` requires only a configured server key; the caller controls `clientId`. `CreateTokenRequest` signs `{"room:*":["subscribe","publish","presence"]}` with a 1-hour TTL. No session, seat or room scope is checked.
+- **Trigger:** GET `/api/ably-token?clientId=<victim>` and use the token on any `room:<id>` channel.
+- **Impact:** spectating private games, forged `state`/`chat` events, presence spoofing, client impersonation.
+- **Reproduction (executed):** binary with `ABLY_API_KEY=auditApp.auditKey:auditSecret`; GET token → `capability:"{\"room:*\":[\"subscribe\",\"publish\",\"presence\"]}"`, `ttl:3600000`, `clientId:"victim-player"`.
+- **Existing coverage:** `token_leak_test.go:56-78` checks a query-supplied key is ignored; `room_api_test.go:78-86` checks MAC, not scope.
+- **Corrective direction:** per-room, per-role capabilities; spectators read-only; bind `clientId` to a validated session/seat; shorten TTL; authenticate the endpoint.
+- **Dependencies:** Ably channel names in `arena.go`, frontend token fetch (`web/shared.js:171-180`).
+- **Regression test:** capability scoped to room and role; unauthenticated caller cannot obtain a foreign-room token; spectator token has no publish.
+
+### SEC-04 — All SSE streams return HTTP 500 in the live binary (middleware drops `http.Flusher`)
+- **Severity / evidence:** CRITICAL / CONFIRMED (live HTTP).
+- **Location:** `internal/server/observability.go:40-57` (`countedResponse`), `59-80` (`Middleware`); `main.go:153`; SSE handlers `internal/server/room_handlers.go:232-236,291-295`, `internal/server/arena_handlers.go:96-100`.
+- **Component:** HTTP middleware / SSE.
+- **Explanation:** `countedResponse` embeds `http.ResponseWriter` but does not implement `http.Flusher`. Because `Metrics().Middleware` wraps the mux, every SSE handler's `w.(http.Flusher)` assertion fails and returns `500 "streaming unsupported"`. `httptest.NewRecorder` implements `Flusher`, so unit tests pass while the real server cannot stream at all.
+- **Trigger:** any GET to `/api/rooms/{id}/stream`, `/api/room/events`, `/api/arena/events` on the live binary.
+- **Impact:** multiplayer and tournament realtime delivery is non-functional in every mode, including the Ably fallback stream.
+- **Reproduction (executed):** live internal-mode server, fresh public room `g6y2pd`; both SSE paths → **500**, body `streaming unsupported\n`.
+- **Existing coverage:** `room_api_test.go:96-165` uses `httptest` and checks headers/lifecycle only; `observability_test.go` checks counters, not interface forwarding.
+- **Corrective direction:** forward `Flush()` (and `Hijacker`/`Pusher`/`ResponseController` as needed), or apply metrics without wrapping the writer. Add a real `httptest.NewServer` regression test.
+- **Dependencies:** `main.go` wrapper chain; all SSE handlers.
+- **Regression test:** start `httptest.NewServer(newHandler(...))`, GET an SSE route, assert 200, `text/event-stream`, and a `hello`/`: connected` frame; assert metrics still increment.
+
+### SEC-05 — `/api/analyze` is an unbounded synchronous CPU-exhaustion surface
+- **Severity / evidence:** HIGH / CONFIRMED (live HTTP).
+- **Location:** `internal/server/analysis.go:411-422,426-559` (budget clamp 455-457, token cap 458, per-ply searches 483-508); `internal/server/mistakes.go:22-55`; `internal/server/rate_limit.go`.
+- **Component:** analysis API / availability.
+- **Explanation:** each ply performs up to four engine calls with a clamped ≤500 ms budget on the request goroutine, with no worker pool or total per-request cap. Worst case ≈ 400 × 4 × 500 ms ≈ 800 s CPU per request.
+- **Trigger:** POST `/api/analyze` with many plies and `budgetMs:500`.
+- **Impact:** CPU exhaustion / denial of service; concurrent requests can saturate all cores.
+- **Reproduction (executed):** 3 moves at `budgetMs:500` → **6.061 s** wall time (2.329 s CPU-equivalent budget); same 3 moves at 25 ms → **0.328 s**; 40 moves at 500 ms exceeded an 8 s client timeout.
+- **Existing coverage:** `feature_batch_b_test.go:9-27`, `cancellation_test.go:13-39` (pre-cancelled context only), `mistakes_test.go:23-91`; no worst-case timing test.
+- **Corrective direction:** cap total per-request CPU/wall budget; reduce max plies; route through the bounded `Evaluator` pool or a semaphore; check `r.Context()` between plies.
+- **Dependencies:** `internal/server/evaluator.go`, `ai.AnalyzePositionWithCancel`, rate limiter.
+- **Regression test:** worst-case request completes under a fixed deadline or is rejected 413/429; N concurrent requests bounded.
+
+### SEC-06 — Default realtime transport contradicts documented default
+- **Severity / evidence:** MEDIUM / CONFIRMED (runtime + source).
+- **Location:** `internal/realtime/realtime.go:57-62` (`ModeFromEnv`); `README.md:69`.
+- **Explanation:** `ModeFromEnv` returns `ably` for any value other than `internal`; README says `internal (default)`.
+- **Trigger:** start the binary without `TRANSPORT_MODE`.
+- **Impact:** operators expecting internal-only deployment get Ably mirroring; combined with SEC-03, a key alone exposes wildcard channels.
+- **Reproduction (executed):** without the variable the binary logged `transport=ably`; with `TRANSPORT_MODE=internal` it logged `transport=internal`; README line 69 states `internal` is default.
+- **Existing coverage:** none for default value.
+- **Corrective direction:** pick one default, align code and README, and fail closed when `ABLY_API_KEY` is absent in ably mode.
+- **Dependencies:** `internal/realtime/realtime.go`, `README.md`.
+- **Regression test:** assert `ModeFromEnv("")` equals the chosen default and that README text agrees.
+
+### RULE-01 — Atomic chess reports false check for adjacent kings
+- **Severity / evidence:** HIGH / CONFIRMED (isolated test).
+- **Location:** `internal/chess/attack.go:32-38` (king-offset loop), `74-81` (`InCheck`); consumers `movegen.go:80-98,141-177`, `movegen_960.go:46-76`, `notation.go:66-74`, `fenvalidate.go`.
+- **Component:** chess rules / atomic variant.
+- **Explanation:** `IsSquareAttacked` unconditionally treats the enemy king as an attacker. In atomic chess adjacent kings are legal and do not give check (capturing would explode the capturer).
+- **Trigger:** any atomic position with connected kings.
+- **Impact:** false checkmate/stalemate, forbidden king moves, spurious SAN `+/#`, rejection of legal FENs, corrupted AI evaluation.
+- **Reproduction (executed):** isolated test `FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1 +atomic")` → `InCheck == true`.
+- **Existing coverage:** `atomic_test.go:19-99` covers explosions and king-capture ban; no adjacent-kings case.
+- **Corrective direction:** make attack detection variant-aware; skip king-as-attacker for atomic and suppress direct checks while kings are adjacent.
+- **Dependencies:** every `InCheck` call site; standard behavior behind a wrapper.
+- **Regression test:** assert `!InCheck` for connected-king atomic FENs, legal adjacency move, no `+/#`, FEN accepted; retain mate detection when kings are not adjacent.
+
+### RULE-02 — Atomic "king explosion overrides check" is not implemented
+- **Severity / evidence:** HIGH / CONFIRMED (isolated test).
+- **Location:** `internal/chess/movegen.go:180-197` (legality filter, `safe := !IsSquareAttacked(...)` at 187); `internal/chess/makemove.go:163-175`; `internal/chess/types.go:146` (`Undo.kingExploded`, written but never read); `internal/chess/atomic.go:32-53`.
+- **Component:** chess rules / atomic variant.
+- **Explanation:** legality is computed only as "own king not attacked". The winning capture that explodes the opponent king while the mover remains in check is filtered out; `Undo.kingExploded` is recorded but never consulted.
+- **Reproduction (executed):** FEN `4k3/3p4/8/8/8/8/4r3/3RK3 w - - 0 1 +atomic`: `InCheck=true`; `d1d7` absent from `GenerateLegalMoves`; direct `MakeMove` sets `kingExploded=-1` and `AtomicWinner=White`.
+- **Impact:** the only winning move is unavailable; the player is forced into loss/draw; the AI inherits the error.
+- **Existing coverage:** `atomic_test.go` has no check-override case.
+- **Corrective direction:** treat a move as safe when `u.kingExploded == mover.Opponent()`, regardless of own-king attack; keep self-explosion rejection.
+- **Dependencies:** `Undo.kingExploded`, server move validation.
+- **Regression test:** winning capture is generated and `AtomicWinner` reports the mover after `MakeMove`.
+
+### RULE-03 — Threefold repetition declared automatically at the third occurrence
+- **Severity / evidence:** HIGH / CONFIRMED (isolated test).
+- **Location:** `internal/chess/status.go:3-10`; `internal/server/game.go:320-358` (`g.hashes[hash] >= 3` at 350).
+- **Component:** FIDE draw semantics.
+- **Explanation:** `status.go` exposes claimable-50 and automatic-75 helpers but no threefold/fivefold distinction. The server unconditionally draws at the third occurrence; FIDE treats threefold as claimable and fivefold as automatic, and no claim endpoint exists.
+- **Reproduction (executed):** isolated multiplayer game, knight-shuffle cycle `g1f3 g8f6 f3g1 f6g8` repeated: after 8 plies the third occurrence of the start position set `status="draw"`, `reason="threefold repetition"`.
+- **Impact:** games end earlier than FIDE allows; players lose the option to continue; rule semantics are undocumented per mode.
+- **Existing coverage:** `internal/server/draw_rules_test.go:8-75` covers mate at halfmove 100, automatic 75-move and 50-move non-automatic; no threefold/fivefold test.
+- **Corrective direction:** add `ClaimableThreefold`/`AutomaticFivefold`; auto-draw at ≥5; add claim endpoint for 3 and 50; document per-mode rules; keep checkmate precedence.
+- **Dependencies:** `g.hashes` seeding/increment, AI history (`game.go:432-435`).
+- **Regression test:** third occurrence stays playing; fifth draws with `fivefold`; claim endpoint draws at third.
+
+### RULE-04 — Chess960 castling omitted when king already occupies its destination square
+- **Severity / evidence:** MEDIUM / CONFIRMED (isolated test).
+- **Location:** `internal/chess/movegen_960.go:6-42` (`addCastles960`), `46-76` (`chess960CastleClear`, `step` at 63).
+- **Component:** Chess960 move generation.
+- **Explanation:** when `fileOf(kingTo) == fileOf(kingSq)`, `step` defaults to `+1` and the loop starts at `kingSq+1`, never reaches `kingTo`, and returns false at `f>7`. The castle is silently omitted.
+- **Reproduction (executed):** FEN `4k3/8/8/8/8/8/8/6KR w H - 0 1` → variant `chess960`, king g1, rook h1; `GenerateLegalMoves` produced **0** castle moves.
+- **Existing coverage:** `castle960_overlap_test.go:81-110` loops all 960 starts but only validates castles that were generated; never asserts an expected count.
+- **Corrective direction:** skip the king-path loop when `kingSq == kingTo`; otherwise iterate inclusive min/max file bounds.
+- **Dependencies:** `addCastleRookSquares` (`makemove.go:6-29`), unmake castle branch (`makemove.go:232-241`).
+- **Regression test:** assert a `From==To==g1` castle is generated and make/unmake restores FEN and hash; mirror c1/c8/g8.
+
+### RULE-05 — PGN import rejects NAG tokens
+- **Severity / evidence:** MEDIUM / CONFIRMED (isolated test).
+- **Location:** `internal/chess/pgn.go:75-108` (token loop at 93-108).
+- **Component:** PGN import.
+- **Explanation:** `%`, results and move-number tokens are skipped; `$1`-style NAGs are not and reach `findSANMove`, failing import. `stripPGNAnnotations` does not strip them.
+- **Reproduction (executed):** `ParsePGN("1. e4 $1 e5 $2")` → `illegal PGN move "$1" at ply 2`, 1 move imported.
+- **Corrective direction:** skip `^\$\d+$` and `[!?]`-only tokens; optionally record NAGs.
+- **Regression test:** table test including `1. e4 $1 e5 $2 Nf3!?`.
+
+### RULE-06 — PGN import rejects compact black-move notation `1...e5`
+- **Severity / evidence:** MEDIUM / CONFIRMED (isolated test).
+- **Location:** `internal/chess/pgn.go:97-107`.
+- **Explanation:** the parser strips through the first dot and then one leading dot: `1...e5` → `.e5`, which fails SAN matching. Spaced form `1... e5` works.
+- **Reproduction (executed):** `ParsePGN("1.e4 1...e5")` → `illegal PGN move ".e5" at ply 2`; `ParsePGN("1.e4 1... e5")` imported 2 moves.
+- **Corrective direction:** use `^\d+(\.\.\.|\.)\s*` or `strings.TrimLeft(rest, ".")`.
+- **Regression test:** table test for `1...e5`, `12...Qxd5`, `1.e4 e5`.
+
+### ENG-01 — Piece-square tables applied vertically inverted relative to documented indexing
+- **Severity / evidence:** HIGH / CONFIRMED (index mismatch); strength impact SUSPECTED without match evidence.
+- **Location:** `internal/ai/evaluate.go:5` (documented a1=0 layout), `8-79` (tables), `108-114` (`pstIndex`), `504-506` (lookup).
+- **Explanation:** the comment says index 8..15 is rank 2, but `pstIndex` computes `(7-rank)*8+file`. White pawn e2 maps to 52 (`pawnMG[52] = -20`) instead of 12 (`pawnMG[12] = 50`); white king e1 maps to 60 instead of 4. Advancement becomes non-monotonic.
+- **Reproduction (executed):** isolated test: `pstIndex(e2,White)=52` (want 12), `pstIndex(e7,Black)=52`, `pstIndex(e1,White)=60` (want 4), `pstIndex(e8,Black)=60`.
+- **Impact:** positional/king-safety/pawn-structure judgment inverted relative to authored tables; no color bias, so existing tests pass.
+- **Existing coverage:** `evaluation_test.go:9-26`, `positional_test.go:9-61` — no PST index test.
+- **Corrective direction:** use `rank*8+file` with `^56` mirror for Black; re-tune weights only with match evidence.
+- **Dependencies:** `tableFor`, all PST arrays, tapered loop, engine match harness.
+- **Regression test:** the four index assertions plus monotonic test `Evaluate(pawn e4) > Evaluate(pawn e3)`.
+
+### ENG-02 — MultiPV lines reversed for Black-to-move positions
+- **Severity / evidence:** HIGH / CONFIRMED (isolated test).
+- **Location:** `internal/ai/analysis.go:114,138,191-205`; `internal/ai/evaluation.go:26-31` (`FromScore`).
+- **Explanation:** candidates are sorted by side-to-move negamax score, then converted with `FromScore(c.score, p.STM)`, which negates for Black. Returned `Lines` are therefore ascending in White-POV score and `EvalCp = lines[0].ScoreCp` is the worst line for White.
+- **Reproduction (executed):** FEN `r3k2r/ppp2ppp/2n5/3pp3/8/2N5/PPP2PPP/R3K2R b KQkq - 0 1`, multiPV=3 → scores `[-269, -263, -249]`, `EvalCp=-269`.
+- **Impact:** "best line" label, eval bar and gap computation use the wrong candidate.
+- **Existing coverage:** `analysis_multipv_test.go:70-86` tests descending order only from the White-to-move start position.
+- **Corrective direction:** sort converted `CandidateLine`s by `ScoreCp` descending (mate-aware comparator); derive `EvalCp` from the sorted head.
+- **Dependencies:** `FromScore`, `handleAnalyzePosition`, frontend arrows.
+- **Regression test:** Black-to-move FEN with three distinct moves; assert non-increasing `ScoreCp` and `Lines[0].Move == SearchDetailed` best move.
+
+---
+
+## 7. Findings — SOURCE-VERIFIED
+
+All findings in this section were established by source inspection only. Evidence status is SOURCE-VERIFIED unless a row explicitly says SUSPECTED; no row is claimed runtime-reproduced.
+
+### 7.1 Chess core and variants (`internal/chess/`)
+
+| ID | Sev | Location / component | Explanation · trigger · impact | Existing coverage | Corrective direction · dependencies · regression test |
+|---|---|---|---|---|---|
+| CH-03 | HIGH (SUSPECTED) | `atomic.go:40-52` (`applyAtomic` early return), `62-74` (`AtomicWinner`) | A blast can contain both kings; the early return nullifies only the first, so a draw is unrepresentable and a decisive win may be reported. Reachability through a legal self-preserving capture was not proven. | None. | Nullify both kings and add explicit draw terminal. Deps: `VariantWinner`, `server/game.go:328-331`. Test: dual-king blast → draw. |
+| CH-05 | LOW | `makemove.go:64-69,131-134,150-154` | Castle capture guard excludes landing on own rook but not own king; crafted `From==To` castle can record own king as `u.Captured`. Not reachable through legal movegen. | `castle960_overlap_test.go:18-77`. | Exclude own pieces from castle capture detection. Test: direct `MakeMove` overlapping castle → `Captured==Empty`. |
+| CH-08 | MEDIUM | `status.go:26-64` (`InsufficientMaterial`) | `bishops[c] > 1` returns "live" before the same-colour-square check, so K+B+B vs K with both bishops on one colour square is never declared dead; no variant awareness. Trigger: `K+2 same-colour bishops vs K`; impact: dead positions continue. | `regression_test.go:8-30`. | Explicit dead-position table including same-colour multiple bishops and variant rules. Deps: `game.go:354`, `clock.go:95`, `ai/search.go:256`. Test: extend table. |
+| CH-10 | LOW | `status.go:8-10` | `ClaimableFiftyMove` has no production caller; claimable draws are not wired. | `draw_rules_test.go:58-75`. | Wire to claim API or document as informational. Test: claim at exactly 100 plies. |
+| CH-11 | LOW | `position.go:171-371` vs `fenvalidate.go:13-136` | `FromFEN` is more permissive than `ValidateFEN` (no ≤16 pieces, ≤8 pawns, rook-file rights, EP consistency, side-not-to-move-in-check checks). Different entry points validate differently. | `fenvalidate_test.go`, `regression_test.go:40-52`. | Shared structural validator used by all entry points. Test: differential invalid-FEN corpus. |
+| CH-12 | LOW | `notation.go:98-100`, `pgn.go:77-80` | PGN tag values escape `"` but not `\`; backslashes produce ambiguous quoting. | None. | Escape `\` first, unescape in reverse. Test: round-trip `Event "A\B\"C"`. |
+| CH-13 | INFO | `types.go:118`, `movegen_3check.go:17-20`, `variant.go:244-252`, `zobrist.go` | Dead symbols and 48 dead `zCastle` slots; duplicated validation and double `InCheck` before castling. | None. | Remove or wire; shrink arrays. |
+| CH-14 | INFO | `zobrist.go:3-46`, `position.go:57-62`, `makemove.go:45-161` | Package-global Zobrist tables; `Clone()` recomputes `Hash` instead of copying, masking incremental-hash errors in tests. | `chess_test.go:36-59`. | Copy hash in `Clone`; add invariant assertion. |
+| CH-15 | INFO | `pgn.go:63-71,97`, `notation.go:31,66-69` | SAN matching regenerates legal moves and make/unmakes per candidate; regex compiled inside the token loop → O(n²) import. | No PGN benchmark. | Precompute SANs, hoist regex. Test: `BenchmarkParsePGN`. |
+| CH-16 | LOW | `variant.go:273-294`; callers `ai/analysis.go:80-85,161` | `DeriveChess960Rooks` mutates hash-affecting state without recomputing `Hash`; current analysis callers compensate with `p.Hash = p.ComputeHash()`. | `chess960_analysis_test.go:14`. | Recompute inside the method. Test: assert `Hash == ComputeHash()` immediately after the call. |
+
+**Behaviors verified correct by source inspection:** 0x88 indexing/piece encoding; board init and side toggling; pseudo-legal generation and slider termination; pin/discovered/double-check handling by make-test-unmake; en-passant captured-pawn removal before legality test; standard castling emptiness/attack checks; FEN symmetry; make/unmake including atomic restore and 960 overlaps; three-check counters and undo; all 960 unique starts; KOTH centre detection; atomic explosion geometry with adjacent-pawn immunity; material capture derivation. Perft assertions `{20, 400, 8902, 197281}` exist in `chess_test.go` and passed as part of the package suite; they are historical reference values, not a new measurement by this audit.
+
+### 7.2 Engine (`internal/ai/`)
+
+| ID | Sev | Location / component | Explanation · direction · regression test |
+|---|---|---|---|
+| AI-S-01 | MEDIUM | `search.go:277-298` | Null move fails high and returns `beta` with no verification re-search (zugzwang risk). Add reduced-depth re-search near beta. Test: known zugzwang FEN. |
+| AI-S-02 | MEDIUM | `search.go:321-328` | No check extensions; child calls use `depth-1-reduction` unconditionally. Add bounded ply-capped check extension. Test: mate-in-N beyond profile depth. |
+| AI-S-03 | LOW | `search.go:193-215`, `see.go:5-35` | Quiescence has no delta pruning and no SEE pruning; `StaticExchange` only orders moves. Add delta margin and `SEE<0` skip, keeping captures in check. Test: node-count/score invariance. |
+| AI-S-04 | MEDIUM | `search.go:165-167,245-247`, `search_id.go:45-50` | Draw returned at twofold repetition; claimable-vs-forced semantics absent. Add rule-aware thresholds. Test: one prior occurrence with a winning alternative. |
+| AI-S-05 | MEDIUM | `search.go:256` | Insufficient-material draw excludes KOTH only; Three-Check/Atomic remain falsely dead. Scope to standard chess. Test: Three-Check K+N vs K forced-check win. |
+| AI-S-06 | LOW | `search.go:221-223` | Quiescence never updates the repetition map. Mirror negamax increment/decrement or document the bounded-q rationale. |
+| AI-S-07 | LOW | `analysis.go:45-77`, `tt.go:106-108` | PV reconstruction probes at depth 0 and accepts shallow/bound TT entries; no visited-hash guard beyond a 4-ply cap. Require exact depth, reject upper bounds, add cycle guard. |
+| AI-S-08 | LOW | `search.go:390-407`, `difficulty.go:74`, `evaluate.go:590-604` | `applyTempoFallback` replaces a true 0.00 with ±8 cp although tempo was already applied at leaves. Report the true score; pass tempo as metadata. |
+| AI-S-09 | LOW | `search_id.go:32-43` | Single-legal-move shortcut ignores variant terminal wins (KOTH/Atomic). Use `variantTerminalScore`. |
+| AI-S-10 | LOW | `search.go:249-255,193` | All legal moves generated at a horizon node, then regenerated in quiescence. Skip first generation when `depth<=0 && !inCheck`. |
+| AI-S-11 | INFO | `search_id.go:4,138-140` | Randomness uses global `math/rand`; nondeterministic when a profile sets `Randomness>0`. Inject a seeded `*rand.Rand` (also required by the match harness). |
+| AI-TT-01 | HIGH | `tt.go:36-40,54-56,71-76,102`; `search_id.go:20`; `analysis.go:95`; `game.go:443`; `evaluator.go:112` | One process-global TT and generation; concurrent game/analysis/evaluator searches invalidate each other's entries. Per-search generation token or per-search TT. Test: two concurrent searches with `-race` in CI, assert nonzero hit counters. |
+| AI-TT-02 | LOW | `tt.go:84-93,130-138` | `TTFill` increments on same-generation replacement; `ttTotalFill` is never read. Add an explicit occupancy bit. |
+| AI-TT-03 | LOW | `tt.go:78-93` | Always-replace evicts deep entries; no depth-preferred bucket. Two-level buckets. |
+| AI-TT-04 | INFO | `tt.go:15-18,30-34` | Hard-coded 16 × 2^18 slots regardless of profile. Configurable, lazily allocated table. |
+| AI-TT-05 | INFO | `tt.go:44-48`, `search.go:245-247,270-271` | **Negative result:** `RuleAwareKey` mixes hash+halfmove+repetitions and repetition draws return before the TT probe, so no incorrect draw-score reuse was found. Residual theoretical XOR/collision concerns only. Keep draw-before-probe ordering documented. |
+| AI-E-02 | MEDIUM | `evaluate.go:394,411-413,464-467` | Bishop-pair bonus counts same-colour bishops. Track square colours as `status.go:41` does. Test: two same-colour bishops vs one. |
+| AI-E-03 | LOW | `evaluate.go:439-442` | Central-occupation bonus applies to kings too, contradicting king-safety terms. Restrict to knights/bishops/queens and taper. |
+| AI-E-04 | MEDIUM | `evaluate.go:588-589,612-630`, `search.go:138-143,178-181` | Three-Check leaf eval generates and make/unmakes every legal move at every q-leaf. Use lazy/capped check potential. Test: bounded node/alloc benchmark. |
+| AI-E-05 | INFO | `evaluate.go:487-490` | `evaluateFast` defined, never called. Wire or delete. |
+| AI-E-06 | INFO | `evaluate.go:82,514,529-532` | Tapered phase accounting verified correct (24 at the initial position). No action. |
+| AI-TM-01 | HIGH | `difficulty.go:46-76`, `game.go:439-443`, `clock.go:19-33,142-143` | No clock/remaining/increment/phase/complexity/stability awareness; fixed 150/600/1800/280 ms budgets. `alloc = clamp(remaining - safety, min, profileMax)` with Fischer/Bronstein and a hard deadline. |
+| AI-TM-02 | HIGH | `game.go:444-446` | On `ctx.Err()` the goroutine returns with no move; explicit cancellation (abort/supersede) drops the turn. Apply the last completed iteration's move or `moves[0]`. |
+| AI-M-02 | MEDIUM | `analysis.go:110-138` | Root MultiPV always searches with a full `(-INF, INF)` window; no PVS re-search. **Corrected:** the earlier claim that partial-depth sweeps mix depths is REFUTED — `candidates = completed` is committed only after a complete sweep. Use root PVS while preserving equal-depth publication. |
+| AI-M-03 | MEDIUM | `book.go:50,116-141`, `eco.go:351,422-452` | Book/ECO selection is stateless weighted-random with wall-clock seeds; no repetition avoidance or history. Pass per-game history and downweight repeats. |
+| AI-M-04 | LOW | `puzzles.go:216-260` | Puzzle uniqueness cached globally by ID forever, keyed without engine version/budget. Key by `(ID, engineVersion, budget)`. |
+| AI-M-05 | LOW | `eco.go:463-494` | `OpeningMoves` lacks the variant guard present in `LookupOpening`/`OpeningMove`. Reject variants at the top. |
+| AI-M-06 | INFO | `endgame.go:24-39,65-114` | Drill verification sound but does not check solution uniqueness/best move. Fixed-node engine check for mate drills. |
+
+No deterministic engine-vs-engine match harness exists in the repository; `internal/ai/bench_test.go` contains microbenchmarks only. No ELO value is claimed in this audit.
+
+### 7.3 Backend, security, storage, realtime (`internal/server/`, `internal/storage/`, `internal/realtime/`)
+
+Route inventory: 60 `case` arms / 61 distinct `/api/` path literals; only `/api/auth/me` and `/api/ratings/me` enforce a token (full inventory in TASKS.md Appendix A).
+
+| ID | Sev | Location / component | Explanation · direction · regression test |
+|---|---|---|---|
+| BE-01 | HIGH | `arena.go:370-403` (`ProvisionSeat`), `859-862`; `arena_handlers.go:204-222` | `/api/arena/seat` hands any caller a pairing player's `clientId` and `seatToken`; pairing IDs are public in state. Bind to a validated session; never return tokens for asserted identities. |
+| BE-02 | HIGH | `room.go:619-663,563-617`; `room_handlers.go:225-336`; `lobby.go:49-63` | `roomBroadcast` carries both players' viewer-specific snapshots and SSE forwards the whole event; no `IsPublic` or subscriber auth check; spectators need no registration. Authenticate subscriptions, filter per subscriber, enforce `IsPublic`, filter replay. Moot until SEC-04 is fixed but must precede SSE re-enablement. |
+| BE-03 | MEDIUM | `accounts.go:28-34,274,293`; `session.go:32-85` | Cookie lacks `Secure`; tokens duplicated into JSON bodies; no rotation/anti-fixation; expired sessions never deleted. Secure behind TLS, remove body tokens, rotate, sweep expiry. |
+| BE-04 | MEDIUM | `accounts.go:246-256,313-336`; `web/account.js:147-165` | Logout revokes one token; other tabs/devices stay authenticated; `ListSessionsForUser` has no production caller. Revoke all sessions or use a per-user epoch. |
+| BE-05 | LOW | `handlers.go:53-66`; `security.go:25-37` | No CSRF token/Origin check; JSON parsed regardless of Content-Type. Require JSON Content-Type and validate Origin on cookie mutations. |
+| BE-06 | MEDIUM | `matchmaking.go:41-52,75-109`; `queue.go:60-72` | Identity fails open to client `clientId`; delivered match consumable by anyone knowing the ID; RD never populated; `Add` overwrites a victim entry. Require auth, bind deliveries, set RD, reject duplicate IDs. |
+| BE-07 | MEDIUM | `berserk.go:26-130`; `game.go:290-318` | Non-room berserk takes `GameID`/`Color` from the client with no token; room path authorizes only when a token is supplied. Require game-owner token, derive colour server-side. |
+| BE-08 | LOW | `chat_handlers.go:70-155`; `room.go:479-502,667-692,716-753` | Chat/gift/ping/signal/leave trust `clientId`; unlimited 15 s clock gifts; arbitrary signal event names/payloads. Seat token everywhere, gift cooldown, event allowlist. |
+| BE-09 | HIGH | `rate_limit.go:24-31,41-51,86-97` | Bucket map keyed by attacker-controlled `X-Client-Id`/query values is never pruned; expired windows are replaced in place, so keys persist. Fixed-size map with sweep, key length/cardinality caps. Test: many unique credentials → bounded count. |
+| BE-10 | MEDIUM | `main.go:63` | `http.Server` has no read/write/idle timeouts or `MaxHeaderBytes` → Slowloris risk. Conservative timeouts with an SSE exemption. |
+| BE-11 | HIGH | `room_handlers.go:254-257,304-307`; `handlers.go:452-459`; `realtime.go:87-104,196,56-62` | SSE emits no `id:` lines; `Last-Event-ID` unreachable; hub drops events to full subscribers; `ablyTransport.Replay` returns nil in the default mode. Emit IDs, Ably replay buffer, explicit resync. |
+| BE-12 | MEDIUM | `realtime.go:87-92,198-224` | `hub.Publish` takes `Event` by value; mirrored Ably events keep `seq:0`. Sequence before mirroring. |
+| BE-13 | MEDIUM | `manager.go:66-80,253-284`; `session.go:32-50`; `queue.go:59-129` | Unbounded active games, sessions and queue entries; `Find` is O(n²). Idle TTLs, sweeps, size caps, indexed pools. |
+| BE-14 | MEDIUM | `file.go:101-125,194-210,223-239,241`; `manager.go:291-311` | No `fsync`/directory sync; production never calls `Snapshot()`; `scanner.Err()` ignored; no compaction. Fsync, periodic/shutdown snapshot, surface errors, compact log. |
+| BE-15 | MEDIUM | `opening_explorer.go:67-116` | Reparses the entire game store and PGNs on every request. Incremental statistics index or bounded cache. |
+| BE-16 | LOW | `security.go:33-35`; `room_handlers.go:68-73` | Trusts client `X-Forwarded-Proto` for HSTS and invite URLs; reflects `r.Host`. Trusted-proxy CIDR, host allowlist, configured public origin. |
+| BE-17 | LOW | `arena.go:117-140,166-205,324` | Tournament passwords stored plaintext in snapshots. Salted hash via `accounts.go` helpers. |
+| BE-18 | LOW | `room.go:716-753,51-56`; `game.go:174-185`; `manager.go:224-232` | Host departure promotes the guest without updating colours, settings or `playerColor`. Explicit promotion semantics with atomic colour reassignment. |
+| BE-19 | LOW | `game.go:474-477,520-524`; `handlers.go:336-345` | GET paths mutate clock/activity; `evalCache` unbounded. Read-only projection; LRU cache. |
+| BE-20 | LOW | `chat_handlers.go:24-29`; `evaluator.go:39`; `realtime.go:165` | Process globals shared across `Manager` instances; post-shutdown evaluator cannot restart. Inject dependencies per manager. |
+| BE-21 | SUSPECTED | `rating/glicko2.go:68-77,124-153` | Illinois step can divide by zero if `fB==fA`; `math.Log(0)` on malformed volatility. `rating.Service` unused. Non-finite guards, validate persisted ratings. Test: fuzz extreme inputs. |
+| BE-22 | INFO | `arena.go:17-22,277-280,626,853-858` | Only `arena` and `round_robin` formats; no Swiss, Sonneborn-Berger or Buchholz; streak +1 per win after the second; forfeits unmodelled. Documentation accuracy; implement tiebreaks only if required. |
+
+**Concurrency notes (source-level):** documented lock order `Room.mu → Game.mu` holds in reachable paths; `publishMu → Room.mu → Game.mu` in `Broadcast`; no deadlock cycle found. SUSPECTED race window: `Broadcast` reads seat IDs under `room.mu`, releases, then re-locks in `snapshotLocked` (`room.go:632-651`) — a concurrent `Leave` can promote seats between steps. `race_harness_test.go:11-111` covers arena status/pairing/series but not broadcast/publish interleavings. `applyMove` performs synchronous persistence while holding `g.mu`.
+
+**Authorization matrix summary:** auth-checked = `/api/auth/me`, `/api/ratings/me`; cookie-read but non-enforcing = `/api/me`; seat-by-`clientId` with optional token = room move/action/berserk; `clientId` only = room start/ping/signal/reclaim/leave/chat/gift; public `hostId` = tournament settings/actions; none = arena seat, matchmaking, SSE, single-player games by opaque ID.
+
+### 7.4 Frontend, PWA and localization (`web/`)
+
+| ID | Sev | Location / component | Explanation · trigger · impact | Existing coverage | Corrective direction · dependencies · regression test |
+|---|---|---|---|---|---|
+| FE-01 | MEDIUM | `web/board/render.js:79`; consumers `shared.js:1168`, `analysis.js:126` | `board.enableKeyboard` is assigned after the IIFE closes at `:77`; `board` is IIFE-local (`:2`), so the assignment throws `ReferenceError` and `window.GSBoard.enableKeyboard` is never set. **All nine pages** load the file (`index.html:245`, `analysis.html:113`, `puzzles.html:39`, `tournaments.html:63`, `editor.html:50`, `archive.html:31`, `settings.html:79`, `endgame.html:60`, `account.html:40`). Impact: keyboard board navigation dead. | Guarded consumers merely skip it; `node --check` passes because the error is runtime. | Assign inside the IIFE to `window.GSBoard`; VM fake-DOM smoke test on all nine pages. |
+| FE-02 | MEDIUM | `README.md:54`, `Makefile:21-31`, `.github/workflows/ci.yml` | A "Python static audit" is claimed but no `.py` file is tracked and no Makefile/CI target invokes Python; the claimed DOM-ID/null-guard gate does not exist. | None. | Reimplement as a Go stdlib test. Test: track every `$('id')` reference against HTML IDs. |
+| FE-03 | MEDIUM | `Makefile:21-27`; `ci.yml:22-23` | `js-check` covers 6 of 25 tracked web JS files (`shared.js`, `analysis.js`, `sw.js` and the three dead stubs), omitting live `pages/*.js`, `account.js`, `endgame.js`, `board/render.js`, `core/*`. | CI invokes the partial target. | Check all `web/**/*.js` plus `scripts/*.js` via wildcard. |
+| FE-04 | MEDIUM | `web/sw.js:1-24` | Manifest-fetch failure (`:12`, also `r.ok===false` at `:7`) leaves `CACHE='go-satranc-legacy'`, and `activate` (`:21-22`) deletes all other `go-satranc-*` caches → offline availability lost after an interrupted update. | `main_test.go:116-132` locks in source strings, not behavior. | Never mutate the cache name on failure; delete old caches only after a successful precache. |
+| FE-05 | MEDIUM | `web/shared.js:485,591,3346`; `web/analysis.js:10,677-678` | `appearance` is rebound after async IndexedDB load; `analysis.js` destructures the old object by value and the sound toggle mutates that stale object. | None. | Read `GS.appearance` at point of use or expose a mutator; VM state test. |
+| FE-06 | MEDIUM | all nine `web/*.html` (`lang="tr"`, e.g. `index.html:2`); `shared-shell.js:7`; `shared.js:1742-1746,3012` | Substantial English UI copy remains: `index.html:16` "New game", `:51` "Start game vs AI", `:58` "Play with Friend (Online)", `settings.html:11` "Board theme", `tournaments.html:15` "Mini Arena", `shared.js` "White Wins"/"Checkmate"/"Arrows: On/Off". Impact: Turkish-first requirement unmet. | None. | Central Turkish string table; denylist test for English tokens, keeping PGN export in English SAN. |
+| FE-07 | MEDIUM | `internal/server/analysis.go:145-177`; `web/shared.js:1186,1302-1314,1534`; `web/analysis.js:231` | Backend v2 word labels (`Book:154`, `Brilliant:165`) disagree with the frontend legacy symbol heuristic; three badge maps disagree on `Brilliant`/`Book` defaults. | `classification_test.go` covers backend only. | Backend as single source of truth; one label map. |
+| FE-08 | MEDIUM | `web/analysis.js:190,197,203` | Eval graph sequentially `await`s one `/api/analyze/position` per uncached ply at `budgetMs:35`; O(N) requests and latency. | None. | Batch endpoint (V21-29) or bounded parallel requests; preserve click-to-jump. |
+| FE-09 | MEDIUM | `web/editor.js:1-3`, `web/puzzles.js:1-3`, `web/settings.js:1-3` | Three-line duplicate `init*Page()` stubs, unreferenced by HTML but embedded (`main.go:21`), routed/hashed (`web.go:15-23,25-42`), precached (`sw.js:2`), syntax-checked (`Makefile:25-27`) and asserted 200 (`web_routes_test.go:19`). | Test locks in the 200 status. | Delete stubs and invert route assertions to 404. |
+| FE-10 | MEDIUM | `web/shared.js:1-3348`, loaded by all nine pages | 3,348-line bundle, 27 module-level `let`s and an `APP` facade bypassed by direct writes; unguarded `historyEl.scrollTop` at `:1214-1215` (`#history` only exists in `index.html:204` and `editor.html:38`). | `node --check` only. | Split into modules, lazy DOM lookups, single state owner; DOM-ID audit. |
+| FE-11 | LOW | `web/shared.js:1512-1559,1596-1621,2727-2749,2967` | Dead chains reference seven nonexistent DOM IDs. | None. | Remove chains or add markup; Go DOM-ID test. |
+| FE-12 | LOW | `web/analysis.js:651-670` vs `789-792` | Duplicate declarations; the later pair overrides view-swap functions with no-ops; `openLiveAnalysis` has no caller. | None. | Delete dead pair. |
+| FE-13 | LOW | `web/shared.js:311-321`; `internal/server/dto.go:78-79` | `renderCheckPips` interpolates numbers into `innerHTML`; safe only because Go fields are `int`. **Negative result:** no `eval`, `document.write` or `insertAdjacentHTML` in `web/**/*.js`; other `innerHTML` uses are clears, escaped text or constant SVG — no traced DOM-XSS path. | None. | Build with `createElement` and `Number(n)||0`; keep escaping regression. |
+| FE-14 | LOW (PARTIAL) | `web/shared.js:1370-1387`; `handlers.go:354-383`; `game.go:479` | Green review arrow calls `/api/eval?fen=` with no `variant` query. **Corrected:** the FEN itself carries variant data (Shredder letters / `+atomic` etc.) that `chess.FromFEN` parses, and `ai.Analyze` searches that variant, so the earlier claim that the best move can be illegal in variant games is not supported. Only the explicit-variant improvement remains. | None. | Add optional `variant` query for robustness; test Chess960 review arrow. |
+| FE-15 | LOW | `web/shared.js:1054-1074` vs `1116-1129` | Chess960 premove simulation assumes a/h rook files, producing a transient wrong ghost board. | None. | Pass actual rook square; ghost-board test. |
+| FE-16 | LOW | `web/sw.js:2`; `web.go:15-23,25-42`; `main.go:133-140` | Asset hash excludes `/puzzles.json` and `/manifest.json`; served list has `/index.html` but not `/` (hardcoded SW fallback does include `/`); fallback list contains dead stubs. | `main_test.go:116-132` locks in strings. | Include dynamic bytes/version, add `/`, remove dead entries. |
+| FE-17 | LOW | `web/shared.js:3300-3302`; `README.md:59-61` | SW registers only in secure contexts; plain-HTTP LAN deployment has no offline capability; undocumented caveat. | None. | Document caveat. |
+| FE-18 | LOW | `main_test.go:116-132` | Tests lock in runtime-dead SW source strings rather than semantics. | Those tests. | Semantic manifest/cache tests. |
+| FE-19 | INFO | `web/shared.js:22-74,78-133`; `core/*.js:2`; `pages/*.js:4-5` | Seven `window.*` facades, `dataset.page` implicit router and parallel mutable state; no single owner. | None. | Single owner with explicit mutators. |
+| FE-20 | INFO | `web/shared.js:241-253,1180-1231,1267-1280` | Negative result: no traced DOM-XSS path; CSP `script-src 'self'` is defense in depth. Do not claim XSS. | Escaping tests in chat API tests. | Maintain escaping and CSP. |
+| FE-21 | INFO | `web/pages/*.js` | `window.GSPages` written by all nine controllers, read nowhere. | None. | Consume or remove. |
+| FE-22 | LOW | `web/analysis.html:48-51`; `web/analysis.js:325-332`; `ai/analysis.go:153-157` | MultiPV "Kapalı" (0) still requests one PV and updates the eval bar. | None. | Skip request or relabel. |
+| FE-23 | INFO | `Makefile`, `ci.yml`, no `package.json` | Node is build-time only; no permanent runtime JS dependency — the non-negotiable rule is respected. `scripts/logout_dom_smoke.js` is a stdlib-only VM-test precedent. | Present. | Keep Node out of runtime dependencies. |
+| FE-24 | LOW | `web/core/dom.js:3-6`; `shared.js:1200,1742-1747`; `analysis.js:431-440` | Turkish SAN mapping is applied in display paths, but classification/outcome labels remain English; PGN export must stay English SAN. | None. | Central dictionary; keep PGN English. |
+
+**Frontend negative results:** all nine intended pages exist and are routed (`web.go:44-63`); no page loads a controller before `shared.js` — script order is correct (the only pre-`shared.js` script is the self-throwing `board/render.js`, FE-01); no inline `<script>` blocks exist, so `node --check` on the 26 tracked JS files covers all standalone JS. Board/piece/UCI encodings are consistent between Go and JS (positive finding).
+
+---
+
+## 8. Findings — SUSPECTED
+
+- **SUSPECTED CH-03:** dual-king atomic blast reachability through a legal move was not proven; the outcome defect itself is source-verified.
+- **SUSPECTED concurrency:** `Broadcast`/`snapshotLocked` seat-ID window (`room.go:632-651`); arena `Status` read before lock (`arena.go:330` vs 333); `pair.Finished` copied under RLock then read after unlock (`arena.go:482-486`); non-atomic Bo3/Bo5 transition (`manager.go:116-160`). None is runtime-confirmed; CI `-race` is required.
+- **SUSPECTED BE-21:** Glicko-2 division/log edge cases as described above; no fuzz run was performed.
+- **SUSPECTED memory growth:** rate-limiter buckets, games/sessions/queue and eval cache are unbounded by source inspection; no profiling run was performed, so growth rates are not measured.
+
+---
+
+## 9. Findings — UNVERIFIED and NOT APPLICABLE
+
+- **UNVERIFIED:** race-detector behavior (local build failed); mobile/Safari/browser runtime behavior (no browser session); Python static-audit output (no such tool tracked); private SSE payload leak in a live browser (moot while SEC-04 returns 500).
+- **NOT APPLICABLE:** Swiss tournament system; Sonneborn-Berger/Buchholz tiebreaks; claimable-draw endpoint; SQLite/PostgreSQL/NNUE/Syzygy; external engine delegation; email verification/password reset.
+
+---
+
+## 10. Security threat model
+
+**Assets:** user accounts and password hashes; session and seat tokens; games and private player views (`legalMoves`, eval, best move); ratings; tournament results and host privileges; chat; analysis/repertoire data; Ably capabilities.
+
+**Threat actors:** anonymous visitor; malicious authenticated user; malicious room participant; malicious spectator; automated request sender; compromised client; concurrent malicious user.
+
+**Trust boundaries:** browser → HTTP API; API → game manager; game manager → engine; server → realtime provider; server → storage; service worker → network; user → tournament manager.
+
+| Threat | Surface | Preconditions | Impact | Likelihood | Existing protection | Evidence | Mitigation | Regression test |
+|---|---|---|---|---|---|---|---|---|
+| Tournament host takeover | `POST /tournaments/{id}/settings|action` | Read public arena state | High / competitive integrity | High | Body `hostId` equality | SEC-01 (CONFIRMED) | Session-bound host role; no public credential | Forged/foreign token → 403 |
+| Seat reclaim and move forgery | `/api/room/join|action|move` | Know host `clientId` | High / game control | High | Token-less `AuthorizeSeat` fails open | SEC-02 (CONFIRMED) | Mandatory seat token; no token echo | ID-only join/action → 403 |
+| Realtime impersonation | `/api/ably-token` | Server key configured | High / private state + forged events | High | Wildcard capability | SEC-03 (CONFIRMED) | Per-room/role scope, authenticated endpoint | Scope assertions |
+| Realtime outage | Metrics middleware wrapping SSE | Any SSE client | High / service unavailable | Certain | `httptest` tests miss it | SEC-04 (CONFIRMED) | Forward `Flush()` | Live `httptest.NewServer` SSE test |
+| CPU exhaustion | `/api/analyze*` | Any client | High / availability | High | Strict rate limit, 400-ply/500 ms caps | SEC-05 (CONFIRMED) | Total per-request budget + pool | Worst-case deadline test |
+| Private SSE disclosure | SSE stream endpoints | SEC-04 fixed, room ID known | High / private eval disclosure | Medium | None | BE-02 (SOURCE-VERIFIED) | Auth + per-viewer filter | Spectator payload assertions |
+| Seat credential theft | `/api/arena/seat` | Observe pairing ID | High | Medium | None | BE-01 (SOURCE-VERIFIED) | Session-bound provisioning | Unauth call → 403 |
+| Rate-limiter memory growth | All API routes | Many unique IDs | Medium / availability | Medium | Per-IP/credential buckets | BE-09 (SOURCE-VERIFIED) | Fixed-size map + sweep | Bounded-count test |
+| Cross-tab logout gap | `/api/logout` | Two sessions | Medium | Medium | Single-token revoke | BE-04 (SOURCE-VERIFIED) | Revoke all user sessions | Multi-token logout test |
+| DOM XSS | `innerHTML` sites | Untrusted chat/role text | Low | Low | Escaping + CSP | FE-20 (negative result) | Keep escaping; element construction | Escaping regression |
+
+Destructive penetration testing was not performed; all HTTP actions used isolated rooms/arenas and temporary data directories.
+
+---
+
+## 11. Baseline diagnostic results
+
+All commands were executed on 2026-11-28 in the repository working tree without source modifications. Timings are wall-clock from `time(1)` where shown; no value is estimated.
+
+| Command | Environment | Observed result |
 |---|---|---|
-| Entry point | `main.go` | Creates `Manager`, starts janitor/clock/seat tickers, embeds `web/*`, registers page/static/API routes |
-| HTTP API | `internal/server/handlers.go` | Flat route switch (~45 routes) for games, rooms, puzzles, editor, analysis, arenas, config |
-| Game core | `internal/server/game.go`, `clock.go` | `Game` state, clocks, AI lifecycle, result detection, state snapshots, PGN |
-| Multiplayer | `internal/server/room.go`, `room_handlers.go`, `lobby.go`, `chat_handlers.go` | Rooms, seats, tokens, moves/actions, spectators, chat, gifts, SSE streams |
-| Tournaments | `internal/server/arena.go`, `arena_handlers.go`, `berserk.go` | Arena/tournament state, pairing, scoring, host controls, berserk |
-| Analysis | `internal/server/analysis.go` | `/api/analyze`, `/api/analyze/position`, `/api/analysis/move` |
-| Evaluator | `internal/server/evaluator.go` | Two-worker async deep-eval pool |
-| Realtime | `internal/realtime/realtime.go` | Internal SSE hub and Ably transport mirror |
-| Chess core | `internal/chess/*.go` | 0x88 board, movegen, make/unmake, FEN/SAN/PGN export, variants, Zobrist |
-| Engine | `internal/ai/*.go` | Tapered eval, negamax/alpha-beta, ID, TT, null move, LMR, quiescence, ordering, MultiPV, books, puzzles |
+| `CGO_ENABLED=0 go test ./...` | go1.26.8 linux/arm64 | PASS — 8 packages `ok`; root 0.738 s, others cached; total 23.7 s |
+| `CGO_ENABLED=0 go vet ./...` | same | PASS — no output; 20.4 s |
+| `CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/opencode/satranc-audit-build .` | same | PASS — binary 7,536,802 bytes; 19.4 s |
+| `CGO_ENABLED=0 go test -cover ./...` | same | PASS — root 53.8%, ai 88.0%, chess 86.1%, matchmaking 94.3%, rating 75.0%, realtime 65.7%, server 73.3%, storage 40.9%; 69.2 s |
+| `CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...` | same | PASS — all 12 benchmarks; 255.9 s (see Section 12) |
+| `node --check` on all 26 tracked JS files | node v22.22.1 | PASS — no failures |
+| `CGO_ENABLED=1 go test -race ./...` | same | FAILED TO BUILD — missing `stdlib.h`, `stdint.h`, `errno.h`, `pthread.h`; exit 141 via head-of-pipe. No race result claimed. |
+| Live binary `TRANSPORT_MODE=internal`, `ADDR=127.0.0.1:18080`, isolated data dir | same | `/healthz` 200 JSON; `/` 200 `text/html`; room/SSE/host takeover/analyze reproductions executed |
+| Live binary default mode `:18082` | same | log `transport=ably` — SEC-06 reproduced |
+| Live binary with dummy `ABLY_API_KEY`, `:18081` | same | token capability `{"room:*":["subscribe","publish","presence"]}`, ttl 3600000 — SEC-03 reproduced |
 
-### Runtime characteristics
-
-- All state is in-memory maps: `Manager.games`, `RoomManager.rooms`, `ArenaManager.arenas`.
-- Clocks are server-authoritative and charged under locks.
-- AI replies run in detached goroutines with generation-based invalidation.
-- SSE/Ably events carry sequence numbers but there is no replay/Last-Event-ID system.
-- Service worker is served from embedded `web/sw.js`; cache version `go-satranc-v14` at audit time.
-
-### Frontend
-
-- Seven dedicated routes: `/`, `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`.
-- Shared shell: `shared.css`, `shared.js`, repeated SVG defs/header/nav in each HTML file.
-- IndexedDB `go-satranc-theme` v4 stores: `settings`, `assets`, `games`, `ecoStats`, `puzzleRush`, `saved_analyses`.
-- No JS build step, no `package.json`, no frontend test framework.
+Total tests discovered: 266 `Test*` functions and 12 `Benchmark*` functions across the tree. No test was edited during this audit.
 
 ---
 
-## 3. Existing Features Audit
+## 12. Performance baseline
 
-### Verified implemented `[S]`
+Measured this audit with `-benchtime=100x` (small sample, indicative only; `-cpu` default 4):
 
-- Chess engine: negamax alpha-beta, iterative deepening, TT with generations, null move, LMR, quiescence, killers, history, MVV-LVA ordering, profile-driven levels (`internal/ai/search*.go`, `tt.go`, `difficulty.go`).
-- Evaluation: tapered MG/EG PSTs, pawn structure, king safety, mobility, centre control, variant-specific terms (`evaluate.go`).
-- MultiPV: `AnalyzePosition` with 1-3 lines and per-line exclusion (`analysis.go`).
-- Books/data: 10-line move book, ~205 ECO lines, generated puzzle bank (`book.go`, `eco.go`, `puzzles.go`).
-- Rules/variants: standard, Chess960 SP-ID 0-959, Three-Check, KOTH, Atomic; Chess960 overlap castling tests; Atomic 3x3 explosions (`variant.go`, `atomic.go`, tests).
-- Multiplayer: rooms, seat tokens, reconnect, spectators, chat, reactions, gifts, public lobby, Bo3/Bo5 DTO state.
-- Tournaments: create/settings/start/end/kick, pairing, leaderboard, berserk flag, eager result recording.
-- Analysis/training: two-sided board, live MultiPV arrows, Eval Bar, branching move tree, sub-variations, notes/NAGs, delete/promote, PGN import/export, named IndexedDB analyses, puzzle rush, archive plus ECO stats.
-- Frontend: Web Audio synth, themes/custom pieces, responsive nav, compact toolbars, right-click SVG annotations.
-- Tests: 156 `Test*` functions; one benchmark; perft start-position depth 1-4; extensive variant tests; AI 20-reply lifecycle tests.
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| `internal/ai BenchmarkIterativeDeepeningTT` | 2,025,848,290 | 163,844,137 | 238,528 |
+| `internal/ai BenchmarkEvaluatePosition` | 5,016 | 256 | 3 |
+| `internal/ai BenchmarkTTProbeStore` | 417.2 | 0 | 0 |
+| `internal/ai BenchmarkOrderMoves` | 48,114 | 3,624 | 7 |
+| `internal/chess BenchmarkGenerateLegalMoves` | 41,530 | 2,688 | 2 |
+| `internal/chess BenchmarkFromFEN` | 9,352 | 195 | 13 |
+| `internal/chess BenchmarkComputeHash` | 1,166 | 0 | 0 |
+| `internal/realtime BenchmarkHubPublishFanout` | 17,802 | 219 | 0 |
+| `internal/server BenchmarkGameStateJSON` | 103,692 | 22,497 | 33 |
+| `internal/server BenchmarkAPIHandlerConfig` | 121,319 | 19,483 | 46 |
+| `internal/server BenchmarkLegalMoveScan` | 5,383 | 3,954 | 5 |
+| `internal/server BenchmarkRateLimiterConcurrent` | 2,042 | 1,615 | 4 |
 
-### Incomplete or missing `[S]`
+Historical reference: `docs/BENCHMARKS.md` records an earlier run at commit `91dce0e` (`-cpu` 8) with e.g. `BenchmarkIterativeDeepeningTT` 2,005,079,635 ns/op and `BenchmarkTTProbeStore` 57.15 ns/op; those numbers are attributed to that file and are not this audit's measurement. The difference in TT probe timing is explained by different benchmark settings and machine state; no performance regression claim is made.
 
-- No PGN/SAN import in Go, only export.
-- Persistent accounts now exist (P6-01) alongside persisted games, ratings, tournaments and restart recovery from Phase 3; no email verification or password reset flow yet.
-- No claimable draw API; 75-move rule absent; repetition absent from search.
-- No PVS, aspiration windows, SEE, check extensions, NNUE, or tablebases.
-- `round_robin` now uses a true circle-method schedule (P6-03); late joiners are folded into the next complete cycle.
-- `AllowBerserk` is now enforced server-side (P6-04); only active, seated tournament players may berserk when the host enables it.
-- Frontend has no automated tests, no module system, no a11y coverage.
-- No README yet (P7-05); docs, Makefile, CI and browser security headers now exist.
+Hotspots visible from source plus benchmarks: iterative deepening allocates ~164 MB per run; `GameStateJSON` allocates ~22 KB per state; PGN SAN matching regenerates moves per token (CH-15); Three-Check evaluation make/unmakes every legal move at each q-leaf (AI-E-04); SSE `Broadcast` snapshots all viewers. Optimization targets must be re-measured with identical settings; no intuition-only optimization is proposed.
 
 ---
 
-## 4. Critical Bugs and Technical Debt
+## 13. Phase 8 — Deep bug fixes, security, localization and PWA hardening
 
-All findings below are `[S]` source-inspection findings unless explicitly marked `[R]`. None of the concurrency findings are runtime-confirmed.
+Sequencing principle for Phases 8–13: restore runtime-critical functionality and close exploitable authorization gaps first; then chess/engine correctness; then availability/persistence/verification; then engine strength; then training/competitive features; then production hardening. Every task is independently reviewable, has a regression test written first or alongside, and follows the eight-step checkpoint protocol in `TASKS.md`. No task below has been implemented.
 
-1. `[S]` Arena `Status` unsynchronized read: `internal/server/arena.go:330` reads `a.Status` before `m.mu.Lock()` at `:333`; writers hold `m.mu` (`arena.go:191,292,295,503`). Race not reproduced.
-2. `[S]` Arena `pair.Finished` unsynchronized read: `arena.go:482-486` copies pairing pointers under RLock then reads `Finished` after unlock; writer `RecordResult` mutates under Lock at `arena.go:384-385`. Race not reproduced.
-3. `[S]` Bo3/Bo5 non-atomic transition: `manager.go:116-160` unlocks at `:134` and relocks at `:138`, allowing stale settings/host color to be applied after concurrent mutation.
-4. `[R]` Bo3/Bo5 color swap broken: `manager.go:139-145` changes `g.playerColor` but not `room.Host.Color`/`Guest.Color`; move authorization uses seat colors (`room.go:291-295`), so the swapped game can become unplayable.
-5. `[R]` Timeouts bypass result bookkeeping: `room.go:693-717` sets `FinishedAt` but never calls `notifyGameOver`; arena/series results are missed. `stateForLocked` can also finish a game during a read (`game.go:417-420`).
-6. `[R]` Draw precedence bug: `search.go:234` and `game.go:292-305` return draw before checking no-legal-moves; quiet mate at halfmove 100 can be scored/declared a draw.
-7. `[R]` 75-move rule absent; 50-move treated as automatic. FIDE semantics are now partially modeled; claim API remains pending.
-8. `[R]` Insufficient material applied to KOTH: bare-kings KOTH is still winnable by reaching the centre (`variant.go:230-242`), but `search.go:234`/`game.go:296` draw it.
-9. `[R]` Host authorization bypass: `arena.go:245-247,286-289` permits empty `req.HostID` to skip the check.
-10. `[R]` Seat/identity spoofing: `clientId` and `playerId` are client-asserted; `arena_pairing` leaks host `clientId`/`seatToken` (`arena.go:371-377`).
-11. `[R]` Unauthenticated Ably token minting: `room_handlers.go:24-40` accepts arbitrary `?key=` and any `clientId`; capability is wildcard `room:*`.
-12. `[S]` SSE exposes both players' private views: `room.go:565-600` broadcasts both snapshots to any subscriber with the room ID.
-13. `[R]` CPU DoS surfaces: `/api/analyze`, `/api/eval`, `/api/new`, `/api/arena/create` have no rate limit; `/api/analyze` can run many 500 ms searches per request.
-14. `[S]` No persistence: restart loses all live/account/tournament state.
-15. `[S]` Frontend monolith/dead code: `shared.js` 3,344 lines; dead helpers `renderAnalysisResult`/`runAnalysis`/`loadArchivedAnalysis`; strict-mode `ReferenceError` at `shared.js:1526`; duplicated board/arrow/nav/SVG code.
-16. `[S]` Sparse verification: one benchmark, zero fuzz targets, no frontend tests, no CI, no race gate, no DB tests.
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-01 | Fix `countedResponse` interface forwarding (SEC-04) | Critical | — | Live SSE 200 + frames; metrics still count |
+| V21-02 | Live-server SSE integration regression | Critical | V21-01 | Test fails against old wrapper |
+| V21-03 | Bind tournament host role to authenticated session (SEC-01) | Critical | — | Forged/disclosed `hostId` → 403; no public credential |
+| V21-04 | Remove token-less seat reclaim / clientId-only authority (SEC-02) | Critical | V21-03 | ID-only join/action → 403; documented migration |
+| V21-05 | Scope Ably capabilities per room/role (SEC-03) | Critical | V21-03 | Scoped capability; spectator has no publish |
+| V21-06 | Reconcile default transport with docs (SEC-06) | Medium | — | Single documented default; fail closed without key |
+| V21-07 | Viewer-filtered SSE + authenticated subscriptions (BE-02) | Critical | V21-01, V21-04 | No per-player private state to spectators; replay filtered |
+| V21-08 | Bound `/api/analyze` CPU (SEC-05) | High | — | Worst case under deadline or 413/429; concurrency bounded |
+| V21-09 | Bounded rate-limiter buckets (BE-09) | High | — | Many unique credentials → bounded map |
+| V21-10 | HTTP server timeouts with SSE exemption (BE-10) | High | V21-01 | Non-zero read/header/idle limits; SSE unaffected |
+| V21-11 | Arena seat token disclosure (BE-01) | High | V21-03 | Unauth seat provisioning → 403 |
+| V21-12 | SSE event IDs, Ably replay and seq fix (BE-11/12) | High | V21-01, V21-06 | `id:` emitted; `Last-Event-ID` works; non-zero seq |
+| V21-13 | Atomic adjacent-king attack semantics (RULE-01) | High | — | Connected kings not in check; no spurious SAN; FEN accepted |
+| V21-14 | Atomic king-explosion override (RULE-02) | High | V21-13 | Winning capture generated; `Undo.kingExploded` consulted |
+| V21-15 | Atomic double-king draw terminal (CH-03) | High | V21-14 | Dual-king blast → draw, not a win |
+| V21-16 | FIDE draw semantics and claim API (RULE-03, CH-10) | High | — | Third playing; fifth auto-draw; 3/50 claim endpoint |
+| V21-17 | Chess960 king-on-destination castling (RULE-04) | Medium | — | g1/c1/g8/c8 castles generated; hash/unmake stable |
+| V21-18 | PGN NAG and compact black-move import (RULE-05/06) | Medium | — | NAG and `1...e5` round trips import |
+| V21-19 | Dead-position and variant-aware insufficient material (CH-08, AI-S-05) | Medium | — | Same-colour bishops dead; Three-Check remains live |
+| V21-20 | MultiPV ordering from converted scores (ENG-02) | High | — | Black-to-move lines non-increasing; head is best |
+| V21-21 | Matchmaking/berserk/chat/gift identity hardening (BE-06/07/08) | High | V21-03 | Invalid token 401; spoofed role rejected; gifts limited |
+| V21-22 | Session hardening: Secure, no body token, rotation, revoke-all (BE-03/04) | High | V21-03 | Body has no token; logout invalidates all user tokens |
+| V21-23 | Storage fsync, snapshot, compaction, scanner errors (BE-14) | High | — | Acknowledged writes survive crash simulation |
+| V21-24 | Bounded game/session/queue state and eval cache (BE-13, BE-19) | Medium | — | TTL eviction verified; bounded caches |
+| V21-25 | Board keyboard navigation fix (FE-01) | Medium | — | `GSBoard.enableKeyboard` is a function on every page |
+| V21-26 | SW cache-failure safety and dynamic versioning (FE-04/16/17/18) | Medium | — | Manifest failure never deletes a valid cache |
+| V21-27 | Analysis sound state and duplicate declarations (FE-05/12) | Medium | — | Toggle mutates live appearance; no duplicate declarations |
+| V21-28 | Classification unification and variant-aware review eval (FE-07/14) | Medium | V21-16 | One classification source; variant passed to `/api/eval` |
+| V21-29 | Batch eval-graph endpoint (FE-08) | Medium | — | One request per line; ply jump preserved |
+| V21-30 | Turkish-first string table (FE-06/24) | Medium | — | `lang="tr"` pages pass English-token denylist |
+| V21-31 | Remove dead stubs/chains and invert tests (FE-09/11/19/21) | Medium | — | 404 assertions for removed stubs; no write-only globals |
+| V21-32 | Expand `js-check` to all JS; Go stdlib DOM-ID/null-guard audit (FE-02/03) | Medium | — | 26/26 JS checked; absent Python tool no longer referenced |
+| V21-33 | Chess960 premove simulation fix (FE-15) | Low | — | Ghost board uses real rook square |
+| V21-34 | Opening-explorer incremental index (BE-15) | Medium | V21-23 | Response time bounded as archive grows |
+| V21-35 | Host departure, password hashing, trusted proxy (BE-16/17/18) | Low | — | Promotion atomic; passwords hashed; origin configured |
+| V21-36 | GET-path mutation, evalCache LRU, globals injection (BE-19/20) | Low | V21-24 | GET read-only; bounded cache; per-manager dependencies |
 
----
+## 14. Phase 9 — Testing, fuzzing, benchmarks and match harness
 
-## 5. Chess Engine Development Roadmap
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-37 | Deterministic engine-vs-engine match harness | High | — | WDL/CI/SPRT; fixed-node and fixed-time; opening/color rotation |
+| V21-38 | Unit/integration/HTTP/concurrency test expansion | High | — | Every API case has a test; coverage floors recorded |
+| V21-39 | Native fuzz targets (FEN, SAN, PGN, JSON, reconstruction) | High | V21-38 | No panic/hang/unbounded allocation in seeded corpus |
+| V21-40 | Perft and chess edge-case suite | High | — | Reference perft + promotion/EP/castling traps green |
+| V21-41 | Concurrency/race harness in CI | Critical | V21-01 | CI `-race` green; SUSPECTED races validated or refuted |
+| V21-42 | Frontend stdlib VM tests and isolated E2E flows | Medium | V21-32 | Page smoke, logout sync, PGN round trip without new runtime dep |
+| V21-43 | Security regression suite | High | V21-03..12 | Every SEC/BE auth finding has a negative test |
+| V21-44 | Storage restart-recovery tests | High | V21-23 | Snapshot/log corruption and crash replay covered |
+| V21-45 | Benchmark baseline gate | Medium | — | Reproducible command and machine recorded in CI artifacts |
+| V21-46 | Curated tactical and endgame suite | Medium | V21-37 | Verified positions only; no fabricated solutions |
 
-All improvements must remain independently developed. No ELO claims without match testing. NNUE/Syzygy require `ADR-ENGINE-001` before implementation.
+## 15. Phase 10 — Engine strength and analysis intelligence
 
-| Improvement | Why it matters | Dependencies | Expected benefit | Complexity | Risks | Validation |
-|---|---|---|---|---|---|---|
-| Fix draw precedence + 75-move rule | Correct results; avoid scoring mate as draw | None | Rules correctness | Small | API result reasons change | FEN tests: mate at halfmove 100, 149/150 plies |
-| Repetition-aware search | Search currently repeats positions; TT draw scores unreliable | Draw-state refactor | Tactical/endgame reliability | Medium-Large | TT contamination; history overhead | Twofold/threefold test suite, TT regression |
-| Variant-aware terminal rules | KOTH/Atomic falsely drawn by standard insufficient-material | None | Variant correctness | Small | Slightly longer variant searches | Bare-king KOTH, atomic endgames |
-| PVS + aspiration windows | Fewer full-window searches | Stable TT/draw scores | NPS/effective depth | Medium | Bound bugs; mate score handling | Fixed-node suite, mate tests, bench before/after |
-| SEE + qsearch pruning | Avoid searching obviously losing captures | None | Quiescence quality/speed | Medium | Tactical blind spots | Hanging-queen test, tactic suite |
-| TT hardening (rule state in key) | Prevent stale draw scores | Repetition work | Correctness | Medium | Memory/key collisions | Extend `tt_test.go` |
-| Move ordering upgrades (counter-move, history decay, faster sort) | More cutoffs | None | Search efficiency | Small-Medium | Bad weights can regress | Benchmark NPS/depth |
-| Single-pass MultiPV | Comparable line scores, less redundant work | PVS design | Analysis quality | Medium-Large | PV corruption | Assert sorted distinct scores plus legal PVs |
-| Chess960 analysis FEN fix | `AnalyzePosition` sets variant but not `RookFrom` | None | Variant analysis correctness | Small | Rejecting unsupported FENs | Analyze all 960 starts |
-| PGN/SAN import in Go | Enables server-side game loading/review | Robust SAN | Feature completeness | Large | Ambiguity, Chess960 SAN | Export/import/export round trips |
-| NNUE | Long-term strength jump | `ADR-ENGINE-001`, network asset, trainer, loader | Large strength gain | Very High | Licensing, determinism, memory | Engine matches, reproducibility |
-| Syzygy | Perfect endgame play | `ADR-ENGINE-001`, tablebase files | Endgame accuracy | Very High | Storage/licensing | Known TB positions |
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-47 | Correct PST indexing (ENG-01) | High | V21-37 | Index assertions + monotonic eval; match harness shows no regression |
+| V21-48 | Null-move verification search (AI-S-01) | Medium | V21-37 | Zugzwang suite passes; no match regression |
+| V21-49 | Bounded check extensions (AI-S-02) | Medium | V21-37 | Mate-in-N suite; depth/time guard |
+| V21-50 | Quiescence delta and SEE pruning (AI-S-03) | Low | V21-37 | Score invariance on tactical suite; node reduction measured |
+| V21-51 | Repetition-aware search (AI-S-04/06) | Medium | V21-16, V21-37 | Draw-score and history tests green |
+| V21-52 | Per-search TT generation (AI-TT-01) | High | V21-41 | Concurrent searches keep independent hit counts under `-race` |
+| V21-53 | TT replacement/occupancy/sizing policy (AI-TT-02/03/04) | Low | V21-52 | Deep entries retained; memory measured |
+| V21-54 | Variant terminals and bounded Three-Check eval (AI-S-05/09, AI-E-04) | Medium | V21-19 | Variant terminal scores decisive; eval cost bounded |
+| V21-55 | Bishop-pair colour check and eval cleanup (AI-E-02/05) | Medium | V21-37 | Same-colour bishops not paired; dead helper removed |
+| V21-56 | Clock-aware time management and fallback (AI-TM-01/02) | High | V21-37 | Never flags from search budget; always moves after cancellation |
+| V21-57 | Root PVS for MultiPV (AI-M-02) | Medium | V21-20, V21-37 | Equal-depth lines; sorted scores; fewer nodes |
+| V21-58 | Aspiration/PV hardening (AI-S-07/08) | Low | V21-57 | No fabricated tempo; PV has no cycles |
+| V21-59 | Book/ECO repetition avoidance and puzzle cache keying (AI-M-03/04/05) | Medium | V21-51 | Repeat avoidance verified; cache bounded by version/budget |
+| V21-60 | Post-game analysis intelligence (accuracy, blunders, key moments) | Medium | V21-20, V21-37 | Estimates labelled as estimates; deterministic classification |
 
-Recommended order: draw/variant correctness, repetition/TT, SEE, PVS/aspiration, ordering, MultiPV, PGN import, optional NNUE/TB only after ADR.
+## 16. Phase 11 — Training, repertoire and study features
 
----
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-61 | Opening repertoire builder with backend persistence and IndexedDB cache | Medium | V21-23 | White/black repertoire CRUD + PGN import round trip |
+| V21-62 | Repertoire practice, hint arrows and SM-2 spaced repetition | Medium | V21-61 | Review queue scheduling deterministic; mistake tracking |
+| V21-63 | Tactical motif system with verified Turkish terminology | Medium | V21-46 | Çatal/Açmaz/Şiş/Ara şah/Boğmaca/Koridor/Fedalı tags verified |
+| V21-64 | Puzzle rating progression, streaks and review queue | Medium | V21-63 | Rating update deterministic; no rating inflation from duplicates |
+| V21-65 | Study collections: chapters, NAGs, arrows, comments, read-only sharing | Medium | V21-61 | Multi-chapter PGN round trip; access control enforced |
 
-## 6. Backend and Database Roadmap
+## 17. Phase 12 — Competitive, social and gameplay features
 
-### Immediate security mitigations — Phase 1, no full session migration
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-66 | Six independently configured bot personalities | Medium | V21-37 | Profiles differ in eval/book/risk/time; all moves legal |
+| V21-67 | Clock and gameplay: Fischer/Bronstein, premoves, takebacks, claim controls | Medium | V21-56, V21-16, V21-04 | Server-authoritative timing; instant premove cancel |
+| V21-68 | Swiss pairing, tiebreaks (SB/Buchholz), byes, crosstable | Medium | V21-43 | Pairing history and colour balance verified on fixtures |
+| V21-69 | Forfeits, tournament recovery and player analytics | Medium | V21-23, V21-44 | Results recover after restart; small samples labelled |
 
-These are intentionally earlier than the session migration:
+## 18. Phase 13 — Production hardening and v2.1 release
 
-1. Reject empty/missing `hostId` for tournament settings and host actions; compare against a server-held host secret in the full migration.
-2. Remove `seatToken` and token maps from public `arena_pairing` SSE payloads; keep room ID and player IDs so the frontend flow still works.
-3. Stop accepting arbitrary Ably keys via URL query. When a server key is configured, ignore client keys; otherwise require an explicit ADR-approved compatibility mode. Update frontend to stop placing keys in URLs.
-4. Add global rate limiting with stricter budgets for `/api/analyze*`, `/api/eval`, `/api/new`, `/api/newgame`, `/api/arena/create`, `/api/tournaments`, `/api/ably-token`.
-5. Audit and enforce request-size/query-length limits on every JSON and token endpoint; keep existing 1 MiB JSON cap; clamp editor clock inputs through `normalize`.
-6. Add request-context cancellation to analysis/eval endpoints.
-7. Reproduce the arena/series concurrency findings under `go test -race` before changing their evidence label.
-
-### Immediate reliability fixes — Phase 1
-
-- Move the `a.Status` check inside `m.mu` in `pairIfNeeded`.
-- Snapshot `pair.Finished` and `a.Status` under one lock in `Tick`.
-- Hold `room.mu` across the whole `recordSeriesResult` transition.
-- Swap `Host.Color`/`Guest.Color` in Bo3/Bo5.
-- Unify result bookkeeping via a single `finishGame(room, result, reason)` path used by moves, actions, and clock timeouts.
-- Reorder janitor: arenas pull results before room expiry cleanup.
-- Reset berserk flags in `Game.reset`.
-
-### Persistence architecture — requires `ADR-STORAGE-001`
-
-No database driver or new module may be added until `ADR-STORAGE-001` is approved. If stdlib-only remains absolute, use an append-only file event log with periodic JSON snapshots instead.
-
-Proposed tables if SQL is approved:
-
-- `users(id, username, email_hash, password_hash, created_at)`
-- `sessions(id, user_id, token_hash, expires_at)`
-- `games(id, variant, white_user, black_user, result, pgn, created_at)`
-- `game_events(id, game_id, seq, type, payload, created_at)`
-- `ratings(user_id, variant, rating, deviation, volatility, updated_at)`
-- `tournaments(id, host_user_id, format, settings_json, status, starts_at, ends_at)`
-- `tournament_players(tournament_id, user_id, score, streak)`
-- `analyses(id, user_id, name, tree_json, created_at, updated_at)`
-
-Phase B PostgreSQL migration is out of scope until the ADR and initial storage layer exist. Use SQL migrations with a version table, repository interfaces, and dual-write/backfill/verify/cutover.
-
-### Ratings
-
-Glicko-2 is appropriate for 1v1 variants. Maintain per-variant ratings; do not mix standard/960/Atomic into one pool without explicit design. Store rating-event provenance. Per-user pools are now persisted and exposed through `/api/ratings` (P6-02); rating-event provenance storage remains pending.
-
----
-
-## 7. Frontend Roadmap
-
-### Maintainability
-
-- Keep `window.GS` as a compatibility facade while extracting modules incrementally.
-- Extract duplicated SVG defs and header/nav into shared assets served by the existing static router.
-- Split `shared.js` into:
-  - `core/{dom,api,storage,events,notifier}.js`
-  - `theme/` (registries, appearance, uploads, audio)
-  - `board/` (board renderer, SVG arrow renderer, FEN/board helpers)
-  - `game/` (clocks, premoves, optimistic moves, review)
-  - `online/` (transport, rooms, lobby, arena)
-  - `pages/{play,puzzles,tournaments,editor,archive,settings,analysis}.js`
-- Replace `with(S)` in `analysis.js` with explicit imports.
-- Remove dead helpers and duplicate view functions.
-- Introduce per-page state objects and real `reset()` boundaries.
-- Replace `innerHTML` churn with reusable node updates.
-
-### UX and accessibility
-
-- Add visible `:focus-visible` styles (`shared.css:41` currently removes outlines).
-- Add keyboard square navigation: `role="grid"`, labelled `gridcell`s, arrow keys plus Enter.
-- Add live regions for status, eval, puzzle feedback, and toasts.
-- Add skip link and consistent dialog semantics with focus restore.
-- Add loading skeletons/retry states for lobby, archive, tournaments, analysis saves.
-- Unify TR/EN strings.
-
-### Performance
-
-- Consolidate permanent intervals into a scheduler tied to active page/state.
-- Cache `/puzzles.json`.
-- Reuse AudioBuffer where practical or precompute compact waveforms.
-- Avoid deep-cloning whole state for optimistic moves.
-- Generate service-worker cache version from asset hashes.
+| ID | Task | Pri | Deps | Acceptance |
+|---|---|---|---|---|
+| V21-70 | Event-log compaction and atomic snapshots | High | V21-23 | Log size bounded; snapshot atomic under crash simulation |
+| V21-71 | Backup verification and restore testing | High | V21-70 | Restored state equals pre-crash state; backup checksum verified |
+| V21-72 | User data export: PGN, repertoire, analyses | Medium | V21-61 | Export round trips; no private token in export |
+| V21-73 | Graceful shutdown hardening (HTTP/SSE/evaluator/timers/pending writes) | High | V21-01, V21-70 | No goroutine leak; all writes flushed before exit |
+| V21-74 | Observability, performance gates and CI enforcement | High | V21-45, V21-41 | All gates mandatory in CI; redacted logs preserved |
+| V21-75 | Security verification and audit logging | High | V21-43 | All Critical/High findings closed; audit log tamper-evident |
+| V21-76 | Documentation updates, release candidate and **planned** annotated `v2.1.0` tag | High | all above | Docs accurate; RC gates green; tag created only during release, not in this planning task |
 
 ---
 
-## 8. Analysis and Training Roadmap
+## 19. Dependency graph
 
-### Already exists `[S]`
-
-- `/api/analyze/position` MultiPV with White-perspective cp/mate.
-- `/api/analyze` PGN/move-list analysis with classifications and accuracy.
-- Live analysis board with 0/1/2/3 engine arrows.
-- Branching Move Tree with sub-variations, notes, NAGs, delete/promote.
-- PGN import/export with variations/comments.
-- Named IndexedDB save/load/rename/delete.
-- Puzzle bank, Puzzle Rush, ECO stats, archive replay.
-
-### Incomplete or missing `[S]`
-
-- No opening explorer beyond embedded ECO book.
-- Move classifications in `/api/analyze` are simple centipawn-loss buckets; no Brilliant logic despite earlier spec wording.
-- Puzzle bank is generated and small; engine-verified best move and uniqueness are now enforced by `VerifyPuzzleUnique` (P5-04).
-- Endgame practice mode now exists at `/endgame` (P5-06); automated training-position scheduling is still absent.
-- No spaced repetition for mistakes/openings.
-- Evaluation graph exists as a simple bar chart in an old menu helper but is not integrated into the dedicated analysis page.
-- No engine-vs-engine match harness.
-
-### Plan
-
-1. Move classification v2: classify by phase, material imbalance, forced-line length, and alternatives; add Brilliant only with deterministic criteria.
-2. Add evaluation graph to `/analysis` with hover-to-ply.
-3. Build an opening explorer from saved games plus ECO stats.
-4. Expand puzzle pipeline with engine verification and uniqueness checks — DONE (P5-04).
-5. Add Review Mistakes queue from `/api/analyze` results — DONE (P5-05).
-6. Add endgame drill mode with variant-aware rules — DONE (P5-06).
-7. Add spaced repetition using IndexedDB scheduling fields.
+- **Root tasks (no deps):** V21-01, V21-03, V21-06, V21-08, V21-09, V21-13, V21-16, V21-17, V21-18, V21-19, V21-20, V21-23, V21-24, V21-25, V21-26, V21-27, V21-29, V21-30, V21-31, V21-33, V21-35, V21-37, V21-38, V21-40, V21-45.
+- **Security chain:** V21-01 → V21-02 → (V21-07, V21-10, V21-12); V21-03 → (V21-04, V21-05, V21-11, V21-21, V21-22); V21-04 → V21-07.
+- **Rules chain:** V21-13 → V21-14 → V21-15; V21-16 → V21-28; V21-16 + V21-37 → V21-51.
+- **Verification chain:** V21-37 → (V21-46, V21-47..V21-60); V21-41 → (V21-52, V21-74); V21-23 → (V21-34, V21-44, V21-61, V21-70).
+- **Release chain:** V21-70 → V21-71 → V21-74/75/76; all tasks → V21-76.
+- No dependency cycles were introduced; every dependency points to a lower-numbered or explicitly justified prerequisite.
 
 ---
 
-## 9. Security and Performance Roadmap
+## 20. Parallelization opportunities
 
-### Immediate security mitigations — Phase 1
-
-- Host authorization: reject empty/missing/foreign `hostId` with a JSON 403/400; keep legitimate host behavior unchanged.
-- Token leakage: remove `seatToken`/token maps from public arena SSE; remove API keys from query strings and client-side URLs.
-- Rate limiting: per-IP and per-credential global limiter; stricter budgets for CPU-heavy and create endpoints; chat limiter remains composed with global limiter.
-- Request limits: retain 1 MiB JSON body cap; bound query lengths and apply `normalize` to editor clock values.
-- Request cancellation: pass `r.Context()` into analysis/eval searches and stop work when cancelled.
-- Race confirmation: add targeted `go test -race` tests before labeling any race runtime-confirmed.
-
-### Full session migration — Phase 3, not Phase 1
-
-- Introduce server-issued session credentials.
-- Stop trusting raw `clientId`/`playerId` as proof of identity.
-- Require seat tokens on mutating room endpoints.
-- Filter SSE payloads per authenticated viewer.
-- Scope Ably capabilities to authorized rooms.
-- Compare host actions against server-held host secrets.
-
-### Production hardening — Phase 7
-
-- Security headers: CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, HSTS — DONE (P7-02); Permissions-Policy added as well.
-- Audit logging for auth-relevant actions — DONE (P7-04); JSON log lines redact passwords, tokens and keys recursively.
-- Remove checked-in `satranc` binary and add `.gitignore` — DONE (P7-05); local binary retained but untracked.
-- Secret scanning and dependency scanning in CI.
-- Load testing and abuse-case testing — DONE (P7-01); burst results recorded in `docs/BENCHMARKS.md`.
-
-### Performance engineering
-
-Baseline first; no numbers invented in this plan. Phase 0 must record:
-
-- `go test -bench=. -benchmem ./...` output for the existing benchmark.
-- New benchmarks for movegen, FEN parse, hash, TT, HTTP JSON, SSE fanout.
-- Allocation profiles from `go test -benchmem`.
-- CPU profiles from representative AI searches.
-- Frontend bundle size and load timings.
-
-Optimization rules:
-
-- Every optimization must keep behavior identical via tests.
-- Compare fixed-node or fixed-time searches, not wall-clock alone.
-- Engine strength changes require engine-vs-engine match results.
+- **Parallel now:** V21-01 (middleware), V21-03 (host auth), V21-08 (analyze bound), V21-09 (rate-limit map), V21-13 (atomic attack), V21-16 (draw API), V21-17 (Chess960 castle), V21-18 (PGN), V21-20 (MultiPV), V21-25/26/27/29/30/31/33 (independent frontend tasks), V21-37 (harness), V21-38/39/40/45 (test infrastructure).
+- **Sequential chains:** SSE work (V21-01 → 02 → 07 → 12); seat/host security (V21-03 → 04/05/11/21/22); atomic rules (V21-13 → 14 → 15); engine strength changes only after V21-37; storage/recovery (V21-23 → 34/44/61/70 → 71); release (V21-76 last).
+- **Explicit handoffs:** each of V21-47..V21-60 requires a recorded harness baseline before and after the change; V21-41 requires CI race output before any SUSPECTED race is relabelled.
 
 ---
 
-## 10. Phase-by-Phase Implementation Plan
+## 21. Testing strategy
 
-Column `Evidence` marks source findings `[S]` or runtime-confirmed `[R]`. Critical tasks require the listed regression test before or alongside implementation.
-
-### PHASE 0 - Repository audit, CI, and baseline measurements
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test / evidence | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P0-01 | Finalize this audit and unresolved questions — DONE | High | Medium | None | `ROADMAP.md`, `TASKS.md` | `[S]`; all 14 deliverables reviewed | Documents complete; no source modified | Stale assumptions |
-| P0-02 | Add benchmark suite skeleton — DONE `[R]` (5775600) | High | Medium | P0-01 | `internal/ai/bench_test.go`, `internal/chess/bench_test.go`, `internal/realtime/bench_test.go`, `internal/server/bench_test.go` | Benchmarks executed with `-benchtime=100x -benchmem` | `go test -bench=. -benchmem` runs | Measurement noise |
-| P0-03 | Record baseline profiles/outputs — DONE `[R]` (94219cc) | High | Small | P0-02 | `docs/BENCHMARKS.md` | Benchmark output captured with date/machine/commit | Numbers stored with commit/date and machine notes | Machine variance |
-| P0-04 | Add CI skeleton with test/vet/build/race jobs — DONE `[A]` (97b2185) | High | Medium | P0-01 | `.github/workflows/ci.yml`, `Makefile` | CI config present; local `make test vet js-check build` passed; race job documented | test/vet/build/race gates defined; race unavailable locally is documented | Environment setup |
-
-### PHASE 1 - Critical correctness, concurrency, and immediate security
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Evidence | Risks |
-|---|---|---|---|---|---|---|---|---|---|
-| P1-01 | Fix arena `Status` unsynchronized read — DONE `[S]` (e990c7f) | Critical | Small | P1-15 test | `arena.go`, `race_harness_test.go` | Targeted race harness for concurrent Join/Tick/HostAction | `a.Status` read under `m.mu`; harness passes locally; finding stays `[S]` until CI race confirms | `[S]` | None |
-| P1-02 | Fix arena `Finished` read plus dedupe — DONE `[S]` (b1677c4) | Critical | Small | P1-15 test | `arena.go`, `race_harness_test.go` | Race harness for Tick/RecordResult/Leave | Pairing flag snapshotted under lock; harness passes locally; finding stays `[S]` until CI race confirms | `[S]` | Scoring changes |
-| P1-03 | Atomic series transition — DONE `[S]` (3bf6b2c) | Critical | Medium | P1-01, P1-02 | `manager.go`, `series_swap_test.go`, `race_harness_test.go` | Race harness plus non-race deadlock test | `room.mu` held across entire transition; finding stays `[S]` until CI race | `[S]` | Deadlock if careless |
-| P1-04 | Swap seat colors in Bo3/Bo5 — DONE `[R]` (3bf6b2c) | Critical | Medium | P1-03 | `manager.go`, `series_swap_test.go` | State test reproduced unswapped seat colors before fix | Both seats have correct colors and legal-move views after swap | `[R]` | Snapshot/legalMoves bugs |
-| P1-05 | Unify finish/result bookkeeping — DONE `[R]` (2bf0e00) | Critical | Large | P1-03 | `room.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Moves/actions/timeouts all notify hooks exactly once | `[R]` | Broad behavioral change |
-| P1-06 | Draw precedence plus 75-move rule — DONE `[R]` (b8a0a20) | Critical | Medium | None | `search.go`, `game.go`, `status.go`, `draw_rules_test.go` | HTTP/AI tests reproduced draw-before-mate and 50-move auto draw | Mate wins at halfmove 100; 150 plies draw; 100 plies claimable, not automatic; claim API still pending | `[R]` | Result reason changes |
-| P1-07 | Variant-aware terminal rules — DONE `[R]` (9a171e5) | High | Small | P1-06 | `search.go`, `game.go`, `variant_terminal_test.go` | HTTP test reproduced bare-king KOTH auto-draw | KOTH bare kings not auto-drawn; Atomic bare kings remain drawn | `[R]` | Search time |
-| P1-08 | Timeouts invoke hooks; janitor order — DONE `[R]` (2bf0e00) | High | Small | P1-05 | `room.go`, `manager.go`, `finish_bookkeeping_test.go` | Timeout hook test reproduced missing notification | Timeout hooks invoked; arena Tick runs before room expiry cleanup | `[R]` | Ordering |
-| P1-09 | Reset berserk flags on reset — DONE `[R]` (be2b7e2) | Medium | Small | None | `game.go`, `berserk_reset_test.go` | HTTP test reproduced stale flags | New game starts fresh berserk eligibility | `[R]` | None |
-| P1-10 | Request cancellation for analysis/eval — DONE `[R]` (b46e2f2) | High | Medium | None | `analysis.go`, `handlers.go`, `internal/ai/analysis.go`, `cancellation_test.go` | Canceled-context HTTP test reproduced long-running work | Cancelled requests return 499 promptly; search workers receive request context | `[R]` | Partial results |
-| P1-11 | Host-action authorization hardening — DONE `[R]` (c23a493) | Critical | Small | None | `arena.go`, `arena_handlers.go`, `arena_authz_test.go` | HTTP table test reproduced missing/foreign host bypass before fix | Empty or foreign `hostId` returns JSON 403; valid host unchanged; no public schema change | `[R]` | Client behavior change only for invalid callers |
-| P1-12 | Stop token/key leakage in SSE and URLs — DONE `[R]` (72c8377) | Critical | Medium | None | `arena.go`, `room_handlers.go`, `web/index.html`, `web/shared.js`, `token_leak_test.go` | HTTP/SSE tests reproduced token map and query-key acceptance | Public arena events contain no token/client map; `/api/ably-token` ignores URL keys; UI key input is read-only | `[R]` | Intentional frontend/API behavior change documented |
-| P1-13 | Global rate limiting middleware — DONE `[R]` (749ddda) | Critical | Medium | P0-04 | `handlers.go`, `rate_limit.go`, `rate_limit_test.go` | HTTP tests reproduced unlimited strict endpoint | 429 JSON after strict budget; per-IP and per-credential budgets; analysis/create/eval stricter; chat limiter still composed | `[R]` | False positives |
-| P1-14 | Request-size and query-length limits — DONE `[R]` (2218593) | High | Small | None | `handlers.go`, `request_limits.go`, `editor_handlers.go`, `request_limits_test.go` | HTTP tests reproduced long-query and unclamped editor inputs | 1 MiB JSON cap verified; bounded query strings; editor clock clamped via `normalize` | `[R]` | Large valid PGNs need explicit cap |
-| P1-15 | Race reproduction harness — DONE `[S]` (eec7d4a) | Critical | Medium | P0-04 | `internal/server/race_harness_test.go`, `.github/workflows/ci.yml` | Targeted race tests added for arena status, pair finished, series transition | Tests pass without race locally; CI race job configured; findings remain `[S]` until CI confirms | `[S]` | Environment lacks local cgo headers |
-
-### PHASE 2 - Engine performance and playing strength
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P2-01 | Repetition-aware search — DONE `[R]` (db20d75) | High | Large | P1-06 | `search.go`, `search_id.go`, `analysis.go`, `server/game.go`, `repetition_test.go` | Test reproduced search returning to repeated position | Search avoids repeating drawn positions; game hash history passed into search | TT complexity |
-| P2-02 | TT rule-state hardening — DONE `[R]` (84fe405) | High | Medium | P2-01 | `tt.go`, `search.go`, `search_id.go`, `tt_test.go` | Test reproduced reuse across rule contexts | TT keys include halfmove and repetition context | Memory |
-| P2-03 | SEE plus capture pruning — DONE `[R]` (77fc3ac) | High | Medium | None | `ai/see.go`, `see_test.go`, `search.go` | Static exchange test validated favorable/unfavorable captures | SEE used in capture ordering; bad captures pruned in quiescence | Tactical blind spots |
-| P2-04 | PVS — DONE `[R]` (fefd130) | Medium | Medium | P2-01, P2-02 | `search.go`, `search_id.go`, `pvs_test.go` | Mate/TT/ID suites pass with zero-window PVS | Re-search on fail-high; mate detection unchanged | Bound bugs |
-| P2-05 | Aspiration windows — DONE `[R]` (c0d1cb4) | Medium | Medium | P2-04 | `search_id.go`, `aspiration_test.go` | Depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Fail-low handling |
-| P2-06 | Move-ordering upgrades — DONE `[R]` (be33249) | Medium | Small | None | `search.go`, `search_id_test.go`, `bench_test.go` | Counter-move test and BenchmarkOrderMoves pass | sort.Slice ordering and counter-move bonus; local benchmark improved 30921 -> 9209 ns/op | Weight regression |
-| P2-07 | Single-pass MultiPV — DONE `[R]` (2e7ee62) | Medium | Large | P2-04 | `ai/analysis.go`, `analysis_multipv_test.go` | Test showed TT generation advanced once per analysis | One iterative deepening pass; comparable sorted candidate lines | PV corruption |
-| P2-08 | Chess960 analysis FEN fix — DONE `[R]` (d6c3a47) | High | Small | None | `ai/analysis.go`, `chess/variant.go`, `chess960_analysis_test.go` | Test reproduced missing rook-file derivation | Rook files derived from board for variant analysis | FEN rejection |
-| P2-09 | PGN/SAN import — DONE `[R]` (8258f66) | Medium | Large | None | `chess/pgn.go`, `pgn_import_test.go` | Round-trip, FEN, comment, variation and promotion tests pass | Export/import/export stable for main line | Ambiguity |
-
-### PHASE 3 - Backend architecture and persistent storage
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P3-00 | ADR-STORAGE-001 — DONE `[A]` (b4d56be) | Critical | Medium | None | `docs/adr/ADR-STORAGE-001.md`, `.gitignore` | ADR approved; no runtime test | CGO-free JSONL + atomic JSON snapshot storage approved; ./data ignored | Stdlib constraint |
-| P3-01 | Define storage interfaces — DONE `[R]` (bac4ad4) | High | Medium | P3-00 | `internal/storage/storage.go`, `storage_test.go` | Compile-time memory-store implementation test | Repos for users/sessions/games/events/ratings/tournaments/analyses | Over-abstraction |
-| P3-02 | Implement approved storage — DONE `[R]` (e5bab9a) | High | Large | P3-01 | `internal/storage/file.go`, `file_test.go` | Round-trip, truncated-tail and corrupt-snapshot recovery tests | JSONL + atomic snapshot engine matches ADR; stdlib only | Stdlib constraint |
-| P3-03 | Full session/token model — DONE `[R]` (1a0ca60) | Critical | Large | P1-11..P1-14, P3-02 | `internal/server/session.go`, `session_test.go`, room handlers, `main.go` | Issue/validate/seat-authz matrix tests | Server-issued sessions with legacy clientId compatibility | Client migration |
-| P3-04 | Persist games/events — DONE `[R]` (fb835c3) | High | Large | P3-02 | `server/game.go`, `manager.go`, `storage.go`, `game_persistence_test.go`, `main.go` | Manager-restart recovery test | Active game state and event stream survive restart | Clock reconstruction |
-| P3-05 | Persist tournaments/statistics — DONE `[R]` (f9c5d9d) | Medium | Large | P3-02, P3-03 | `server/arena.go`, `manager.go`, `tournament_persistence_test.go`, `main.go` | Manager-restart standings recovery test | Tournaments and standings survive manager restart | Schema evolution |
-| P3-06 | Glicko-2 service — DONE `[R]` (505a348) | Medium | Large | P3-05 | `internal/rating/glicko2.go`, `glicko2_test.go` | Direction, strength and idle-period tests pass | Per-variant Glicko-2 service with unit tests | Rating inflation |
-| P3-07 | SSE resume/replay — DONE `[R]` (06710be) | Medium | Large | P3-02 | `realtime/realtime.go`, `realtime_test.go`, `server/handlers.go`, `room_handlers.go`, `arena_handlers.go` | Replay-after-sequence test | Last-Event-ID replay wired into room and arena SSE handlers | Event retention |
-
-### PHASE 4 - Frontend modularization and UX
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P4-01 | Extract shared SVG/nav — DONE `[R]` (c21cae7) | Medium | Medium | None | `web/shared-shell.js`, all HTML, `main.go` | Static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js`, routes/assets green | Route changes |
-| P4-02 | Create `core` modules — DONE `[R]` (b7f09cf) | High | Large | None | `web/core/{dom,api,storage,events,notifier}.js`, all HTML, `main.go` | node --check + static audit | `window.GSCore` available on all pages; `window.GS` unchanged | Migration regressions |
-| P4-03 | Split analysis.js imports — DONE `[R]` (53b8125) | High | Medium | P4-02 | `web/analysis.js` | node --check + audit confirm no `with(S)` | Explicit GS/Core destructuring; analysis page wiring intact | Implicit deps |
-| P4-04 | Board/arrow renderer extraction — DONE `[R]` (74564ac) | High | Medium | P4-02 | `web/board/render.js`, `shared.js`, `analysis.js`, all HTML, `main.go` | Fake-DOM smoke: 64 squares + arrow geometry | Shared GSBoard renderer used by play and analysis; CSS geometry unchanged | Geometry changes |
-| P4-05 | Page controllers — DONE `[R]` (13fae74) | Medium | Large | P4-02 | `web/pages/*.js`, `shared.js`, all HTML, `main.go` | Static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Load order |
-| P4-06 | Accessibility pass — DONE `[R]` (95c8dd9) | High | Large | P4-04 | `shared.css`, `shared-shell.js`, `board/render.js`, `shared.js`, `analysis.js`, HTML | Static a11y audit and JS syntax checks | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | UX regression |
-| P4-07 | Timer/state scheduler — DONE `[R]` (1c8db47) | Medium | Medium | P4-02 | `web/core/timers.js`, `shared.js`, all HTML, `main.go` | Timer audit: eval/ai/room/arena/ping/rush registered | Page-aware GSTimers scheduler; only clock timer remains direct | Missed updates |
-| P4-08 | SW hash versioning — DONE `[R]` (88eb2ac) | Medium | Small | P4-01 | `web/sw.js`, `internal/server/web.go`, `web_routes_test.go`, `main_test.go` | Asset-manifest route test and SW static audit | Cache version derived from SHA-256 of embedded assets | Build complexity |
-
-### PHASE 5 - Analysis and training features
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P5-01 | Evaluation graph on `/analysis` — DONE `[R]` (82297ea) | Medium | Medium | P4-04 | `web/analysis.html`, `analysis.js`, `shared.css` | Static test and node --check | Responsive eval graph with hover tooltip and click-to-jump | Performance |
-| P5-02 | Classification v2 — DONE `[R]` (b063af0) | Medium | Medium | P2 | `internal/server/analysis.go`, `classification_test.go` | Deterministic brilliant/bucket tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Subjective labels |
-| P5-03 | Opening explorer — DONE `[R]` (cb425f5) | Medium | Large | P3-05 | `ai/eco.go`, `server/opening_explorer.go`, `analysis.html/js` | API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Data volume |
-| P5-04 | Puzzle verification pipeline — DONE `[R]` (79d21fd) | High | Medium | P2 | `internal/ai/puzzles.go`, `internal/ai/puzzle_verify_test.go` | `[R]` uniqueness tests reject wrong/ambiguous solutions | Engine best move matches solution with >=120 cp margin; non-unique puzzle removed | Engine cost |
-| P5-05 | Review mistakes queue — DONE `[R]` (77986af) | Medium | Medium | P5-01, P5-02 | `internal/server/mistakes.go`, `mistakes_test.go`, `web/analysis.html/js` | `[R]` HTTP integration test replays a blunder with pre/post FEN and best move | `/api/analyze/mistakes` queue; clicking a mistake jumps to the pre-move node with the best-move arrow | State complexity |
-| P5-06 | Endgame practice — DONE `[R]` (283a8cd) | Low | Large | P2, P5-04 | `internal/ai/endgame.go`, `internal/server/endgame.go`, `web/endgame.html/js` | `[R]` variant-aware rule tests + HTTP endpoint tests | `/endgame` mode with KOTH/Atomic/Three-Check drills; variant goals override standard draw rules | Scope |
-
-### PHASE 6 - Ratings, accounts and competitive systems
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P6-01 | User accounts — DONE `[R]` (d711059) | High | Large | P3-03 | `internal/server/accounts.go`, `accounts_test.go`, `web/account.js`, `settings.html` | `[R]` salted PBKDF2 test + register/login/me/logout HTTP test | Register/login/logout persist via `internal/storage`; no plaintext secrets logged or returned; guest play unchanged | Secrets handling |
-| P6-02 | Rating exposure — DONE `[R]` (b0c08fd) | Medium | Medium | P3-06, P6-01 | `internal/server/ratings.go`, `ratings_test.go`, `web/account.js`, `index.html`, `settings.html` | `[R]` per-user/per-variant persistence + API exposure tests | `/api/ratings/me` and public `/api/ratings`; five pools shown in profile, lobby badge and game header; rated rooms update both accounts | Privacy |
-| P6-03 | Real round-robin — DONE `[R]` (7cb94a3) | Medium | Large | P1, P3-05 | `internal/server/arena.go`, `round_robin_test.go` | `[R]` schedule coverage and snapshot persistence tests | Every player meets every other once via circle method; balanced colours; no overlapping live rounds; schedule survives restart | Pairing fairness |
-| P6-04 | Enforce berserk/tournament rules — DONE `[R]` (83e9745) | High | Medium | P1-11..P1-14, P6-01 | `internal/server/berserk.go`, `berserk_rules_test.go`, `arena.go`, `room.go` | `[R]` authz/rule HTTP tests | Tournament `AllowBerserk` and active-pairing eligibility enforced server-side; seat colour derived from room state; client colour flag and game-id path cannot bypass | Client breaking |
-| P6-05 | Matchmaking — DONE `[R]` (e97db84) | Low | Large | P3, P6-01 | `internal/matchmaking/queue.go`, `queue_test.go`, `internal/server/matchmaking.go`, `matchmaking_api_test.go` | `[R]` 120-player simulation + HTTP join/poll/leave tests | Rating-aware queue by variant and time control with gap expanding over wait; both polls receive the same pairing | Latency |
-
-### PHASE 7 - Scalability, security headers, and production readiness
-
-| ID | Task | Pri | Complexity | Dependencies | Files | Regression test (first) | Acceptance | Risks |
-|---|---|---|---|---|---|---|---|---|
-| P7-01 | Load/abuse testing for rate limits — DONE `[R]` (cbb6151) | High | Medium | P1-13 | `internal/server/rate_limit_load_test.go`, `docs/BENCHMARKS.md` | `[R]` 200-request concurrent burst + credential/IP isolation tests | 30 accepted / 170 JSON 429 with `Retry-After: 60`; per-IP and per-credential budgets verified; capacity metrics recorded | Harness |
-| P7-02 | Security headers/CSP — DONE `[R]` (3fa6e66) | High | Small | None | `internal/server/security.go`, `security_headers_test.go`, `main.go`, `main_test.go` | `[R]` header tests on all pages + full embedded-handler smoke | CSP, `nosniff`, `DENY`, Referrer-Policy, Permissions-Policy everywhere; HSTS only for TLS/`https`; same-origin scripts, inline styles, Web Audio, IndexedDB and `/sw.js` unaffected | SW/CDN |
-| P7-03 | Graceful shutdown/drain — DONE `[R]` (85c6ef8) | High | Medium | P3 | `main.go`, `internal/server/evaluator.go`, `internal/server/manager.go`, `shutdown_test.go`, `main_test.go` | `[R]` worker-exit, idempotent evaluator stop and flush/restart tests | SIGINT/SIGTERM drains HTTP then stops sweep/clock/janitor tickers and evaluator workers; all live games/arenas flushed before exit | In-flight games |
-| P7-04 | Observability — DONE `[R]` (2e78239) | Medium | Large | P3 | `internal/server/observability.go`, `observability_test.go`, `main.go`, `accounts.go` | `[R]` redaction, counter and endpoint integration tests | JSON log lines with recursive credential redaction; `/healthz` and `/api/metrics` expose uptime, active games/rooms/arenas and request/status counters | Data volume |
-| P7-05 | Secret removal and release hygiene — DONE `[R]` (0c7a03c) | High | Medium | All | `.gitignore`, `README.md`, `release_hygiene_test.go` | `[R]` ignore/untrack and secret-scan tests | `satranc` and `/data/` ignored; binary removed from index but kept locally; zero hardcoded secret patterns; comprehensive README added (tag in P7-06) | Rollback |
-| P7-06 | Release hardening — DONE `[R]` (0e29c13) | High | Medium | All | `internal/server/web.go`, `web_routes_test.go`, `main_test.go`, `ROADMAP.md`, `TASKS.md` | `[R]` full Section 12 gate run + 34-route HTTP smoke (automated and live binary) | All mandatory gates green; nested asset routes fixed; all phases marked complete; annotated tag `v2.0.0.2` created | Rollback |
+- Regression test before or alongside every implementation task; for bug fixes, the test must fail on current HEAD (examples: `d1d7` absent, SSE 500, PST index 52, Black MultiPV ascending).
+- Standard gates per task: targeted test; `CGO_ENABLED=0 go test ./...`; `go vet ./...`; `node --check` on all affected JS; `git diff --check`; diff review; update both Markdown files; one focused commit.
+- CI-only gate: `CGO_ENABLED=1 go test -race ./...` (locally unavailable). No race label is upgraded without linked CI output.
+- Native fuzzing: FEN/SAN/PGN/JSON/game-state reconstruction, requiring no panic, hang, unbounded allocation or make/unmake inconsistency.
+- Chess correctness: reference perft, promotion/EP/castling traps, all 960 starts, Atomic/Three-Check/KOTH, repetition and 50/75-move, checkmate/stalemate, random legal game generation.
+- Frontend: Node is build/test-time only; use `node:vm` and a minimal fake DOM (`scripts/logout_dom_smoke.js` precedent). No permanent external JS runtime dependency.
+- E2E: isolated `GO_SATRANC_DATA_DIR`, loopback bind, no production data, no real accounts/tournaments.
 
 ---
 
-## 11. Task Dependency Graph
+## 22. Release strategy
 
-```text
-P0-01 -> P0-02 -> P0-03
-P0-01 -> P0-04
-
-Security track (parallel after P0-04):
-P1-11 (independent)
-P1-12 (independent)
-P1-13 -> P7-01
-P1-14 (independent)
-P1-15 -> P1-01
-P1-15 -> P1-02
-
-Concurrency/correctness track:
-P1-01 + P1-02 -> P1-03 -> P1-04 -> P1-05 -> P1-08
-P1-06 -> P1-07
-P1-09 (independent)
-P1-10 (independent)
-
-P1-06 -> P2-01 -> P2-02 -> P2-04 -> P2-05
-P2-03 -> P2-04
-P2-01 + P2-02 + P2-04 -> P2-07
-P2-08 (independent)
-P2-09 (independent)
-
-P3-00 -> P3-01 -> P3-02
-P1-11..P1-14 + P3-02 -> P3-03 -> P3-04 -> P3-05 -> P3-06
-P3-02 -> P3-07
-
-P4-01 -> P4-02 -> P4-03
-P4-02 -> P4-04 -> P4-06
-P4-02 -> P4-05
-P4-01 -> P4-08
-
-P2 + P4-04 -> P5-01 -> P5-05
-P2 -> P5-02 -> P5-05
-P3-05 -> P5-03
-P2 + P5-04 -> P5-06
-
-P3-03 + P3-06 -> P6-01 -> P6-02
-P1 + P3-05 -> P6-03
-P1-11..P1-14 + P6-01 -> P6-04
-P3-06 + P6-01 -> P6-05
-
-P7-02 -> P7-06
-P7-03 -> P7-06
-P7-04 -> P7-06
-P7-05 -> P7-06
-```
-
-Parallelism: the security track (P1-11..P1-15) and correctness track (P1-03..P1-08) can proceed in parallel once CI/race and regression tests are in place, using separate small commits.
+1. Close all CRITICAL/HIGH findings and prove closure with tests.
+2. Freeze features; run full gates: test, vet, cover floors, all-JS check, DOM-ID audit, build, race in CI, benchmarks, live HTTP smoke **including SSE frame receipt**.
+3. Run the deterministic match harness for any strength-affecting change; require a confidence interval and no regression, never an ELO from a tiny sample.
+4. Verify storage snapshot/backup/restore and graceful shutdown (V21-70..73).
+5. Create a rollback tag before release; update README/docs; produce an annotated `v2.1.0` tag **only during the release task V21-76** — this planning task does not create it.
+6. Publish no remote push from this audit; release push is a separate, explicitly authorized action.
 
 ---
 
-## 12. Testing and Release Strategy
+## 23. Known limitations
 
-### Mandatory gates
-
-- Task-specific regression test, including a new test for every Critical fix.
-- `go test ./...`.
-- `go vet ./...`.
-- `go test -race ./...` in CI; locally unavailable because cgo headers are missing.
-- `node --check` on all JS; inline scripts extracted from HTML.
-- Python static audit: asset existence, inline handler definitions, DOM ID validity/null-guards, no hidden primary containers.
-- `CGO_ENABLED=0 go build -ldflags="-s -w" -o satranc .`
-- HTTP smoke: all page routes, `.html` aliases, assets, `/sw.js`, `/puzzles.json`, `/manifest.json`, key APIs.
-- Diff review: `git diff --check`, `git diff --stat`, `git diff`.
-- `ROADMAP.md` and `TASKS.md` updated before checkpoint commit.
-
-### Rule testing
-
-- Perft from multiple reference positions, including EP/promotion/castling-heavy positions.
-- Variant perft: Chess960 sample IDs, Atomic captures, Three-Check counters, KOTH centre wins.
-- Known-position tests for checkmate/stalemate, 50/75-move, repetition, insufficient material, dead positions.
-- Randomized legal-move fuzz: play thousands of random games, assert make/unmake FEN and hash consistency.
-
-### Engine testing
-
-- Tactical suite: mate-in-1/2/3, pins, skewers, promotions.
-- Positional suite: expand existing `positional_test.go`.
-- Fixed-node regression suite for search changes.
-- Engine-vs-engine matches for every strength-affecting change; record win/draw/loss and move quality, not estimated ELO.
-- Benchmark suite with `-benchmem`; store baselines.
-
-### Concurrency/backend testing
-
-- `go test -race` on arena join/tick/result, Bo3 series, room actions, evaluator, SSE hub.
-- `httptest.NewServer` integration tests, not only `NewRecorder`.
-- Slow-client SSE tests.
-- Restart recovery tests once persistence exists.
-- Authz tests: missing/foreign tokens, host action bypass, token leakage checks.
-- Evidence label may change from `[S]` to `[R]` only after race reproduction or equivalent runtime confirmation.
-
-### Frontend testing
-
-- Add a minimal JS test runner; framework decision needed; prefer a zero-runtime-dependency approach where practical.
-- Unit tests for move tree operations, PGN parse/export, FEN/board conversion, storage helpers.
-- DOM smoke tests per page with a lightweight DOM shim or browser runner.
-- Visual regression snapshots for board geometry/nav.
-
-### Database testing
-
-- Migration up/down tests.
-- Dual-write/backfill verification for the approved storage implementation.
-- Constraint tests for ratings, sessions, game events.
-
-### Security testing
-
-- Fuzz FEN/SAN/JSON decoders.
-- Authz matrix tests for every mutating endpoint; explicit acceptance criteria required.
-- Rate-limit tests.
-- Secret scanning and dependency scanning in CI.
-- Verify no secrets in source or logs.
-
-### Release criteria
-
-- All mandatory gates green.
-- No known Critical/High bug open.
-- Race detector clean in CI; all previously `[S]` concurrency findings either `[R]` and fixed or still `[S]` with documented inability to reproduce.
-- Baseline benchmarks recorded; no unexplained >10% regression in fixed-node search tests.
-- Perft/rule suites green for all variants.
-- HTTP smoke 200 for all routes.
-- Small, reviewable commits only; no unrelated changes in a commit.
-- `ROADMAP.md` and `TASKS.md` current.
-- Rollback tag created before release.
-
-Release verification (P7-06): `go test ./...`, `go vet ./...`, `node --check` on all web JS (0 inline scripts), the Python static asset/DOM audit (0 new issues), `CGO_ENABLED=0 go build -ldflags="-s -w" -o satranc .`, and the HTTP smoke test all passed. The smoke test covered every page and alias, embedded assets (including nested `core/`, `board/` and `pages/` modules), `/sw.js`, `/puzzles.json`, `/manifest.json`, `/assets-manifest.json`, `/healthz`, `/api/metrics` and key APIs both through the in-process handler and a live binary. `go test -race` remains a CI-only gate locally (no cgo headers); no local race report is claimed.
+- Local `-race` build unavailable; concurrency findings remain SOURCE-VERIFIED/SUSPECTED.
+- No browser automation: browser-only checks (console errors, mobile layout, cross-tab logout, offline fallback, SW updates) are UNVERIFIED.
+- Binary internals and the untracked `data/events.jsonl` were excluded; runtime behavior was observed only through HTTP.
+- No persistent profiling run; performance statements are benchmark/source based, not production telemetry.
+- The earlier uncommitted roadmap draft was treated as claims, not evidence; several of its counts (e.g. "58 API routes") were corrected after re-counting.
 
 ---
 
-## 13. Risks and Trade-offs
+## 24. Unresolved architecture decisions
 
-- Persistence dependency: stdlib-only is currently absolute; no SQLite/PostgreSQL until `ADR-STORAGE-001`.
-- Auth migration: immediate mitigations precede full session migration; full migration may break legacy invite links and needs a transition plan.
-- Search changes: PVS/repetition/TT changes can introduce subtle score corruption; gate behind fixed-node and match tests.
-- Draw semantics: changing 50-move to claimable may alter expected API results; document rule set per game.
-- Frontend modularization: large refactor risks visual regressions; keep `GS` facade and move one domain at a time.
-- NNUE/TB: high strength gain but high asset/licensing/memory cost; require `ADR-ENGINE-001`; defer until engine infrastructure is mature.
-- Glicko-2: meaningful ratings need enough games; launch with provisional ratings and per-variant pools.
-- Round-robin: a fixed-player schedule is now implemented and tested (P6-03); frequent late joins still delay a participant's full cycle.
-- Race detector unavailable locally: CI must provide it; otherwise concurrency fixes cannot be runtime-confirmed.
-- API/UI stability: preserve existing behavior unless a task explicitly requires change; security tasks that change invalid-caller behavior are explicit exceptions.
+- **ADR-AUTH-001 (required before V21-03/22):** exact session-to-seat/host binding and migration of legacy invite links; whether to revoke all sessions on logout or use a per-user epoch.
+- **ADR-REALTIME-001 (required before V21-05/07/12):** transport default, Ably capability model, replay store and authenticated SSE subscription format.
+- **ADR-ENGINE-002 (required before V21-47+):** TT sizing/generation ownership (per-search vs global) and whether any strength change is accepted without a match.
+- **ADR-TOURNEY-001 (required before V21-68):** Swiss variant of choice, tiebreak formulas, bye and forfeit policy.
+- **ADR-STORE-002 (optional, before V21-70):** snapshot cadence vs log compaction threshold; no SQL dependency is authorized.
+- **A12:** whether to keep content-hashed asset names via the existing manifest hash or introduce a build step (currently none exists; a build step would need explicit approval).
 
 ---
 
-## 14. Recommended First 10 Tasks
+## 25. Recommended execution order
 
-Ordering re-evaluated for risk, dependency, and parallelism:
+1. V21-01, V21-02 (restore SSE and prevent regression).
+2. V21-03, V21-04, V21-05, V21-07, V21-11, V21-21, V21-22 (close exploitable authorization gaps).
+3. V21-08, V21-09, V21-10 (availability).
+4. V21-13..V21-20 (chess/engine correctness), with V21-37 started in parallel.
+5. V21-23, V21-24, V21-26, V21-32, V21-41 (durability and verification gates).
+6. V21-25..V21-36 (remaining frontend/localization).
+7. V21-38..V21-46 (full verification suite).
+8. V21-47..V21-60 (measured engine work), V21-61..V21-69 (training/competitive features).
+9. V21-70..V21-76 (production hardening and release).
 
-1. **P0-04** — CI skeleton with test/vet/build/race jobs. Low-regret prerequisite; enables runtime evidence.
-2. **P1-15** — Race reproduction harness. Needed before any race can be called runtime-confirmed. Parallel with security tasks below.
-3. **P1-11** — Host-action authorization hardening. Small, critical, independently testable security fix. Parallel with P1-15.
-4. **P1-12** — Stop token/key leakage in SSE and URLs. Critical, bounded scope, explicit API/UI change. Parallel with P1-15.
-5. **P1-13** — Global rate-limiting middleware. Critical DoS mitigation; depends on CI for load tests. Parallel after P0-04.
-6. **P1-14** — Request-size and query-length limit audit. Small, high-value hardening; parallel with P1-13.
-7. **P1-01** — Arena `Status` fix. Depends on P1-15 regression test.
-8. **P1-02** — Arena `Finished` fix. Depends on P1-15 regression test; separate commit from P1-01.
-9. **P1-03 + P1-04** — Atomic Bo3 transition and seat-color swap. Must be sequenced together; do not split the behavioral change across unrelated commits.
-10. **P1-05 + P1-08** — Unified finish bookkeeping and timeout hooks. After series transition is atomic.
+---
 
-Deferred but next in queue: P1-10 request cancellation, P1-06/P1-07 draw/variant correctness, then P2 engine work. P3-03 full session migration intentionally follows P1 immediate mitigations and storage ADR.
+## 26. Audit stop point and honesty statement
 
-Explicit uncertainty: all findings are from source inspection. No tests, race detector, benchmarks, or browser sessions were run during the original planning pass. Baseline numbers and race reports must be produced before optimization or runtime-confirmation claims are accepted.
+The audit covered every tracked source file. It stopped only at (a) compiled-binary internals, (b) the untracked runtime log, and (c) the race detector, which could not build locally. Every CONFIRMED label is backed by an executed reproduction recorded in Section 6 and in `TASKS.md`'s evidence log. No SUSPECTED or UNVERIFIED finding was upgraded. Every benchmark value is attributed to either this audit's executed command or `docs/BENCHMARKS.md`. All temporary diagnostic artifacts were created under `/tmp/opencode/` and removed at the end. No application source, test, configuration, data or dependency was changed.
+
+---
+
+## Appendix A — Route inventory (60 `case` arms / 61 path literals)
+
+Auth: `none` | `body token` | `cookie` | `seat/clientId` | `public hostId` | `optional`. All paths are prefixed `/api/`. The full table with handlers, validation, mutation, response and test coverage is in `TASKS.md` Appendix A. Only `/api/auth/me` and `/api/ratings/me` enforce authentication; `/api/me` returns 200 even with an invalid cookie.
+
+## Appendix B — Deterministic engine match harness design
+
+No harness exists. Required design: two builds/config variants from the same commit with only the tested knob differing; config/version pinned in every result record; seeded `rand.Rand` with `Randomness=0`; primary fixed-node mode via a node cap, secondary fixed-time; a fixed opening suite played with balanced colours and rotation; per-game WDL, plies, nodes, depth, NPS (only when measured), time per move, TT hits, timeouts, illegal moves and termination reason; aggregate `S=(W+0.5D)/N` with confidence interval and declared N; "insufficient sample" below the pre-declared threshold; SPRT on `H0: Δ≤0` vs `H1: Δ≥10`, α=β=0.05, stopping only on a crossed bound or game cap; identical hardware/budgets, interleaved execution, discard illegal/crash games, and re-run with `-race`. This harness is the only legitimate way to validate ENG-01 and AI-* strength claims.
+
+## Appendix C — File classification summary
+
+Application source: 87 Go source files. Tests: 63 Go test files (266 `Test*`, 12 `Benchmark*`). Static assets: 9 HTML, 25 JS, 1 CSS, 1 script. Config/CI: `go.mod`, `Makefile`, `.github/workflows/ci.yml`, `.gitignore`, `.commandcode/*`. Documentation: `README.md`, `docs/*`, `ROADMAP.md`, `TASKS.md`. Runtime data: `data/events.jsonl`. Binary: `satranc` (ignored). Deprecated/unused: the stubs and dead symbols listed in Section 3.

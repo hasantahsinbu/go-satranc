@@ -1,180 +1,1403 @@
-# go-satranc — Practical Task Tracker
+# go-satranc — v2.1 Task Register & Audit Evidence Log
 
-Companion to `ROADMAP.md`. This file tracks execution status only. Updating this file and `ROADMAP.md` is part of every checkpoint.
+Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no implementation has begun. Update this file and `ROADMAP.md` at every checkpoint.
 
-Status values: `TODO`, `IN PROGRESS`, `BLOCKED`, `DONE`.  
-Evidence values: `[S]` source-inspection finding, `[R]` runtime-confirmed, `[A]` assumption/recommendation.
+**Statuses (only these values):** `NOT STARTED`, `BLOCKED`, `READY`, `IN PROGRESS`, `IMPLEMENTED`, `TESTED`, `REVIEWED`, `DONE`. Evidence: `CONFIRMED`, `SOURCE-VERIFIED`, `SUSPECTED`, `UNVERIFIED`, `NOT APPLICABLE`. Every v2.1 task below is `NOT STARTED` at audit time. Historical P0–P7 tasks are `DONE` and kept separate in Appendix D.
 
 ## Execution rules
 
-1. One task per commit. No unrelated changes.
-2. Critical bug fixes require the regression test before or alongside implementation.
-3. Preserve existing APIs and frontend behavior unless the task explicitly requires a change.
-4. No SQLite, PostgreSQL, NNUE, Syzygy, or new module dependency without the relevant ADR.
-5. A concurrency bug may be marked `[R]` only after `go test -race` reproduces or validates it.
-6. Complete the checkpoint checklist below before marking a task `DONE`.
+1. One independently reviewable task per commit; the exact commit message is decided by the task, never bundled with unrelated work.
+2. Regression test first or alongside; every Critical fix has a new failing-then-passing test.
+3. Preserve HTTP/API/UI behavior unless the task explicitly changes it; security tasks that reject invalid callers are explicit exceptions.
+4. No new module dependency, SQLite/PostgreSQL/NNUE/Syzygy or permanent external JS runtime dependency without an approved ADR.
+5. A concurrency bug may be called runtime-confirmed only with linked `go test -race` output from CI; local race builds fail (missing cgo headers).
+6. Never mark a task `DONE` before all eight checkpoints pass.
 
-## Checkpoint checklist (copy into the task note)
+## Eight-step checkpoint protocol (every task)
 
-- [ ] Task-specific regression test run
-- [ ] `go test ./...`
-- [ ] `go vet ./...`
-- [ ] `go test -race ./...` in CI for concurrency/security tasks
-- [ ] `node --check` on affected JS
-- [ ] Static asset/DOM audit for frontend tasks
-- [ ] `git diff --check`
-- [ ] `git diff --stat`
-- [ ] `git diff` reviewed
-- [ ] `ROADMAP.md` updated
-- [ ] `TASKS.md` updated
-- [ ] Small focused commit created: `<type>(<scope>): <description>`
-
-Commit examples:
-
-- `fix(server): harden arena host authorization`
-- `fix(chess): correct draw precedence`
-- `test(server): reproduce arena pairing race`
-- `docs(roadmap): move security mitigations into phase 1`
+1. **Inspect** — read target files and dependencies; confirm current behavior.
+2. **Reproduce** — write/run the failing regression test (record the failure output).
+3. **Plan** — define the smallest safe change.
+4. **Implement** — modify only the task's target files.
+5. **Test** — targeted test, then `CGO_ENABLED=0 go test ./...`, `go vet ./...`, affected-JS `node --check`, and CI `-race` for concurrency/security tasks.
+6. **Review** — `git diff --check`, `git diff --stat`, full `git diff`; check compatibility and unintended changes.
+7. **Record** — update `TASKS.md` and `ROADMAP.md` with actual status and evidence.
+8. **Commit** — one task, one focused commit; never begin the next task before this one is reviewed.
 
 ---
 
-## Priority queue — Recommended first 10
+## Phase 8 — Deep bug fixes, security, localization and PWA hardening
+
+### V21-01
+- **Task ID / Phase:** V21-01 / 8 · **Status:** NOT STARTED
+- **Title:** Forward `http.Flusher` (and companion interfaces) through the metrics response wrapper.
+- **Priority / Complexity:** Critical / Small
+- **Dependencies:** none
+- **Target files:** `internal/server/observability.go`, `main.go`, `internal/server/observability_test.go`, `internal/server/sse_live_test.go` (NEW)
+- **Audit findings:** SEC-04 (CONFIRMED)
+- **Regression tests first:** `httptest.NewServer(newHandler(...))` GET of an SSE route; must fail with 500 on current HEAD.
+- **Acceptance criteria:** SSE route returns 200, `text/event-stream`, receives `: connected` and `hello` frames; request counters still increment.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSSELive -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`
+- **Risks:** adding `Hijacker`/`Pusher` may change behavior for WebSocket-style handlers; keep the wrapper transparent.
+- **Compatibility:** no API/UI change; middleware remains in place.
+- **Rollback:** revert `observability.go` wrapper methods and delete the new test file.
+- **Deliverable:** SSE works on the real server; regression test committed.
+- **Commit scope:** exactly this task.
+
+### V21-02
+- **Task ID / Phase:** V21-02 / 8 · **Status:** NOT STARTED
+- **Title:** Add live-server SSE integration coverage for all three stream endpoints.
+- **Priority / Complexity:** Critical / Small
+- **Dependencies:** V21-01
+- **Target files:** `internal/server/sse_live_test.go` (NEW), `internal/server/room_api_test.go`
+- **Audit findings:** SEC-04 (CONFIRMED)
+- **Regression tests first:** tests for `/api/rooms/{id}/stream`, `/api/room/events`, `/api/arena/events`; assert they fail against the old wrapper.
+- **Acceptance criteria:** all three streams deliver at least one frame over a real `httptest.Server` within 2 s.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSSELive -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** flakiness from timing; use bounded selects, not sleeps.
+- **Compatibility:** test-only.
+- **Rollback:** delete the new test file.
+- **Deliverable:** guard against middleware regression.
+- **Commit scope:** exactly this task.
+
+### V21-03
+- **Task ID / Phase:** V21-03 / 8 · **Status:** NOT STARTED
+- **Title:** Bind tournament host role to a server-issued authenticated identity.
+- **Priority / Complexity:** Critical / Large
+- **Dependencies:** none (ADR-AUTH-001 decision required before implementation)
+- **Target files:** `internal/server/arena.go`, `internal/server/arena_handlers.go`, `internal/server/session.go`, `internal/server/arena_authz_test.go`, `internal/server/dto.go`
+- **Audit findings:** SEC-01 (CONFIRMED), BE-01 (SOURCE-VERIFIED)
+- **Regression tests first:** create with session token; missing/forged/foreign token → 403; public state must not contain a usable host credential; empty `hostId` rejected.
+- **Acceptance criteria:** the reproduction from SEC-01 returns 403 for both attacker IDs; legitimate session host still succeeds; existing UI flow updated.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestTournamentHost|TestArenaSeat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`
+- **Risks:** breaks legacy clients that send only `hostId`; mitigate with a documented, time-boxed grace window.
+- **Compatibility:** intentional API change; document in README during V21-76.
+- **Rollback:** restore the body-`hostId` check behind a feature flag, not by deleting tests.
+- **Deliverable:** host actions no longer spoofable.
+- **Commit scope:** exactly this task.
+
+### V21-04
+- **Task ID / Phase:** V21-04 / 8 · **Status:** NOT STARTED
+- **Title:** Remove token-less seat reclaim and clientId-only authority in rooms.
+- **Priority / Complexity:** Critical / Large
+- **Dependencies:** V21-03
+- **Target files:** `internal/server/room.go`, `internal/server/session.go`, `internal/server/room_handlers.go`, `internal/server/session_test.go`, `internal/server/room_api_test.go`, `web/shared.js`
+- **Audit findings:** SEC-02 (CONFIRMED)
+- **Regression tests first:** ID-only join and action → 403; guessed `host-*` ID cannot reclaim; reclaim requires the original seat token.
+- **Acceptance criteria:** SEC-02 HTTP reproduction returns 403 for ID-only calls; legitimate token flow still works.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestRoomSeat|TestAuthorizeSeat' -count=1 -v`; `node --check web/shared.js`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** legacy invite links break; time-boxed migration and UI update required.
+- **Compatibility:** intentional security behavior change.
+- **Rollback:** re-enable the legacy path behind a flag with expiry; never delete the regression tests.
+- **Deliverable:** seats cannot be taken over by ID alone.
+- **Commit scope:** exactly this task.
+
+### V21-05
+- **Task ID / Phase:** V21-05 / 8 · **Status:** NOT STARTED
+- **Title:** Scope Ably token capabilities per room and role and authenticate minting.
+- **Priority / Complexity:** Critical / Medium
+- **Dependencies:** V21-03 (ADR-REALTIME-001)
+- **Target files:** `internal/server/room_handlers.go`, `internal/realtime/realtime.go`, `internal/server/token_leak_test.go`, `web/shared.js`
+- **Audit findings:** SEC-03 (CONFIRMED)
+- **Regression tests first:** unauthenticated foreign-room token → 401/403; spectator capability has no publish; wildcard capability absent.
+- **Acceptance criteria:** capability string contains only the granted room and role; TTL shortened; clientId bound to a validated identity.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAblyToken' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Ably channel naming must match frontend; coordinate with V21-12 replay work.
+- **Compatibility:** intentional capability narrowing.
+- **Rollback:** restore wildcard capability only under an explicit ADR-approved compatibility mode.
+- **Deliverable:** no unauthenticated wildcard token.
+- **Commit scope:** exactly this task.
+
+### V21-06
+- **Task ID / Phase:** V21-06 / 8 · **Status:** NOT STARTED
+- **Title:** Reconcile default realtime transport with documentation and fail closed.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `internal/realtime/realtime.go`, `README.md`, `internal/realtime/mode_test.go` (NEW)
+- **Audit findings:** SEC-06 (CONFIRMED)
+- **Regression tests first:** `ModeFromEnv("")` equals the chosen default; no key in ably mode → fail closed, not silent mirror.
+- **Acceptance criteria:** code and README agree; live binary with no variable logs the documented mode.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/realtime -run TestModeFromEnv -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** changing the default alters deployment behavior; pick `internal` (safe) and document.
+- **Compatibility:** documented behavior change.
+- **Rollback:** revert to previous default with a README note.
+- **Deliverable:** deterministic, documented transport default.
+- **Commit scope:** exactly this task.
+
+### V21-07
+- **Task ID / Phase:** V21-07 / 8 · **Status:** NOT STARTED
+- **Title:** Viewer-filtered SSE payloads and authenticated subscriptions.
+- **Priority / Complexity:** Critical / Large
+- **Dependencies:** V21-01, V21-04
+- **Target files:** `internal/server/room.go`, `internal/server/room_handlers.go`, `internal/server/dto.go`, `internal/server/room_api_test.go`
+- **Audit findings:** BE-02 (SOURCE-VERIFIED)
+- **Regression tests first:** spectator must not receive per-player `legalMoves`, evaluation or best move; private room subscription without auth → 403; replay filtered identically.
+- **Acceptance criteria:** each subscriber receives only its own view; `IsPublic` enforced; replay events filtered.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSSEViewerFilter' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** breaking legitimate spectator flows; define the spectator view explicitly.
+- **Compatibility:** intentional privacy change.
+- **Rollback:** restore broadcast payload behind a flag only if the privacy test remains green.
+- **Deliverable:** no private player state on shared channels.
+- **Commit scope:** exactly this task.
+
+### V21-08
+- **Task ID / Phase:** V21-08 / 8 · **Status:** NOT STARTED
+- **Title:** Bound total CPU for `/api/analyze` and `/api/analyze/mistakes`.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** none
+- **Target files:** `internal/server/analysis.go`, `internal/server/mistakes.go`, `internal/server/evaluator.go`, `internal/server/analysis_test.go` (NEW)
+- **Audit findings:** SEC-05 (CONFIRMED)
+- **Regression tests first:** 3 plies at 500 ms no longer takes ~6 s; 40 plies rejected or capped; N concurrent requests bounded.
+- **Acceptance criteria:** worst-case request finishes under a fixed deadline or returns 413/429; per-request total budget enforced; context checked between plies.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAnalyzeBudget' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** truncating analysis may change UI results; expose a `truncated` flag rather than silently cutting.
+- **Compatibility:** response gains an optional field; existing fields unchanged.
+- **Rollback:** restore old budget logic behind a flag with the timing test retained.
+- **Deliverable:** no synchronous CPU exhaustion.
+- **Commit scope:** exactly this task.
+
+### V21-09
+- **Task ID / Phase:** V21-09 / 8 · **Status:** NOT STARTED
+- **Title:** Bound rate-limiter bucket map cardinality and lifetime.
+- **Priority / Complexity:** High / Small
+- **Dependencies:** none
+- **Target files:** `internal/server/rate_limit.go`, `internal/server/rate_limit_test.go`
+- **Audit findings:** BE-09 (SOURCE-VERIFIED)
+- **Regression tests first:** 10,000 unique credentials → bucket count below a fixed cap; expired keys removed.
+- **Acceptance criteria:** map size bounded; key length capped; eviction deterministic.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestRateLimit' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** aggressive eviction can weaken per-IP limits; prefer LRU by last-seen.
+- **Compatibility:** no API change.
+- **Rollback:** revert the map implementation; keep the cardinality test.
+- **Deliverable:** bounded limiter memory.
+- **Commit scope:** exactly this task.
+
+### V21-10
+- **Task ID / Phase:** V21-10 / 8 · **Status:** NOT STARTED
+- **Title:** Add HTTP server read/header/idle timeouts with SSE exemption.
+- **Priority / Complexity:** High / Small
+- **Dependencies:** V21-01
+- **Target files:** `main.go`, `main_test.go`
+- **Audit findings:** BE-10 (SOURCE-VERIFIED)
+- **Regression tests first:** assert non-zero timeout fields; SSE stream stays open beyond the idle timeout via writes/ticks.
+- **Acceptance criteria:** Slowloris-style slow headers are cut off; long SSE connections survive.
+- **Validation commands:** `CGO_ENABLED=0 go test . -run TestServerTimeouts -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** wrong idle timeout can kill SSE; test with a real server.
+- **Compatibility:** no API change.
+- **Rollback:** zero the timeout fields.
+- **Deliverable:** bounded connection resources.
+- **Commit scope:** exactly this task.
+
+### V21-11
+- **Task ID / Phase:** V21-11 / 8 · **Status:** NOT STARTED
+- **Title:** Stop leaking seat credentials from `/api/arena/seat`.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-03
+- **Target files:** `internal/server/arena.go`, `internal/server/arena_handlers.go`, `internal/server/arena_test.go`
+- **Audit findings:** BE-01 (SOURCE-VERIFIED)
+- **Regression tests first:** unauthenticated provisioning with a public pairing ID → 403; response contains no `seatToken`/`clientId` of another player.
+- **Acceptance criteria:** only a validated session can receive its own seat credential.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestArenaSeat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** tournament join flow must still work; coordinate frontend with V21-03.
+- **Compatibility:** intentional credential-hiding change.
+- **Rollback:** restore legacy response behind a flag; keep negative test.
+- **Deliverable:** no public seat-token disclosure.
+- **Commit scope:** exactly this task.
+
+### V21-12
+- **Task ID / Phase:** V21-12 / 8 · **Status:** NOT STARTED
+- **Title:** Emit SSE event IDs, add Ably replay and fix mirrored sequence numbers.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-01, V21-06
+- **Target files:** `internal/server/room_handlers.go`, `internal/server/handlers.go`, `internal/realtime/realtime.go`, `internal/server/sse_eventid_test.go` (NEW)
+- **Audit findings:** BE-11, BE-12 (SOURCE-VERIFIED)
+- **Regression tests first:** `id:` header present; `Last-Event-ID` replay returns only later events in both modes; mirrored events carry non-zero `seq`.
+- **Acceptance criteria:** replay ring keyed by event ID in internal and Ably transports; no duplicate replay of already-seen moves.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/realtime -run 'TestEventID|TestReplay' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** replay duplication of moves; define idempotency by event ID.
+- **Compatibility:** additive SSE field.
+- **Rollback:** remove `id:` emission and replay ring.
+- **Deliverable:** reliable reconnect semantics.
+- **Commit scope:** exactly this task.
+
+### V21-13
+- **Task ID / Phase:** V21-13 / 8 · **Status:** NOT STARTED
+- **Title:** Make attack detection variant-aware for adjacent atomic kings.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** none
+- **Target files:** `internal/chess/attack.go`, `internal/chess/atomic_test.go`
+- **Audit findings:** RULE-01 (CONFIRMED)
+- **Regression tests first:** `FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1 +atomic")` → `!InCheck`; no `+/#`; FEN accepted; standard adjacent kings still give check.
+- **Acceptance criteria:** atomic adjacent-king FENs are legal and not in check; standard behavior unchanged.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestAtomicAdjacentKings' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** many `InCheck` call sites; keep a standard wrapper to avoid regressions.
+- **Compatibility:** variant-only rule correction.
+- **Rollback:** restore unconditional king-attack check.
+- **Deliverable:** correct atomic check semantics.
+- **Commit scope:** exactly this task.
+
+### V21-14
+- **Task ID / Phase:** V21-14 / 8 · **Status:** NOT STARTED
+- **Title:** Allow atomic king-explosion captures that override check.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-13
+- **Target files:** `internal/chess/movegen.go`, `internal/chess/types.go`, `internal/chess/atomic_test.go`
+- **Audit findings:** RULE-02 (CONFIRMED)
+- **Regression tests first:** `d1d7` generated in the reproduced FEN; self-explosion still rejected.
+- **Acceptance criteria:** legality filter consults `Undo.kingExploded`; `AtomicWinner` reports the mover.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestAtomicKingExplosion' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** allowing an illegal self-explosion; assert both directions.
+- **Compatibility:** variant-only rule correction.
+- **Rollback:** restore `!IsSquareAttacked` as the sole safety test.
+- **Deliverable:** winning atomic move available.
+- **Commit scope:** exactly this task.
+
+### V21-15
+- **Task ID / Phase:** V21-15 / 8 · **Status:** NOT STARTED
+- **Title:** Represent a double-king atomic explosion as a draw terminal.
+- **Priority / Complexity:** High / Small
+- **Dependencies:** V21-14
+- **Target files:** `internal/chess/atomic.go`, `internal/chess/variant.go`, `internal/server/game.go`, `internal/chess/atomic_draw_test.go` (NEW)
+- **Audit findings:** CH-03 (SUSPECTED reachability, source-verified outcome defect)
+- **Regression tests first:** direct `applyAtomic` with both kings in the blast → draw, not a win.
+- **Acceptance criteria:** `VariantWinner` can express a draw; server records `draw` reason; no false decisive result.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess ./internal/server -run 'TestAtomicDraw' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** changing `VariantWinner` return type ripples through search; consider a separate flag.
+- **Compatibility:** variant-only result semantics.
+- **Rollback:** restore first-king-wins behavior.
+- **Deliverable:** no false atomic win on dual explosion.
+- **Commit scope:** exactly this task.
+
+### V21-16
+- **Task ID / Phase:** V21-16 / 8 · **Status:** NOT STARTED
+- **Title:** Implement FIDE claimable/automatic draw semantics and claim endpoint.
+- **Priority / Complexity:** High / Large
+- **Dependencies:** none
+- **Target files:** `internal/chess/status.go`, `internal/server/game.go`, `internal/server/handlers.go`, `internal/server/dto.go`, `internal/server/draw_rules_test.go`
+- **Audit findings:** RULE-03 (CONFIRMED), CH-10 (SOURCE-VERIFIED)
+- **Regression tests first:** third occurrence stays playing; fifth → `fivefold repetition`; `POST /api/claim` accepts 50-move at exactly 100 plies and threefold at third.
+- **Acceptance criteria:** checkmate precedence preserved; per-mode rule set documented; claim endpoint rejects unauthorized claims.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestDrawRules|TestClaim' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** changing result timing affects tournaments/ratings; document per mode.
+- **Compatibility:** intentional API addition; existing result fields unchanged.
+- **Rollback:** restore auto-draw-at-3 behind a flag; keep tests.
+- **Deliverable:** correct FIDE claim behavior.
+- **Commit scope:** exactly this task.
+
+### V21-17
+- **Task ID / Phase:** V21-17 / 8 · **Status:** NOT STARTED
+- **Title:** Generate Chess960 castling when the king already occupies its destination.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `internal/chess/movegen_960.go`, `internal/chess/castle960_overlap_test.go`
+- **Audit findings:** RULE-04 (CONFIRMED)
+- **Regression tests first:** reproduced `6KR w H` FEN yields one castle; assert expected castle counts across all 960 starts.
+- **Acceptance criteria:** g1/c1/g8/c8 cases generated; make/unmake restores FEN and hash.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestCastle960' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** overlapping king/rook squares must remain correct in unmake.
+- **Compatibility:** rules correction only.
+- **Rollback:** restore the current path loop.
+- **Deliverable:** all 960 castles generated.
+- **Commit scope:** exactly this task.
+
+### V21-18
+- **Task ID / Phase:** V21-18 / 8 · **Status:** NOT STARTED
+- **Title:** Accept NAG and compact black-move tokens in PGN import.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `internal/chess/pgn.go`, `internal/chess/pgn_import_test.go`
+- **Audit findings:** RULE-05, RULE-06 (CONFIRMED)
+- **Regression tests first:** `1. e4 $1 e5 $2`, `1.e4 1...e5`, `12...Qxd5` import successfully.
+- **Acceptance criteria:** no illegal-move error for NAG or compact notation; main line unchanged.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestParsePGN' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** over-skipping could drop real moves; table-driven negative cases required.
+- **Compatibility:** import correctness fix.
+- **Rollback:** restore original token loop.
+- **Deliverable:** PGN import handles common notation.
+- **Commit scope:** exactly this task.
+
+### V21-19
+- **Task ID / Phase:** V21-19 / 8 · **Status:** NOT STARTED
+- **Title:** Correct dead-position detection and scope it to standard chess.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `internal/chess/status.go`, `internal/ai/search.go`, `internal/chess/regression_test.go`, `internal/ai/variant_terminal_test.go`
+- **Audit findings:** CH-08, AI-S-05 (SOURCE-VERIFIED)
+- **Regression tests first:** K+B+B same-colour → insufficient; K+N vs K in Three-Check → live; KOTH bare kings → live.
+- **Acceptance criteria:** all consumers use the shared rule; variant terminal wins unaffected.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess ./internal/ai -run 'TestInsufficient|TestVariantTerminal' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** over-drawing live endgames; include a positive material corpus.
+- **Compatibility:** rules correction.
+- **Rollback:** restore previous `InsufficientMaterial`.
+- **Deliverable:** correct dead-position handling.
+- **Commit scope:** exactly this task.
+
+### V21-20
+- **Task ID / Phase:** V21-20 / 8 · **Status:** NOT STARTED
+- **Title:** Order MultiPV lines by converted White-POV score.
+- **Priority / Complexity:** High / Small
+- **Dependencies:** none
+- **Target files:** `internal/ai/analysis.go`, `internal/ai/analysis_multipv_test.go`
+- **Audit findings:** ENG-02 (CONFIRMED)
+- **Regression tests first:** the reproduced Black-to-move FEN with multiPV=3 must fail before the fix.
+- **Acceptance criteria:** `ScoreCp` non-increasing; `EvalCp == Lines[0].ScoreCp`; mate-aware comparator.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestMultiPV' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** backend/frontend badge mapping depends on head line; covered by V21-28.
+- **Compatibility:** analysis response ordering changes intentionally.
+- **Rollback:** restore negamax-order sort.
+- **Deliverable:** correct best-line selection.
+- **Commit scope:** exactly this task.
+
+### V21-21
+- **Task ID / Phase:** V21-21 / 8 · **Status:** NOT STARTED
+- **Title:** Require validated identity for matchmaking, berserk, chat and gifts.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-03
+- **Target files:** `internal/server/matchmaking.go`, `internal/server/berserk.go`, `internal/server/chat_handlers.go`, `internal/server/room.go`, `internal/matchmaking/queue.go`, related `*_test.go`
+- **Audit findings:** BE-06, BE-07, BE-08 (SOURCE-VERIFIED)
+- **Regression tests first:** invalid token 401; spoofed colour rejected; duplicate queue ID not overwritten; gift cooldown enforced.
+- **Acceptance criteria:** all state-changing calls use a server-validated seat/session; match deliveries bound to the winner.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/matchmaking -run 'TestMatchmaking|TestBerserk|TestChat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** guest flows must remain supported; define a guest session path.
+- **Compatibility:** intentional authorization change.
+- **Rollback:** restore fail-open identity behind a flag; keep tests.
+- **Deliverable:** no spoofed competitive actions.
+- **Commit scope:** exactly this task.
+
+### V21-22
+- **Task ID / Phase:** V21-22 / 8 · **Status:** NOT STARTED
+- **Title:** Harden sessions: Secure cookie, no body token, rotation and revoke-all logout.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-03 (ADR-AUTH-001)
+- **Target files:** `internal/server/accounts.go`, `internal/server/session.go`, `internal/server/handlers.go`, `web/account.js`, `web/shared.js`, `internal/server/accounts_test.go`
+- **Audit findings:** BE-03, BE-04 (SOURCE-VERIFIED)
+- **Regression tests first:** login body has no token; logout invalidates all sessions of the user; expired sessions are swept; cookie has `Secure` behind TLS.
+- **Acceptance criteria:** cross-tab logout via BroadcastChannel with storage-event fallback; replayed token → 401.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSession|TestLogout' -count=1 -v`; `node --check web/account.js web/shared.js`; scripts/logout_dom_smoke.js
+- **Risks:** non-TLS LAN deployments lose cookie transmission; document the TLS assumption.
+- **Compatibility:** intentional auth change.
+- **Rollback:** restore body token path behind a flag; keep negative tests.
+- **Deliverable:** session invalidation works across tabs/devices.
+- **Commit scope:** exactly this task.
+
+### V21-23
+- **Task ID / Phase:** V21-23 / 8 · **Status:** NOT STARTED
+- **Title:** Make storage durable: fsync, shutdown snapshot, compaction and error surfacing.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** none
+- **Target files:** `internal/storage/file.go`, `internal/server/manager.go`, `internal/storage/file_test.go`
+- **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Regression tests first:** simulated crash after an acknowledged write still recovers the write; `scanner.Err()` propagated; log size bounded after compaction.
+- **Acceptance criteria:** acknowledged writes survive crash simulation; snapshot written on shutdown; no silent I/O error.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run 'TestFileStore|TestSnapshot' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** fsync slows writes; keep batched flushes bounded.
+- **Compatibility:** on-disk format unchanged.
+- **Rollback:** restore non-fsync writes; keep recovery tests.
+- **Deliverable:** durable persistence claim becomes true.
+- **Commit scope:** exactly this task.
+
+### V21-24
+- **Task ID / Phase:** V21-24 / 8 · **Status:** NOT STARTED
+- **Title:** Bound active games, sessions, queue entries and evaluation cache.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `internal/server/manager.go`, `internal/server/session.go`, `internal/matchmaking/queue.go`, `internal/server/game.go`, related tests
+- **Audit findings:** BE-13, BE-19 (SOURCE-VERIFIED)
+- **Regression tests first:** idle TTL eviction for games/sessions/queue; `evalCache` bounded by LRU; GET state does not mutate clock.
+- **Acceptance criteria:** all stores bounded under sustained fake load; read-only GET projection verified.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestCleanup|TestEvalCache' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** evicting active games; use generous TTLs and activity touches.
+- **Compatibility:** no API change.
+- **Rollback:** restore unbounded maps; keep tests.
+- **Deliverable:** bounded process memory.
+- **Commit scope:** exactly this task.
+
+### V21-25
+- **Task ID / Phase:** V21-25 / 8 · **Status:** NOT STARTED
+- **Title:** Fix keyboard board navigation on all nine pages.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `web/board/render.js`, `web/shared.js`, `web/analysis.js`, `scripts/board_keyboard_smoke.js` (NEW)
+- **Audit findings:** FE-01 (SOURCE-VERIFIED)
+- **Regression tests first:** VM smoke of `board/render.js` must throw on current HEAD; after fix `GSBoard.enableKeyboard` is a function.
+- **Acceptance criteria:** no `ReferenceError` on any page; arrow-key grid navigation and Enter activation work.
+- **Validation commands:** `node --check web/board/render.js`; `node scripts/board_keyboard_smoke.js`; `node --check` on all JS
+- **Risks:** consumer guards may hide the feature; assert the function exists, not just absence of errors.
+- **Compatibility:** additive behavior.
+- **Rollback:** restore the out-of-IIFE assignment (with the test kept failing).
+- **Deliverable:** accessible keyboard navigation.
+- **Commit scope:** exactly this task.
+
+### V21-26
+- **Task ID / Phase:** V21-26 / 8 · **Status:** NOT STARTED
+- **Title:** Harden service-worker cache installation, versioning and offline fallback.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `web/sw.js`, `web.go`, `main.go`, `main_test.go`
+- **Audit findings:** FE-04, FE-16, FE-17, FE-18 (SOURCE-VERIFIED)
+- **Regression tests first:** failed manifest fetch must not change `CACHE` or delete a valid cache; `/` and dynamic assets in the versioned list; dead stubs absent.
+- **Acceptance criteria:** old caches removed only after successful precache; explicit offline fallback; private API responses never cached.
+- **Validation commands:** `node --check web/sw.js`; `node` SW VM test (NEW inline in `scripts/`); `CGO_ENABLED=0 go test . -run TestAssetManifest -count=1 -v`
+- **Risks:** stale cache serving old authenticated shell; keep API bypass.
+- **Compatibility:** offline behavior improves; no API change.
+- **Rollback:** restore original SW source; keep semantic tests.
+- **Deliverable:** safe PWA updates.
+- **Commit scope:** exactly this task.
+
+### V21-27
+- **Task ID / Phase:** V21-27 / 8 · **Status:** NOT STARTED
+- **Title:** Fix analysis sound state and remove duplicate declarations.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `web/shared.js`, `web/analysis.js`, `web/shared.css`, `scripts/analysis_state_smoke.js` (NEW)
+- **Audit findings:** FE-05, FE-12 (SOURCE-VERIFIED)
+- **Regression tests first:** toggle after async appearance load mutates the live object; duplicate view-swap pair removed.
+- **Acceptance criteria:** `GS.appearance` is the single source; no duplicate function declarations; sound setting persists.
+- **Validation commands:** `node --check web/shared.js web/analysis.js`; `node scripts/analysis_state_smoke.js`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** IndexedDB timing in tests; use a fake store.
+- **Compatibility:** UI behavior fix.
+- **Rollback:** restore stale object capture.
+- **Deliverable:** working sound toggle.
+- **Commit scope:** exactly this task.
+
+### V21-28
+- **Task ID / Phase:** V21-28 / 8 · **Status:** NOT STARTED
+- **Title:** Unify move classification and make review evaluation variant-aware.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-16
+- **Target files:** `internal/server/analysis.go`, `internal/server/handlers.go`, `web/shared.js`, `web/analysis.js`, `internal/server/classification_test.go`
+- **Audit findings:** FE-07, FE-14 (PARTIAL; source-verified explicit-variant gap only)
+- **Regression tests first:** three badge maps agree with backend labels; Chess960 review arrow requests a legal best move.
+- **Acceptance criteria:** single classification source; optional `variant` query accepted by `/api/eval`; no divergent Brilliant/Book labels.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestClassification' -count=1 -v`; `node --check web/shared.js web/analysis.js`
+- **Risks:** changing badge labels may alter stored analyses; keep labels additive.
+- **Compatibility:** UI label change only.
+- **Rollback:** restore legacy heuristic maps.
+- **Deliverable:** consistent classification display.
+- **Commit scope:** exactly this task.
+
+### V21-29
+- **Task ID / Phase:** V21-29 / 8 · **Status:** NOT STARTED
+- **Title:** Add a batched evaluation-graph endpoint.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `internal/server/analysis.go`, `internal/server/handlers.go`, `web/analysis.js`, `web/core/api.js`, `internal/server/analysis_graph_test.go` (NEW)
+- **Audit findings:** FE-08 (SOURCE-VERIFIED)
+- **Regression tests first:** one request returns evaluations for a whole line; click-to-jump still maps ply to score.
+- **Acceptance criteria:** O(1) requests per line; bounded batch size consistent with V21-08.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAnalysisGraph' -count=1 -v`; `node --check web/analysis.js`
+- **Risks:** larger per-request CPU; reuse the V21-08 budget guard.
+- **Compatibility:** additive endpoint; old endpoint retained.
+- **Rollback:** remove the endpoint and restore sequential calls.
+- **Deliverable:** responsive evaluation graph.
+- **Commit scope:** exactly this task.
+
+### V21-30
+- **Task ID / Phase:** V21-30 / 8 · **Status:** NOT STARTED
+- **Title:** Complete Turkish-first UI strings across all nine pages.
+- **Priority / Complexity:** Medium / Large
+- **Dependencies:** none
+- **Target files:** `web/index.html`, `web/account.html`, `web/analysis.html`, `web/puzzles.html`, `web/endgame.html`, `web/tournaments.html`, `web/editor.html`, `web/archive.html`, `web/settings.html`, `web/shared-shell.js`, `web/shared.js`, `scripts/tr_strings_test.go` (NEW)
+- **Audit findings:** FE-06, FE-24 (SOURCE-VERIFIED)
+- **Regression tests first:** denylist test flags English UI literals on `lang="tr"` pages; PGN export must remain English SAN.
+- **Acceptance criteria:** no denylisted English UI strings; Turkish SAN mapping (Ş/V/K/F/A, no pawn prefix) used in move lists/checks; proper Turkish characters.
+- **Validation commands:** `CGO_ENABLED=0 go test . -run TestTurkishStrings -count=1 -v`; `node --check` on all changed JS
+- **Risks:** touching every page; land as small per-page commits only if the task is split (otherwise one commit per this task).
+- **Compatibility:** UI text change only; API values unchanged.
+- **Rollback:** restore English literals from version control per page.
+- **Deliverable:** consistent Turkish UI.
+- **Commit scope:** exactly this task.
+
+### V21-31
+- **Task ID / Phase:** V21-31 / 8 · **Status:** NOT STARTED
+- **Title:** Remove dead duplicate stubs and unreachable frontend chains.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `web/editor.js`, `web/puzzles.js`, `web/settings.js`, `web.go`, `web/sw.js`, `Makefile`, `web/shared.js`, `web/analysis.js`, `web_routes_test.go`
+- **Audit findings:** FE-09, FE-11, FE-19, FE-21 (SOURCE-VERIFIED)
+- **Regression tests first:** removed routes assert 404; dead DOM-ID references no longer present; `window.GSPages` read or removed.
+- **Acceptance criteria:** no embedded unreferenced stubs; asset manifest and SW precache list updated; tests inverted.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestWebRoutes' -count=1 -v`; `node --check` on all JS
+- **Risks:** an external deep link to `/editor.js` breaks intentionally; document.
+- **Compatibility:** intentional 404 for removed stubs.
+- **Rollback:** restore the stub files and route entries.
+- **Deliverable:** smaller, honest asset set.
+- **Commit scope:** exactly this task.
+
+### V21-32
+- **Task ID / Phase:** V21-32 / 8 · **Status:** NOT STARTED
+- **Title:** Expand JS syntax checking to all files and replace the absent Python audit with a Go stdlib check.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** none
+- **Target files:** `Makefile`, `.github/workflows/ci.yml`, `README.md`, `static_audit_test.go` (NEW)
+- **Audit findings:** FE-02, FE-03, FE-23 (SOURCE-VERIFIED)
+- **Regression tests first:** a deliberately missing DOM ID in a temp fixture must be flagged; all 26 JS files enumerated by the JS-check target.
+- **Acceptance criteria:** `make js-check` covers `web/**/*.js` and `scripts/*.js`; Go test checks `$('id')` references, duplicate IDs and broken asset links; no Python dependency.
+- **Validation commands:** `make js-check`; `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** false positives from dynamic IDs; maintain an explicit allowlist.
+- **Compatibility:** build/test only.
+- **Rollback:** restore the 6-file Makefile target.
+- **Deliverable:** real frontend static gate.
+- **Commit scope:** exactly this task.
+
+### V21-33
+- **Task ID / Phase:** V21-33 / 8 · **Status:** NOT STARTED
+- **Title:** Fix Chess960 premove ghost-board rook placement.
+- **Priority / Complexity:** Low / Small
+- **Dependencies:** none
+- **Target files:** `web/shared.js`, `scripts/chess960_premove_smoke.js` (NEW)
+- **Audit findings:** FE-15 (SOURCE-VERIFIED)
+- **Regression tests first:** VM test with a non-a/h rook start asserts the ghost board uses the real rook square.
+- **Acceptance criteria:** no transient wrong rook display; standard chess unchanged.
+- **Validation commands:** `node --check web/shared.js`; `node scripts/chess960_premove_smoke.js`
+- **Risks:** premove simulation complexity; keep change local to the ghost-render path.
+- **Compatibility:** UI fix only.
+- **Rollback:** restore a/h assumption.
+- **Deliverable:** correct Chess960 premove preview.
+- **Commit scope:** exactly this task.
+
+### V21-34
+- **Task ID / Phase:** V21-34 / 8 · **Status:** NOT STARTED
+- **Title:** Replace full-store reparsing in the opening explorer with an incremental index.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-23
+- **Target files:** `internal/server/opening_explorer.go`, `internal/server/opening_explorer_test.go`
+- **Audit findings:** BE-15 (SOURCE-VERIFIED)
+- **Regression tests first:** response time bounded as the archive grows; statistics identical to the full-scan result on a fixed corpus.
+- **Acceptance criteria:** no per-request full PGN reparsing; cache invalidated on new games.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestOpeningExplorer -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** stale statistics; tie invalidation to store events.
+- **Compatibility:** same response JSON.
+- **Rollback:** restore full scan.
+- **Deliverable:** bounded explorer latency.
+- **Commit scope:** exactly this task.
+
+### V21-35
+- **Task ID / Phase:** V21-35 / 8 · **Status:** NOT STARTED
+- **Title:** Harden host departure promotion, tournament password storage and proxy trust.
+- **Priority / Complexity:** Low / Medium
+- **Dependencies:** none
+- **Target files:** `internal/server/room.go`, `internal/server/arena.go`, `internal/server/security.go`, `internal/server/room_handlers.go`, `internal/server/arena_test.go`, `internal/server/security_headers_test.go`
+- **Audit findings:** BE-16, BE-17, BE-18 (SOURCE-VERIFIED)
+- **Regression tests first:** guest promotion updates colours and settings atomically; snapshot contains no plaintext password; forged `X-Forwarded-Proto` from untrusted IP ignored.
+- **Acceptance criteria:** specified origin used for HSTS/invites; hashed password verifies.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestHostLeave|TestTournamentPassword|TestSecurityHeaders' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** migrating existing plaintext passwords; support a one-time verify-and-upgrade path.
+- **Compatibility:** snapshot field compatibility required.
+- **Rollback:** restore plaintext storage behind a migration flag.
+- **Deliverable:** closed low-severity security gaps.
+- **Commit scope:** exactly this task.
+
+### V21-36
+- **Task ID / Phase:** V21-36 / 8 · **Status:** NOT STARTED
+- **Title:** Make GET paths read-only, bound eval cache and inject process globals per manager.
+- **Priority / Complexity:** Low / Medium
+- **Dependencies:** V21-24
+- **Target files:** `internal/server/game.go`, `internal/server/handlers.go`, `internal/server/evaluator.go`, `internal/server/chat_handlers.go`, `internal/realtime/realtime.go`, `internal/server/manager.go`, related tests
+- **Audit findings:** BE-19, BE-20 (SOURCE-VERIFIED)
+- **Regression tests first:** GET `/api/state` and `/api/pgn` do not change clock/activity; two `Manager` instances have independent globals; evaluator can restart after shutdown.
+- **Acceptance criteria:** no process-global mutable state shared across managers; bounded eval cache.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestReadOnlyGet|TestManagerIsolation' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** wide refactor; keep injection minimal and localized.
+- **Compatibility:** no API change.
+- **Rollback:** restore globals and GET touches.
+- **Deliverable:** cleaner lifecycle and no hidden global mutation.
+- **Commit scope:** exactly this task.
+
+---
+
+## Phase 9 — Testing, fuzzing, benchmarks and match harness
+
+### V21-37
+- **Task ID / Phase:** V21-37 / 9 · **Status:** NOT STARTED
+- **Title:** Build a deterministic engine-vs-engine match harness.
+- **Priority / Complexity:** High / Large
+- **Dependencies:** none
+- **Target files:** `internal/ai/match_harness.go` (NEW), `internal/ai/match_harness_test.go` (NEW), `cmd/match/main.go` (NEW), `internal/ai/search_id.go` (seeded RNG injection)
+- **Audit findings:** AI-S-11 (SOURCE-VERIFIED); no harness exists
+- **Regression tests first:** fixed-node replay of one opening with alternating colours yields identical WDL twice; seeded RNG removes nondeterminism.
+- **Acceptance criteria:** fixed-node and fixed-time modes; opening rotation; colour balance; WDL, score %, confidence interval, declared N, SPRT, NPS, depth, timeouts, illegal moves, termination reasons, PGN output.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run TestMatchHarness -count=1 -v`; `CGO_ENABLED=0 go run ./cmd/match --help`
+- **Risks:** small samples produce false ELO claims; print "insufficient sample" below the declared threshold.
+- **Compatibility:** no runtime dependency; new optional command.
+- **Rollback:** delete the new command/harness files.
+- **Deliverable:** measurement tool required by every Phase 10 task.
+- **Commit scope:** exactly this task.
+
+### V21-38
+- **Task ID / Phase:** V21-38 / 9 · **Status:** NOT STARTED
+- **Title:** Expand unit, integration, HTTP and concurrency tests to every API case.
+- **Priority / Complexity:** High / Large
+- **Dependencies:** none
+- **Target files:** `internal/server/*_test.go`, `internal/chess/*_test.go`, `internal/ai/*_test.go`, `internal/storage/*_test.go`
+- **Audit findings:** sparse coverage (root 53.8%, storage 40.9%, realtime 65.7%)
+- **Regression tests first:** inventory test enumerates route cases and asserts each has a covering test name.
+- **Acceptance criteria:** every `/api/` case has at least one request test; coverage floors recorded; no test edits to hide failures.
+- **Validation commands:** `CGO_ENABLED=0 go test -cover ./...`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** test sprawl; group by handler file.
+- **Compatibility:** test-only.
+- **Rollback:** remove the added tests.
+- **Deliverable:** measurable coverage baseline.
+- **Commit scope:** exactly this task.
+
+### V21-39
+- **Task ID / Phase:** V21-39 / 9 · **Status:** NOT STARTED
+- **Title:** Add native Go fuzz targets for parsers and state reconstruction.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-38
+- **Target files:** `internal/chess/fuzz_test.go` (NEW), `internal/ai/fuzz_test.go` (NEW), `internal/server/fuzz_test.go` (NEW)
+- **Audit findings:** CH-11 (SOURCE-VERIFIED), no fuzz targets
+- **Regression tests first:** seed corpus includes malformed FEN, SAN, PGN, JSON payloads; fuzz run must find no panic.
+- **Acceptance criteria:** no panics, infinite loops, unbounded allocations or make/unmake inconsistency in a 60 s fuzz run.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run '^$' -fuzz FuzzFromFEN -fuzztime=60s`; similar for SAN/PGN/JSON
+- **Risks:** fuzz corpus growth; cap artifact size.
+- **Compatibility:** test-only.
+- **Rollback:** delete fuzz files.
+- **Deliverable:** parser robustness gate.
+- **Commit scope:** exactly this task.
+
+### V21-40
+- **Task ID / Phase:** V21-40 / 9 · **Status:** NOT STARTED
+- **Title:** Add reference perft and chess edge-case suites.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** none
+- **Target files:** `internal/chess/chess_test.go`, `internal/chess/perft_test.go` (NEW), `internal/chess/castle960_overlap_test.go`
+- **Audit findings:** RULE-04 (CONFIRMED), existing perft only start position
+- **Regression tests first:** Kiwipete-style perft position and promotion/EP traps fail if counts are wrong; assert expected castle counts for all 960 starts.
+- **Acceptance criteria:** reference perft counts green; only verified positions used; no fabricated expectations.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestPerft|TestEdgeCases' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** deep perft runtime; cap depth to a measured budget.
+- **Compatibility:** test-only.
+- **Rollback:** remove the new test file.
+- **Deliverable:** move-generation correctness gate.
+- **Commit scope:** exactly this task.
+
+### V21-41
+- **Task ID / Phase:** V21-41 / 9 · **Status:** NOT STARTED
+- **Title:** Add a CI race harness and validate SUSPECTED concurrency races.
+- **Priority / Complexity:** Critical / Medium
+- **Dependencies:** V21-01
+- **Target files:** `.github/workflows/ci.yml`, `internal/server/race_harness_test.go`, `internal/server/race_broadcast_test.go` (NEW)
+- **Audit findings:** arena `Status`/`Finished`, Bo3 transition, `Broadcast` seat window (SUSPECTED)
+- **Regression tests first:** concurrent arena read/write and broadcast/leave interleavings under `-race`; tests run in CI and record output.
+- **Acceptance criteria:** CI race job green; each SUSPECTED race either reproduced with a report or explicitly refuted; labels updated only with linked output.
+- **Validation commands:** `CGO_ENABLED=1 go test -race ./internal/server -run 'TestRace' -count=1` (CI); local failure documented
+- **Risks:** races fixed in V21-07/V21-68 may change locking; re-run after those tasks.
+- **Compatibility:** CI-only change.
+- **Rollback:** remove the new race tests.
+- **Deliverable:** trustworthy concurrency evidence.
+- **Commit scope:** exactly this task.
+
+### V21-42
+- **Task ID / Phase:** V21-42 / 9 · **Status:** NOT STARTED
+- **Title:** Add stdlib-only frontend VM tests and isolated end-to-end flows.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-32
+- **Target files:** `scripts/logout_dom_smoke.js`, `scripts/page_smoke.js` (NEW), `scripts/pgn_roundtrip.js` (NEW), `main_test.go`
+- **Audit findings:** FE-01, FE-05, FE-06; browser checks UNVERIFIED
+- **Regression tests first:** fake-DOM smoke loads every page controller; logout BroadcastChannel/storage-event fallback tested in a VM.
+- **Acceptance criteria:** no permanent external JS runtime dependency; isolated loopback server with temporary data dir; no production data used.
+- **Validation commands:** `node scripts/page_smoke.js`; `node scripts/logout_dom_smoke.js`; `CGO_ENABLED=0 go test . -run TestE2E -count=1 -v`
+- **Risks:** fake DOM diverges from real browser; keep assertions on state, not layout.
+- **Compatibility:** test-only.
+- **Rollback:** delete new scripts.
+- **Deliverable:** frontend regression coverage.
+- **Commit scope:** exactly this task.
+
+### V21-43
+- **Task ID / Phase:** V21-43 / 9 · **Status:** NOT STARTED
+- **Title:** Create a consolidated security regression suite.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-03, V21-04, V21-05, V21-07, V21-11, V21-12
+- **Target files:** `internal/server/security_regression_test.go` (NEW), `internal/server/token_leak_test.go`, `internal/server/arena_authz_test.go`
+- **Audit findings:** SEC-01..06, BE-01..12
+- **Regression tests first:** one negative test per confirmed auth/authz finding, all failing against the pre-fix code.
+- **Acceptance criteria:** suite covers missing, expired, revoked, foreign and replayed credentials, empty host IDs and duplicate requests.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSecurityRegression' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** test leakage of real tokens; use generated fixtures only.
+- **Compatibility:** test-only.
+- **Rollback:** delete the new suite.
+- **Deliverable:** permanent security gate.
+- **Commit scope:** exactly this task.
+
+### V21-44
+- **Task ID / Phase:** V21-44 / 9 · **Status:** NOT STARTED
+- **Title:** Add storage restart-recovery and corruption tests.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-23
+- **Target files:** `internal/storage/file_test.go`, `internal/server/restart_recovery_test.go` (NEW), `internal/server/tournament_persistence_test.go`
+- **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Regression tests first:** truncated JSONL tail, missing/corrupt snapshot, and mid-game restart all recover deterministically.
+- **Acceptance criteria:** no state loss for acknowledged writes; recovery errors surfaced, not swallowed.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage ./internal/server -run 'TestRecovery|TestCrash' -count=1 -v`
+- **Risks:** filesystem timing; use temp dirs.
+- **Compatibility:** test-only.
+- **Rollback:** delete new tests.
+- **Deliverable:** verified recovery claims.
+- **Commit scope:** exactly this task.
+
+### V21-45
+- **Task ID / Phase:** V21-45 / 9 · **Status:** NOT STARTED
+- **Title:** Record a reproducible benchmark baseline gate.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** none
+- **Target files:** `.github/workflows/ci.yml`, `docs/BENCHMARKS.md`, `Makefile`
+- **Audit findings:** Section 12 baseline
+- **Regression tests first:** CI benchmark job with fixed `-benchtime` and recorded machine metadata; threshold check on TT probe and FEN parse.
+- **Acceptance criteria:** command and environment recorded with every result; no invented numbers.
+- **Validation commands:** `CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...`
+- **Risks:** CI hardware variance; record relative changes only.
+- **Compatibility:** CI-only.
+- **Rollback:** remove benchmark gate from CI.
+- **Deliverable:** repeatable performance baseline.
+- **Commit scope:** exactly this task.
+
+### V21-46
+- **Task ID / Phase:** V21-46 / 9 · **Status:** NOT STARTED
+- **Title:** Curate a verified tactical and endgame position suite.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/tactics_suite_test.go` (NEW), `internal/ai/endgame_suite_test.go` (NEW)
+- **Audit findings:** no verified suite; AI-E/ENG claims need evidence
+- **Regression tests first:** each position has a source-verified best move; tests fail if the engine picks a different move at fixed nodes.
+- **Acceptance criteria:** pins, forks, skewers, discovered attacks, deflections, mating attacks, promotion tactics, rook/pawn endgames, opposition, passed pawns; no fabricated solutions.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestTactics|TestEndgames' -count=1 -v`
+- **Risks:** wrong "solutions" poison all later comparisons; review each position twice.
+- **Compatibility:** test-only.
+- **Rollback:** delete suites.
+- **Deliverable:** strength regression corpus.
+- **Commit scope:** exactly this task.
+
+---
+
+## Phase 10 — Engine strength and analysis intelligence
+
+### V21-47
+- **Task ID / Phase:** V21-47 / 10 · **Status:** NOT STARTED
+- **Title:** Correct piece-square table indexing.
+- **Priority / Complexity:** High / Small
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/evaluate.go`, `internal/ai/evaluation_test.go`, `internal/ai/positional_test.go`
+- **Audit findings:** ENG-01 (CONFIRMED)
+- **Regression tests first:** `pstIndex(e2,White)==12`, `pstIndex(e7,Black)==12`, `pstIndex(e1,White)==4`, `pstIndex(e8,Black)==4`, `Evaluate(e4 pawn)>Evaluate(e3 pawn)`.
+- **Acceptance criteria:** match harness shows no regression; weights not retuned without evidence.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestPST' -count=1 -v`; harness before/after
+- **Risks:** strength change in an unmeasured direction; do not claim improvement without matches.
+- **Compatibility:** evaluation change only.
+- **Rollback:** restore `(7-rank)*8+file` indexing.
+- **Deliverable:** tables applied as authored.
+- **Commit scope:** exactly this task.
+
+### V21-48
+- **Task ID / Phase:** V21-48 / 10 · **Status:** NOT STARTED
+- **Title:** Add verification re-search after null-move cutoff.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/search.go`, `internal/ai/search_id_test.go`
+- **Audit findings:** AI-S-01 (SOURCE-VERIFIED)
+- **Regression tests first:** known zugzwang FEN fails before the fix.
+- **Acceptance criteria:** no cutoff in zugzwang; fixed-node comparison recorded.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestZugzwang' -count=1 -v`; harness
+- **Risks:** extra nodes; cap reduction depth.
+- **Compatibility:** strength change.
+- **Rollback:** restore immediate `return beta`.
+- **Deliverable:** safer null-move pruning.
+- **Commit scope:** exactly this task.
+
+### V21-49
+- **Task ID / Phase:** V21-49 / 10 · **Status:** NOT STARTED
+- **Title:** Add ply-capped check extensions.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/search.go`, `internal/ai/deep_test.go`
+- **Audit findings:** AI-S-02 (SOURCE-VERIFIED)
+- **Regression tests first:** mate-in-N beyond profile depth found in the tactical suite.
+- **Acceptance criteria:** extension count capped; no time-budget overrun.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestCheckExtension' -count=1 -v`; harness
+- **Risks:** search explosion; enforce the cap and deadline.
+- **Compatibility:** strength change.
+- **Rollback:** remove the extension.
+- **Deliverable:** fewer horizon truncations.
+- **Commit scope:** exactly this task.
+
+### V21-50
+- **Task ID / Phase:** V21-50 / 10 · **Status:** NOT STARTED
+- **Title:** Add quiescence delta and SEE pruning.
+- **Priority / Complexity:** Low / Small
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/search.go`, `internal/ai/see.go`, `internal/ai/see_test.go`
+- **Audit findings:** AI-S-03 (SOURCE-VERIFIED)
+- **Regression tests first:** tactical-suite scores unchanged; node count reduced.
+- **Acceptance criteria:** all captures retained when in check; no tactical regression.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestQuiescence|TestSEE' -count=1 -v`; harness
+- **Risks:** pruning a winning sacrifice; verify against the tactical suite.
+- **Compatibility:** strength change.
+- **Rollback:** restore unpruned qsearch.
+- **Deliverable:** cheaper quiescence.
+- **Commit scope:** exactly this task.
+
+### V21-51
+- **Task ID / Phase:** V21-51 / 10 · **Status:** NOT STARTED
+- **Title:** Make search repetition thresholds rule-aware.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-16, V21-37
+- **Target files:** `internal/ai/search.go`, `internal/ai/search_id.go`, `internal/ai/repetition_test.go`
+- **Audit findings:** AI-S-04, AI-S-06 (SOURCE-VERIFIED)
+- **Regression tests first:** one prior occurrence with a winning alternative is not scored as a draw; qsearch repetition behavior documented.
+- **Acceptance criteria:** claimable vs forced draws distinct; TT draw scores not contaminated.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestRepetition' -count=1 -v`; harness
+- **Risks:** history seeding complexity; keep the draw-before-probe invariant.
+- **Compatibility:** strength/result change.
+- **Rollback:** restore twofold draw.
+- **Deliverable:** consistent draw scoring.
+- **Commit scope:** exactly this task.
+
+### V21-52
+- **Task ID / Phase:** V21-52 / 10 · **Status:** NOT STARTED
+- **Title:** Give each search an independent TT generation.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-41
+- **Target files:** `internal/ai/tt.go`, `internal/ai/search_id.go`, `internal/ai/analysis.go`, `internal/ai/tt_test.go`
+- **Audit findings:** AI-TT-01 (SOURCE-VERIFIED)
+- **Regression tests first:** two concurrent searches retain nonzero hit counts under CI `-race`.
+- **Acceptance criteria:** no search invalidates another's entries; global `StartSearch` removed or scoped.
+- **Validation commands:** CI `CGO_ENABLED=1 go test -race ./internal/ai -run TestConcurrentTT`; local `CGO_ENABLED=0 go test ./...`
+- **Risks:** memory growth with per-search tables; use generation tokens by default.
+- **Compatibility:** internal engine change.
+- **Rollback:** restore global generation.
+- **Deliverable:** correct concurrent analysis.
+- **Commit scope:** exactly this task.
+
+### V21-53
+- **Task ID / Phase:** V21-53 / 10 · **Status:** NOT STARTED
+- **Title:** Improve TT replacement, occupancy accounting and sizing policy.
+- **Priority / Complexity:** Low / Medium
+- **Dependencies:** V21-52
+- **Target files:** `internal/ai/tt.go`, `internal/ai/tt_test.go`
+- **Audit findings:** AI-TT-02, AI-TT-03, AI-TT-04 (SOURCE-VERIFIED)
+- **Regression tests first:** deep entry not evicted by a shallow one; occupancy reflects real fills; size configurable.
+- **Acceptance criteria:** memory measured; no profile-dependent correctness change.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestTT' -count=1 -v`; harness
+- **Risks:** bucket complexity; keep probes O(1).
+- **Compatibility:** internal engine change.
+- **Rollback:** restore always-replace fixed table.
+- **Deliverable:** better TT utilization.
+- **Commit scope:** exactly this task.
+
+### V21-54
+- **Task ID / Phase:** V21-54 / 10 · **Status:** NOT STARTED
+- **Title:** Use variant terminal scores in search and bound Three-Check eval cost.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-19
+- **Target files:** `internal/ai/search.go`, `internal/ai/search_id.go`, `internal/ai/evaluate.go`, `internal/ai/variant_terminal_test.go`
+- **Audit findings:** AI-S-05, AI-S-09, AI-E-04 (SOURCE-VERIFIED)
+- **Regression tests first:** KOTH/Atomic sole winning move scored decisive; q-leaf allocations bounded.
+- **Acceptance criteria:** no standard-chess behavior change; node/alloc benchmark recorded.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestVariantTerminal|TestThreeCheckEval' -count=1 -v`; harness
+- **Risks:** variant search state complexity.
+- **Compatibility:** variant strength change.
+- **Rollback:** restore standard insufficient-material draw in search.
+- **Deliverable:** correct variant search terminals.
+- **Commit scope:** exactly this task.
+
+### V21-55
+- **Task ID / Phase:** V21-55 / 10 · **Status:** NOT STARTED
+- **Title:** Correct bishop-pair colour detection and remove dead evaluation helper.
+- **Priority / Complexity:** Medium / Small
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/evaluate.go`, `internal/ai/positional_test.go`
+- **Audit findings:** AI-E-02, AI-E-03, AI-E-05 (SOURCE-VERIFIED)
+- **Regression tests first:** two same-colour bishops receive no pair bonus; king receives no centre-occupation bonus.
+- **Acceptance criteria:** match harness shows no regression; dead `evaluateFast` removed.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestBishopPair|TestPositional' -count=1 -v`; harness
+- **Risks:** strength change needs evidence.
+- **Compatibility:** evaluation change.
+- **Rollback:** restore unconditioned pair bonus.
+- **Deliverable:** consistent evaluation terms.
+- **Commit scope:** exactly this task.
+
+### V21-56
+- **Task ID / Phase:** V21-56 / 10 · **Status:** NOT STARTED
+- **Title:** Implement clock-aware time management with an always-move fallback.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/difficulty.go`, `internal/server/game.go`, `internal/server/clock.go`, `internal/server/ai_lifecycle_test.go`
+- **Audit findings:** AI-TM-01, AI-TM-02 (SOURCE-VERIFIED)
+- **Regression tests first:** simulated 1s/0, 3s/2 and 60s/0 clocks never flag from search budget; cancelled search still plays a legal move.
+- **Acceptance criteria:** `alloc = clamp(remaining - safety, min, profileMax)`; hard deadline with legal-move fallback; Fischer/Bronstein handled.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestTimeManagement|TestAIAlwaysMoves' -count=1 -v`; harness
+- **Risks:** flagging in real games; test across clock scenarios.
+- **Compatibility:** strength/time behavior change.
+- **Rollback:** restore fixed budgets.
+- **Deliverable:** engine never stalls or flags due to its own budget.
+- **Commit scope:** exactly this task.
+
+### V21-57
+- **Task ID / Phase:** V21-57 / 10 · **Status:** NOT STARTED
+- **Title:** Use root PVS for MultiPV while preserving equal-depth lines.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-20, V21-37
+- **Target files:** `internal/ai/analysis.go`, `internal/ai/analysis_multipv_test.go`
+- **Audit findings:** AI-M-02 (SOURCE-VERIFIED; partial-depth claim REFUTED)
+- **Regression tests first:** lines remain equal-depth and correctly sorted; node count decreases versus full-window sweep.
+- **Acceptance criteria:** no cross-depth score mixing; re-search on fail-high.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestMultiPV' -count=1 -v`; harness
+- **Risks:** bound errors; keep full-window fallback for the first candidate.
+- **Compatibility:** analysis performance change.
+- **Rollback:** restore full-window root search.
+- **Deliverable:** cheaper MultiPV.
+- **Commit scope:** exactly this task.
+
+### V21-58
+- **Task ID / Phase:** V21-58 / 10 · **Status:** NOT STARTED
+- **Title:** Harden aspiration windows and PV reconstruction.
+- **Priority / Complexity:** Low / Medium
+- **Dependencies:** V21-57
+- **Target files:** `internal/ai/search.go`, `internal/ai/analysis.go`, `internal/ai/tempo_perspective_test.go`
+- **Audit findings:** AI-S-07, AI-S-08 (SOURCE-VERIFIED)
+- **Regression tests first:** 0.00 analysis stays 0.00; reconstructed PV has no repeated hash.
+- **Acceptance criteria:** exact-depth TT entries only for PV; upper bounds rejected; no fabricated tempo.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestPV|TestTempo' -count=1 -v`; harness
+- **Risks:** PV shortening; acceptable if legal.
+- **Compatibility:** analysis output change.
+- **Rollback:** restore shallow PV probing.
+- **Deliverable:** trustworthy analysis scores.
+- **Commit scope:** exactly this task.
+
+### V21-59
+- **Task ID / Phase:** V21-59 / 10 · **Status:** NOT STARTED
+- **Title:** Add repetition avoidance to books and key puzzle caches by engine version.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-51
+- **Target files:** `internal/ai/book.go`, `internal/ai/eco.go`, `internal/ai/puzzles.go`, `internal/ai/book_test.go`, `internal/ai/puzzle_verify_test.go`
+- **Audit findings:** AI-M-03, AI-M-04, AI-M-05 (SOURCE-VERIFIED)
+- **Regression tests first:** repeated book move downweighted with history; puzzle cache entries separate by version/budget; variant rejected from `OpeningMoves`.
+- **Acceptance criteria:** no wall-clock nondeterminism in tests; cache bounded.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestBook|TestPuzzle|TestOpeningMoves' -count=1 -v`
+- **Risks:** opening variety may decrease; preserve weighting.
+- **Compatibility:** behavior change limited to selection.
+- **Rollback:** restore stateless weighted random.
+- **Deliverable:** deterministic, history-aware book behavior.
+- **Commit scope:** exactly this task.
+
+### V21-60
+- **Task ID / Phase:** V21-60 / 10 · **Status:** NOT STARTED
+- **Title:** Add post-game analysis intelligence with explicit estimate labelling.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-20, V21-37
+- **Target files:** `internal/server/analysis.go`, `internal/server/mistakes.go`, `web/analysis.js`, `internal/server/classification_test.go`
+- **Audit findings:** FE-07 (SOURCE-VERIFIED); Phase 10 requirement
+- **Regression tests first:** deterministic classifications for a fixed game; accuracy estimates labelled as estimates.
+- **Acceptance criteria:** phase breakdown, missed wins, blunders, key moments, review-mistakes action; no claims of objective skill measurement.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestPostGame' -count=1 -v`; `node --check web/analysis.js`
+- **Risks:** estimates mistaken for facts in UI; require explicit wording.
+- **Compatibility:** additive analysis output.
+- **Rollback:** remove the new fields.
+- **Deliverable:** useful review experience.
+- **Commit scope:** exactly this task.
+
+---
+
+## Phase 11 — Training, repertoire and study features
+
+### V21-61
+- **Task ID / Phase:** V21-61 / 11 · **Status:** NOT STARTED
+- **Title:** Build opening repertoire backend with PGN import and server persistence.
+- **Priority / Complexity:** Medium / Large
+- **Dependencies:** V21-23
+- **Target files:** `internal/storage/storage.go`, `internal/server/repertoire.go` (NEW), `internal/server/handlers.go`, `web/core/storage.js`, `internal/server/repertoire_test.go` (NEW)
+- **Audit findings:** Phase 11 requirement; no repertoire exists
+- **Regression tests first:** create/import/export/delete repertoire; PGN round trip preserves branches.
+- **Acceptance criteria:** white and black repertoires; server-authoritative persistence with IndexedDB cache; conflict behavior documented.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestRepertoire -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** PGN branch parsing; reuse the tested import path (V21-18).
+- **Compatibility:** new API endpoints, additive.
+- **Rollback:** remove new endpoints and storage records.
+- **Deliverable:** repertoire foundation.
+- **Commit scope:** exactly this task.
+
+### V21-62
+- **Task ID / Phase:** V21-62 / 11 · **Status:** NOT STARTED
+- **Title:** Add repertoire practice, hint arrows, mistake tracking and SM-2 scheduling.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-61
+- **Target files:** `internal/server/spaced_repetition.go` (NEW), `web/core/storage.js`, `web/repertoire.js` (NEW), `internal/server/spaced_repetition_test.go` (NEW)
+- **Audit findings:** Phase 11 requirement
+- **Regression tests first:** SM-2 interval updates deterministic for grades 0–5; hint arrows appear only after an attempt.
+- **Acceptance criteria:** progress persisted; mistake queue bounded; no duplicate review entries.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSpacedRepetition -count=1 -v`; `node --check web/repertoire.js`
+- **Risks:** incorrect scheduling; test with fixed dates.
+- **Compatibility:** additive.
+- **Rollback:** delete new files.
+- **Deliverable:** practice loop.
+- **Commit scope:** exactly this task.
+
+### V21-63
+- **Task ID / Phase:** V21-63 / 11 · **Status:** NOT STARTED
+- **Title:** Add verified tactical motif tags with correct Turkish terminology.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-46
+- **Target files:** `internal/ai/puzzles.go`, `internal/server/tactics.go` (NEW), `web/tactics.js` (NEW), `internal/server/tactics_test.go` (NEW)
+- **Audit findings:** Phase 11 requirement; FE-06 terminology
+- **Regression tests first:** each tagged puzzle has a verified motif and unique best move; Turkish labels exactly Çatal, Açmaz, Şiş, Ara şah, Boğmaca matı, Koridor matı, Fedalı mat.
+- **Acceptance criteria:** theme filtering works; no fabricated tags.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/ai -run 'TestTactics' -count=1 -v`
+- **Risks:** mistranslated motifs; review with the verified suite.
+- **Compatibility:** additive.
+- **Rollback:** delete new files.
+- **Deliverable:** motif system.
+- **Commit scope:** exactly this task.
+
+### V21-64
+- **Task ID / Phase:** V21-64 / 11 · **Status:** NOT STARTED
+- **Title:** Add puzzle rating progression, daily streaks and review queue.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-63
+- **Target files:** `internal/server/ratings.go`, `internal/server/tactics.go`, `web/tactics.js`, `internal/server/ratings_test.go`
+- **Audit findings:** Phase 11 requirement
+- **Regression tests first:** rating update deterministic for a fixed result sequence; duplicates cannot inflate rating; streak resets correctly.
+- **Acceptance criteria:** per-user puzzle rating persisted; review queue bounded.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestPuzzleRating|TestStreak' -count=1 -v`
+- **Risks:** rating inflation; verify duplicate protection.
+- **Compatibility:** additive.
+- **Rollback:** revert rating fields.
+- **Deliverable:** training progression.
+- **Commit scope:** exactly this task.
+
+### V21-65
+- **Task ID / Phase:** V21-65 / 11 · **Status:** NOT STARTED
+- **Title:** Add study collections with chapters, NAGs, arrows, comments and read-only sharing.
+- **Priority / Complexity:** Medium / Large
+- **Dependencies:** V21-61
+- **Target files:** `internal/server/study.go` (NEW), `internal/storage/storage.go`, `web/study.js` (NEW), `web/core/storage.js`, `internal/server/study_test.go` (NEW)
+- **Audit findings:** Phase 11 requirement
+- **Regression tests first:** multi-chapter PGN round trip preserves annotations, NAGs, arrows and highlights; share token grants read-only access.
+- **Acceptance criteria:** access control enforced server-side; safe import/export; no private token in shared links.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestStudy -count=1 -v`; `node --check web/study.js`
+- **Risks:** annotation data model complexity; keep a documented schema.
+- **Compatibility:** additive.
+- **Rollback:** delete new files and storage type.
+- **Deliverable:** study feature.
+- **Commit scope:** exactly this task.
+
+---
+
+## Phase 12 — Competitive, social and gameplay features
+
+### V21-66
+- **Task ID / Phase:** V21-66 / 12 · **Status:** NOT STARTED
+- **Title:** Add six independently configured bot personalities.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-37
+- **Target files:** `internal/ai/difficulty.go`, `internal/server/personalities.go` (NEW), `internal/server/game.go`, `internal/server/personalities_test.go` (NEW)
+- **Audit findings:** Phase 12 requirement
+- **Regression tests first:** six profiles differ in eval weights, book preference, risk, time usage and search config; all generated moves legal.
+- **Acceptance criteria:** Aggressive Gambiteer, Solid Positional, Tactical Hunter, Endgame Specialist, Fast Blitz, Adaptive Rating-Based; no illegal-move personality.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/ai -run 'TestPersonalities' -count=1 -v`; harness
+- **Risks:** illegal-move shortcuts; assert legality for every reply.
+- **Compatibility:** additive; existing levels unchanged.
+- **Rollback:** delete new profile registry.
+- **Deliverable:** personality selection.
+- **Commit scope:** exactly this task.
+
+### V21-67
+- **Task ID / Phase:** V21-67 / 12 · **Status:** NOT STARTED
+- **Title:** Complete clock and gameplay controls: Fischer/Bronstein, premoves, takebacks, claim draws.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-56, V21-16, V21-04
+- **Target files:** `internal/server/clock.go`, `internal/server/room.go`, `internal/server/game.go`, `web/shared.js`, `internal/server/clock_lifecycle_test.go`
+- **Audit findings:** Phase 12 requirement; AI-TM-01
+- **Regression tests first:** increment/delay math verified; multiple premoves cancel instantly; takeback requires both players; claim controls use V21-16 endpoint.
+- **Acceptance criteria:** server-authoritative timing; visual premove indicators; no client clock authority.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestClock|TestPremove|TestTakeback' -count=1 -v`; `node --check web/shared.js`
+- **Risks:** clock synchronization bugs; test with synthetic timestamps.
+- **Compatibility:** additive gameplay controls.
+- **Rollback:** revert new controls.
+- **Deliverable:** richer gameplay.
+- **Commit scope:** exactly this task.
+
+### V21-68
+- **Task ID / Phase:** V21-68 / 12 · **Status:** NOT STARTED
+- **Title:** Add Swiss pairing, tiebreaks, byes and crosstable.
+- **Priority / Complexity:** Medium / Large
+- **Dependencies:** V21-43 (ADR-TOURNEY-001)
+- **Target files:** `internal/server/arena.go`, `internal/server/swiss.go` (NEW), `internal/server/arena_test.go`, `web/tournaments.html`, `web/shared.js`
+- **Audit findings:** BE-22 (INFO), Phase 12 requirement
+- **Regression tests first:** fixed fixture asserts pairings, no repeated opponents where avoidable, colour balance, bye assignment, SB/Buchholz values.
+- **Acceptance criteria:** formats validated server-side; live standings and crosstable correct; recovery covered by V21-69.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSwiss|TestTiebreak' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** pairing algorithm defects; use published reference fixtures.
+- **Compatibility:** additive format; existing arena/round-robin unchanged.
+- **Rollback:** remove new format.
+- **Deliverable:** tournament formats complete.
+- **Commit scope:** exactly this task.
+
+### V21-69
+- **Task ID / Phase:** V21-69 / 12 · **Status:** NOT STARTED
+- **Title:** Add forfeits, tournament recovery and player analytics.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-23, V21-44
+- **Target files:** `internal/server/arena.go`, `internal/server/ratings.go`, `internal/server/opening_explorer.go`, `web/account.js`, `internal/server/arena_test.go`
+- **Audit findings:** BE-22, Phase 12 requirement
+- **Regression tests first:** forfeit result recorded once; tournament state restored after restart; analytics show explicit sample sizes.
+- **Acceptance criteria:** W/D/L, per-variant rating, ECO performance, colour/time-control stats, accuracy trends labelled with sample counts.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestForfeit|TestTournamentRecovery|TestAnalytics' -count=1 -v`
+- **Risks:** small-sample overinterpretation; require sample-size labels.
+- **Compatibility:** additive.
+- **Rollback:** revert analytics fields.
+- **Deliverable:** competitive data visibility.
+- **Commit scope:** exactly this task.
+
+---
+
+## Phase 13 — Production hardening and v2.1 release
+
+### V21-70
+- **Task ID / Phase:** V21-70 / 13 · **Status:** NOT STARTED
+- **Title:** Implement event-log compaction and atomic snapshot cadence.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-23
+- **Target files:** `internal/storage/file.go`, `internal/server/manager.go`, `internal/storage/file_test.go`
+- **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Regression tests first:** log size bounded after N events; snapshot rename atomic under forced interruption.
+- **Acceptance criteria:** compaction preserves all live state; snapshot cadence configurable; no lost acknowledged writes.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run 'TestCompaction|TestSnapshot' -count=1 -v`
+- **Risks:** compaction races with writers; reuse the store mutex.
+- **Compatibility:** on-disk format unchanged.
+- **Rollback:** disable compaction via config.
+- **Deliverable:** bounded durable storage.
+- **Commit scope:** exactly this task.
+
+### V21-71
+- **Task ID / Phase:** V21-71 / 13 · **Status:** NOT STARTED
+- **Title:** Add backup verification and restore testing.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-70
+- **Target files:** `scripts/backup_verify.sh` (NEW), `internal/storage/file_test.go`, `docs/BENCHMARKS.md` (backup timings only)
+- **Audit findings:** Phase 13 requirement
+- **Regression tests first:** backup checksum verified; restore into a fresh directory reproduces the snapshot exactly.
+- **Acceptance criteria:** documented backup/restore sequence; automated verification in CI or a script; no production data touched.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run TestBackupRestore -count=1 -v`; `scripts/backup_verify.sh --help`
+- **Risks:** restoring over live data; require an explicit target directory.
+- **Compatibility:** operational only.
+- **Rollback:** delete the script and test.
+- **Deliverable:** verified recovery path.
+- **Commit scope:** exactly this task.
+
+### V21-72
+- **Task ID / Phase:** V21-72 / 13 · **Status:** NOT STARTED
+- **Title:** Add user data export for PGN, repertoire and analyses.
+- **Priority / Complexity:** Medium / Medium
+- **Dependencies:** V21-61
+- **Target files:** `internal/server/export.go` (NEW), `internal/server/handlers.go`, `web/pages/export.js` (NEW), `internal/server/export_test.go` (NEW)
+- **Audit findings:** Phase 13 requirement
+- **Regression tests first:** exported PGN round trips; export contains no session tokens or private credentials; authorization required.
+- **Acceptance criteria:** JSON/PGN exports deterministic; user can only export own data.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestExport -count=1 -v`
+- **Risks:** leaking private data; assert token redaction.
+- **Compatibility:** additive endpoints.
+- **Rollback:** delete new endpoints.
+- **Deliverable:** data portability.
+- **Commit scope:** exactly this task.
+
+### V21-73
+- **Task ID / Phase:** V21-73 / 13 · **Status:** NOT STARTED
+- **Title:** Harden graceful shutdown for SSE, evaluator, timers and pending writes.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-01, V21-70
+- **Target files:** `main.go`, `internal/server/evaluator.go`, `internal/server/manager.go`, `internal/server/shutdown_test.go`
+- **Audit findings:** Phase 13 requirement; BE-20
+- **Regression tests first:** SIGTERM with active SSE/evaluator/games drains without goroutine leaks or dropped writes.
+- **Acceptance criteria:** all background workers stop; store flushed; no panics on late callbacks.
+- **Validation commands:** `CGO_ENABLED=0 go test . ./internal/server -run 'TestShutdown' -count=1 -v`
+- **Risks:** shutdown timeout too short; keep bounded but sufficient.
+- **Compatibility:** operational only.
+- **Rollback:** restore previous shutdown sequence.
+- **Deliverable:** safe restart behavior.
+- **Commit scope:** exactly this task.
+
+### V21-74
+- **Task ID / Phase:** V21-74 / 13 · **Status:** NOT STARTED
+- **Title:** Enforce observability, performance gates and CI requirements.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-45, V21-41
+- **Target files:** `.github/workflows/ci.yml`, `Makefile`, `internal/server/observability.go`, `docs/BENCHMARKS.md`
+- **Audit findings:** FE-02, FE-03, BE-10, Section 12 baseline
+- **Regression tests first:** CI fails when any required gate is removed; redacted logs contain no token fields.
+- **Acceptance criteria:** test/vet/cover/all-JS/DOM/build/bench/race/live-SSE gates mandatory; metrics and redaction verified.
+- **Validation commands:** `make ci`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`
+- **Risks:** CIminutes and flakiness; pin versions and benchtime.
+- **Compatibility:** CI-only.
+- **Rollback:** revert CI workflow changes.
+- **Deliverable:** enforceable quality gates.
+- **Commit scope:** exactly this task.
+
+### V21-75
+- **Task ID / Phase:** V21-75 / 13 · **Status:** NOT STARTED
+- **Title:** Run security verification and add tamper-evident audit logging.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** V21-43
+- **Target files:** `internal/server/security.go`, `internal/server/audit_log.go` (NEW), `internal/server/security_headers_test.go`
+- **Audit findings:** SEC-01..06, BE-01..21
+- **Regression tests first:** all Critical/High findings closed with negative tests; audit events chained by hash and redacted.
+- **Acceptance criteria:** no open Critical/High finding; audit log verifies chain; no secret leakage in logs.
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAuditLog|TestSecurityRegression' -count=1 -v`
+- **Risks:** log growth; reuse compaction policy.
+- **Compatibility:** additive log fields.
+- **Rollback:** remove audit log hook.
+- **Deliverable:** verified security posture.
+- **Commit scope:** exactly this task.
+
+### V21-76
+- **Task ID / Phase:** V21-76 / 13 · **Status:** NOT STARTED
+- **Title:** Documentation updates, release-candidate smoke and **planned** annotated `v2.1.0` tag.
+- **Priority / Complexity:** High / Medium
+- **Dependencies:** all tasks V21-01 through V21-75
+- **Target files:** `README.md`, `ROADMAP.md`, `TASKS.md`, `docs/*`, release checklist (NEW)
+- **Audit findings:** Section 1 stale-doc claims, FE-02, FE-06, FE-17
+- **Regression tests first:** documentation assertions compare README claims with source (transport default, Python audit, page list, feature list).
+- **Acceptance criteria:** all gates green; rollback tag created before release; annotated tag `v2.1.0` created **during this release task only** — explicitly not in this planning audit; no remote push from the audit.
+- **Validation commands:** `make ci`; `git diff --check`; release smoke script; `git tag -n v2.1.0` (after creation)
+- **Risks:** premature tag; enforce the dependency closure above.
+- **Compatibility:** documentation and release metadata only.
+- **Rollback:** delete the release tag locally and restore docs.
+- **Deliverable:** v2.1.0 release.
+- **Commit scope:** exactly this task.
+
+---
+
+## Priority queue — first ten tasks
 
 | Order | ID | Why now | Parallel? |
 |---|---|---|---|
-| 1 | P0-04 | CI/race gate prerequisite for runtime evidence | No |
-| 2 | P1-15 | Race harness; needed before calling races `[R]` | Yes, after P0-04 |
-| 3 | P1-11 | Small critical authz fix | Yes |
-| 4 | P1-12 | Token/key leakage mitigation | Yes |
-| 5 | P1-13 | Global rate limiting / DoS mitigation | Yes |
-| 6 | P1-14 | Request-size and query-length limits | Yes |
-| 7 | P1-01 | Arena `Status` fix after regression test | After P1-15 |
-| 8 | P1-02 | Arena `Finished` fix after regression test | After P1-15; separate commit |
-| 9 | P1-03 + P1-04 | Series atomicity and seat-color swap | Sequence together |
-| 10 | P1-05 + P1-08 | Unified finish bookkeeping and timeout hooks | After P1-03 |
+| 1 | V21-01 | SSE is 100% broken in the live binary; blocks all realtime work | No |
+| 2 | V21-02 | Guard regression the existing `httptest` suite missed | With V21-01 |
+| 3 | V21-03 | Critical host takeover | Yes |
+| 4 | V21-04 | Critical seat takeover | After V21-03 |
+| 5 | V21-05 | Wildcard Ably token | After V21-03 |
+| 6 | V21-08 | CPU-exhaustion surface | Yes |
+| 7 | V21-13/14 | Atomic rule integrity affects results | Yes; 14 after 13 |
+| 8 | V21-16 | FIDE claim semantics | Yes |
+| 9 | V21-20 | MultiPV ordering wrong for Black | Yes |
+| 10 | V21-37 | Measurement prerequisite for all engine work | Yes |
+
+## Parallel / sequential notes
+
+- Parallel-safe: V21-01, 03, 06, 08, 09, 13, 16, 17, 18, 19, 20, 23, 24, 25, 26, 27, 29, 30, 31, 33, 35, 37, 38, 40, 45.
+- Sequential chains: 01→02→07→12; 03→04/05/11/21/22; 13→14→15; 23→34/44/61/70→71; 37→47..60; 01+70→73; all→76.
+- Handoff state for engine tasks: recorded harness baseline plus before/after match output in the commit message or `docs/BENCHMARKS.md`.
 
 ---
 
-## Phase 0 — Audit, CI, baselines
+## Appendix A — Complete route inventory
 
-| ID | Task | Status | Pri | Deps | Regression test / evidence | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P0-01 | Finalize audit documents | DONE | High | None | `[S]`; 14 deliverables reviewed | Docs complete; no source modified | Complete | c7a422c |
-| P0-02 | Benchmark suite skeleton | DONE | High | P0-01 | `[R]` benchmarks executed with `-benchtime=100x -benchmem` | All new benchmarks compile and run | Complete | 5775600 |
-| P0-03 | Record baseline profiles | DONE | High | P0-02 | `[R]` benchmark output stored in `docs/BENCHMARKS.md` | Numbers stored with date/machine/commit | Complete | 94219cc |
-| P0-04 | CI test/vet/build/race skeleton | DONE | High | P0-01 | `[A]` CI config added; local make gates pass | `make test vet js-check build` passed; `make -n ci` valid; race job present | Complete | 97b2185 |
+60 `case` arms in `internal/server/handlers.go:119-243` cover 61 distinct `/api/` path literals (one arm handles both `/api/newgame` and `/api/new`). **Only `/api/auth/me` and `/api/ratings/me` enforce authentication.** `/api/me` reads the cookie but returns 200 with no/invalid cookie. Auth values: `none`, `body token`, `cookie`, `seat/clientId`, `public hostId`, `optional`. Rate tiers: `normal` (600/min IP), `strict` (30/min IP+credential), `chat` (5/10 s).
 
-## Phase 1 — Critical correctness, concurrency, immediate security
+| # | Method | Path | Handler | Auth | Authz | Rate | Validation | Mutation | Response | Tests |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | POST | `/newgame`,`/new` | `handlers.go:260-281` | none | none | strict | JSON, FEN | creates game | `GameResponse` | `api_test.go:23` |
+| 2 | POST | `/move` | `handlers.go:283-317` | none | turn == playerColor | normal | squares/legal | applies move | `GameResponse` | `api_test.go` |
+| 3 | GET | `/state` | `handlers.go:324-334` | none | none | normal | query ≤512 B | clock/activity touch | `GameResponse` | — |
+| 4 | GET | `/pgn` | `handlers.go:336-349` | none | none | normal | query | syncClock | `{pgn}` | `server_test.go:11` |
+| 5 | GET | `/eval` | `handlers.go:354-405` | none | none | strict | FEN/room/game | read, CPU-heavy | `EvalResponse` | `eval_api_test.go:24` |
+| 6 | POST | `/rematch` | `handlers.go:420-450` | none | none | normal | JSON, FEN | resets game | `GameResponse` | `server_test.go:46` |
+| 7 | POST | `/abort` | `handlers.go:407-418` | none | none | normal | JSON | freezes game | `GameResponse` | `clock_lifecycle_test.go:53` |
+| 8 | GET | `/puzzles/random` | `puzzle_handlers.go:11-24` | none | none | normal | none | none | puzzle | `puzzle_api_test.go:42` |
+| 9 | POST | `/puzzle/move`,`/puzzle/hint` | `puzzle_handlers.go:26-93` | none | none | normal | id/FEN | none | result | `puzzle_api_test.go:12` |
+| 10 | GET | `/arenas` | `arena_handlers.go:65-75` | none | none | normal | none | none | states incl `hostId` | — |
+| 11 | POST | `/arena/create` | `arena_handlers.go:12-34` | none | arbitrary hostId | strict | JSON | creates arena | `ArenaResponse` | `arena_test.go` |
+| 12 | POST | `/arena/join` | `arena_handlers.go:36-50` | none | password only | normal | JSON | joins arena | `ArenaResponse` | `arena_test.go` |
+| 13 | GET | `/arena/state` | `arena_handlers.go:52-63` | none | none | normal | query | none | state incl `hostId` | `arena_test.go:132` |
+| 14 | GET | `/arena/events` | `arena_handlers.go:77-131` | none | none | normal | query | SSE | SSE | — |
+| 15 | POST | `/arena/seat` | `arena_handlers.go:204-222` | none | none | normal | JSON | issues seat creds | `ArenaSeatResponse` | `arena_test.go:39` |
+| 16 | POST | `/tournaments` | `arena_handlers.go:133-156` | none | arbitrary hostId | strict | JSON, forces public | creates arena | `ArenaResponse` | `arena_authz_test.go:12` |
+| 17 | POST | `/tournaments/{id}/settings` | `arena_handlers.go:158-175` | none | body `hostId` | strict | JSON | settings/password | 200/403 | `arena_authz_test.go:29` |
+| 18 | POST | `/tournaments/{id}/{action}` | `arena_handlers.go:177-202` | none | body `hostId` | strict | JSON, path | start/end/kick | 200/403 | `arena_authz_test.go:26` |
+| 19 | POST | `/arenas/{id}/leave` | `arena_handlers.go:224-236` | none | any playerId | normal | JSON | removes player | 200 | `arena_test.go:74` |
+| 20 | POST | `/editor/validate-fen` | `editor_handlers.go:10-35` | none | none | normal | FEN | none | 200 | — |
+| 21 | POST | `/editor/start-from-fen` | `editor_handlers.go:37-91` | none | none | normal | FEN, variant, clock | creates game/room | 200 | `request_limits_test.go:38` |
+| 22 | POST | `/analyze` | `analysis.go:411-559` | none | none | strict | ≤400 plies, ≤500 ms | CPU-heavy | analysis | `feature_batch_b_test.go:9` |
+| 23 | POST | `/analyze/position` | `analysis.go:365-409` | none | none | strict | FEN, MultiPV, budget | CPU-heavy | position analysis | `analysis_position_test.go:8` |
+| 24 | POST | `/analyze/mistakes` | `mistakes.go:22-55` | none | none | strict | as #22 | CPU-heavy | mistakes | `mistakes_test.go:23` |
+| 25 | GET | `/opening/explorer` | `opening_explorer.go:67-121` | none | none | normal | FEN | none | stats | `opening_explorer_test.go:14` |
+| 26 | GET | `/endgame/drills` | `endgame.go:13-29` | none | none | normal | variant | none | drills | `endgame_test.go:28` |
+| 27 | POST | `/endgame/verify` | `endgame.go:34-75` | none | none | normal | id/moves | none | result | `endgame_test.go:60` |
+| 28 | POST | `/auth/register` | `accounts.go:258-275` | none | regex/pw | strict | JSON | user+session | token **in body** | `accounts_test.go:60` |
+| 29 | POST | `/auth/login` | `accounts.go:277-294` | none | PBKDF2 | strict | JSON | new session | token **in body** | `accounts_test.go:103` |
+| 30 | POST | `/auth/me` | `accounts.go:296-311` | body token | `Current()` | strict | JSON | none | 200/401 | `accounts_test.go:115` |
+| 31 | POST | `/auth/logout`,`/logout` | `accounts.go:313-336` | cookie/body | none | strict | tolerant | revoke one token | 200 | `accounts_test.go:141` |
+| 32 | GET | `/me` | `accounts.go:338-357` | cookie | none | normal | none | none | `MeResponse` | `accounts_test.go:182` |
+| 33 | POST | `/ratings/me` | `ratings.go:119-136` | body token | `Current()` | normal | JSON | none | 200/401 | `ratings_test.go:56` |
+| 34 | GET | `/ratings` | `ratings.go:138-156` | none | none | normal | userId/name | none | public ratings | `ratings_test.go:56` |
+| 35 | POST | `/matchmaking/join` | `matchmaking.go:112-127` | optional | fail-open clientId | normal | JSON | queue add | 200 | `matchmaking_api_test.go:8` |
+| 36 | POST | `/matchmaking/leave` | `matchmaking.go:129-140` | optional | fail-open clientId | normal | JSON | queue remove | 200 | `matchmaking_api_test.go:70` |
+| 37 | POST | `/matchmaking/poll` | `matchmaking.go:142-157` | optional | **none** | normal | JSON | consumes match | 200 | `matchmaking_api_test.go:48` |
+| 38 | POST | `/analysis/move` | `analysis.go:307-363` | none | none | normal | FEN/SAN/UCI | none | 200/400 | `analysis_position_test.go:34` |
+| 39 | POST | `/games/{id}/berserk` | `berserk.go:26-130` | none | seat/optional token | normal | JSON | halves clock | 200/400/403 | `berserk_rules_test.go:88` |
+| 40 | GET | `/config` | `room_handlers.go:15-20` | none | none | normal | none | none | 200 | `room_api_test.go:65` |
+| 41 | GET | `/metrics` | `observability.go:169-180` | none | none | normal | none | none | counters | `observability_test.go:71` |
+| 42 | GET | `/ably-token` | `room_handlers.go:24-37` | none | none | strict | clientId | none | signed token | `room_api_test.go:79` |
+| 43 | POST | `/room/create` | `room_handlers.go:43-78` | none | none | normal | JSON, bestOf | creates room | seat token | `room_api_test.go:27` |
+| 44 | POST | `/room/join` | `room_handlers.go:80-103` | none | ID-only reclaim | normal | JSON | seats guest | seat token | `room_api_test.go:33` |
+| 45 | POST | `/room/start` | `room_handlers.go:105-117` | none | seat by clientId | normal | JSON | starts game | 200 | `room_api_test.go:39` |
+| 46 | POST | `/room/move` | `room_handlers.go:119-138` | none | seat+turn, token optional | normal | JSON/legal | applies move | 200 | `room_api_test.go:167` |
+| 47 | POST | `/room/action` | `room_handlers.go:140-152` | none | seat, token optional | normal | JSON action | resign/draw/rematch | 200 | `room_api_test.go:49` |
+| 48 | POST | `/room/ping` | `room_handlers.go:154-162` | none | clientId | normal | JSON | presence | 200 | `room_test.go:144` |
+| 49 | POST | `/room/reclaim` | `room_handlers.go:173-188` | none | token in `clientId` | normal | JSON | reclaim seat | 200 | `shared.js:2772` |
+| 50 | POST | `/room/signal` | `room_handlers.go:190-201` | none | clientId | normal | raw JSON | publishes event | 200 | — |
+| 51 | POST | `/rooms/{id}/leave` | `room_handlers.go:203-219` | none | token or clientId | normal | JSON | removes seat/room | 200 | — |
+| 52 | GET | `/room/state` | `room_handlers.go:164-171` | none | viewer from clientId | normal | query | none | snapshot | — |
+| 53 | GET | `/rooms` | `lobby_handlers.go:8-14` | none | none | normal | none | public rooms | `lobby_test.go:12` |
+| 54 | POST | `/rooms/{id}/spectate` | `lobby_handlers.go:16-24` | none | no IsPublic check | normal | none | registers spectator | 200 | `lobby_test.go:35` |
+| 55 | POST | `/rooms/{id}/chat` | `chat_handlers.go:157-170` | none | clientId role | chat | text/emoji | publishes chat | 200 | `chat_api_test.go:12` |
+| 56 | POST | `/rooms/{id}/gift-time` | `chat_handlers.go:172-184` | none | clientId only | normal | JSON | +15 s to clock | 200 | `chat_api_test.go:61` |
+| 57 | GET | `/room/events` | `room_handlers.go:285-336` | none | none | normal | query | SSE/spectator | SSE | `room_api_test.go:96` |
+| 58 | GET | `/rooms/{id}/stream` | `room_handlers.go:225-281` | none | none | normal | query | SSE/spectator | SSE | `room_api_test.go:130` |
 
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Evidence | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|---|
-| P1-01 | Arena `Status` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | `a.Status` now read under `m.mu`; harness passes without race detector | `[S]` | Complete | e990c7f |
-| P1-02 | Arena `Finished` lock fix | DONE | Critical | P1-15 | `[S]` race harness added; local race unavailable | Pairing flag snapshotted under lock; harness passes without race detector | `[S]` | Complete | b1677c4 |
-| P1-03 | Atomic series transition | DONE | Critical | P1-01, P1-02 | `[S]` race harness + non-race deadlock test | `room.mu` held throughout transition | `[S]` | Complete | 3bf6b2c |
-| P1-04 | Swap seat colors in Bo3/Bo5 | DONE | Critical | P1-03 | `[R]` state test reproduced unswapped seats | Both seats have correct colors and legal-move views after swap | `[R]` | Complete | 3bf6b2c |
-| P1-05 | Unified finish bookkeeping | DONE | Critical | P1-03 | `[R]` timeout hook test reproduced missing notification | Moves/actions/timeouts notify hooks exactly once | `[R]` | Complete | 2bf0e00 |
-| P1-06 | Draw precedence + 75-move rule | DONE | Critical | None | `[R]` HTTP/AI tests reproduced draw-before-mate and 50-move auto draw | Mate wins at 100; 150 plies draw; 100 claimable, not automatic | `[R]` | Complete | b8a0a20 |
-| P1-07 | Variant-aware terminal rules | DONE | High | P1-06 | `[R]` HTTP test reproduced bare-king KOTH auto-draw | KOTH bare kings not auto-drawn; Atomic bare kings remain drawn | `[R]` | Complete | 9a171e5 |
-| P1-08 | Timeouts invoke hooks; janitor order | DONE | High | P1-05 | `[R]` timeout hook test reproduced missing notification | Timeout hooks invoked; arena Tick runs before room expiry cleanup | `[R]` | Complete | 2bf0e00 |
-| P1-09 | Reset berserk flags | DONE | Medium | None | `[R]` `TestRematchClearsBerserkFlags` reproduced stale flags | New game starts fresh eligibility | `[R]` | Complete | be2b7e2 |
-| P1-10 | Request cancellation for analysis/eval | DONE | High | None | `[R]` canceled-context HTTP test reproduced long-running work | Cancelled requests return 499 promptly; search workers receive context | `[R]` | Complete | b46e2f2 |
-| P1-11 | Host-action authz hardening | DONE | Critical | None | `[R]` HTTP test reproduced missing/foreign host bypass | Invalid host gets JSON 403; valid unchanged | `[R]` | Complete | c23a493 |
-| P1-12 | Stop token/key leakage | DONE | Critical | None | `[R]` HTTP/SSE tests reproduced token map and query-key acceptance | No tokens in arena SSE; no API secret in URL; UI key field now read-only | `[R]` | Complete | 72c8377 |
-| P1-13 | Global rate limiting | DONE | Critical | P0-04 | `[R]` HTTP tests showed unlimited `/api/new` requests | 429 JSON after strict budget; per-IP and per-credential budgets; chat composed | `[R]` | Complete | 749ddda |
-| P1-14 | Request-size/query limits | DONE | High | None | `[R]` HTTP tests reproduced unbounded query and editor clock values | 1 MiB JSON cap verified; bounded queries; editor clock clamped | `[R]` | Complete | 2218593 |
-| P1-15 | Race reproduction harness | DONE | Critical | P0-04 | `[S]` harness added; local race blocked by missing cgo headers | Targeted race tests present; CI race job configured; labels remain `[S]` locally | `[S]` | Complete | eec7d4a |
+Non-API: `GET /healthz`, `/puzzles.json`, `/manifest.json`, `/sw.js`, `/assets-manifest.json`, and nine page routes plus `.html` aliases (`internal/server/web.go:44-63`). All responses pass `SecurityHeaders(Metrics().Middleware(mux))`. No handler validates `Content-Type`; no CORS headers; no CSRF token; no application-level `recover()`.
 
-## Phase 2 — Engine
+## Appendix B — Evidence log (executed during this audit)
 
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P2-01 | Repetition-aware search | DONE | High | P1-06 | `[R]` `TestSearchAvoidsReturningToRepeatedPosition` | Search avoids repeating drawn positions; game hash history passed into search | Complete | db20d75 |
-| P2-02 | TT rule-state hardening | DONE | High | P2-01 | `[R]` `TestTTRuleStateSeparatesDrawContexts` | TT keys include halfmove and repetition context | Complete | 84fe405 |
-| P2-03 | SEE + capture pruning | DONE | High | None | `[R]` `TestStaticExchangeEvaluation` | SEE used in capture ordering; bad captures pruned in quiescence | Complete | 77fc3ac |
-| P2-04 | PVS | DONE | Medium | P2-01, P2-02 | `[R]` mate, TT and iterative-deepening suites pass with PVS | Zero-window search + re-search on fail-high | Complete | fefd130 |
-| P2-05 | Aspiration windows | DONE | Medium | P2-04 | `[R]` depth and mate regression tests pass | Narrow root window with full re-search on fail-low/high | Complete | c0d1cb4 |
-| P2-06 | Move-ordering upgrades | DONE | Medium | None | `[R]` counter-move test + BenchmarkOrderMoves (baseline 30921 ns/op -> 9209 ns/op locally) | sort.Slice ordering and counter-move bonus; mate suite green | Complete | be33249 |
-| P2-07 | Single-pass MultiPV | DONE | Medium | P2-04 | `[R]` generation-count and sorted-line tests | One iterative deepening pass; comparable sorted candidate lines | Complete | 2e7ee62 |
-| P2-08 | Chess960 analysis FEN fix | DONE | High | None | `[R]` `TestChess960AnalysisDerivesRooksFromBoard` | Rook files derived from board for variant analysis | Complete | d6c3a47 |
-| P2-09 | PGN/SAN import | DONE | Medium | None | `[R]` round-trip, FEN/comment/variation/promotion tests | Export/import/export stable for main line | Complete | 8258f66 |
-
-## Phase 3 — Backend/persistence/session migration
-
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P3-00 | ADR-STORAGE-001 | DONE | Critical | None | `[A]` ADR approved; no runtime test | CGO-free JSONL+snapshot storage approved; ./data ignored | Complete | b4d56be |
-| P3-01 | Storage interfaces | DONE | High | P3-00 | `[R]` compile-time implementation test | Repos for users/sessions/games/events/ratings/tournaments/analyses | Complete | bac4ad4 |
-| P3-02 | Approved storage implementation | DONE | High | P3-01 | `[R]` round-trip, truncated-tail and corrupt-snapshot recovery tests | JSONL + atomic snapshot engine matches ADR; stdlib only | Complete | e5bab9a |
-| P3-03 | Full session/token model | DONE | Critical | P1-11..P1-14, P3-02 | `[R]` issue/validate/seat-authz matrix tests | Server-issued sessions with legacy clientId compatibility | Complete | 1a0ca60 |
-| P3-04 | Persist games/events | DONE | High | P3-02 | `[R]` `TestActiveGameSurvivesManagerRestart` | Active game state and event stream survive manager restart | Complete | fb835c3 |
-| P3-05 | Persist tournaments/statistics | DONE | Medium | P3-02, P3-03 | `[R]` `TestTournamentStandingsSurviveManagerRestart` | Tournaments and standings survive manager restart | Complete | f9c5d9d |
-| P3-06 | Glicko-2 service | DONE | Medium | P3-05 | `[R]` direction, strength and idle-period tests | Per-variant Glicko-2 service with unit tests | Complete | 505a348 |
-| P3-07 | SSE resume/replay | DONE | Medium | P3-02 | `[R]` `TestHubReplayAfterLastEventID` | Last-Event-ID replay wired into room and arena SSE handlers | Complete | 06710be |
-
-## Phase 4 — Frontend
-
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P4-01 | Extract shared SVG/nav | DONE | Medium | None | `[R]` static audit: 0 duplicated defs/nav, shell present on all pages | Shared shell injected from `/shared-shell.js` | Complete | c21cae7 |
-| P4-02 | Core modules | DONE | High | None | `[R]` node --check + static audit | `window.GSCore` available on all pages; `window.GS` unchanged | Complete | b7f09cf |
-| P4-03 | Split analysis.js imports | DONE | High | P4-02 | `[R]` node --check + audit: no `with(S)` | Explicit GS/Core destructuring; analysis page wiring intact | Complete | 53b8125 |
-| P4-04 | Board/arrow renderer extraction | DONE | High | P4-02 | `[R]` fake-DOM board smoke + static audit | Shared GSBoard renderer used by play and analysis | Complete | 74564ac |
-| P4-05 | Page controllers | DONE | Medium | P4-02 | `[R]` static audit: 7 controllers present | Page-specific init moved out of shared.js `init()` | Complete | 13fae74 |
-| P4-06 | Accessibility pass | DONE | High | P4-04 | `[R]` a11y static audit + node --check | Focus rings, skip link, grid keyboard nav, aria-live, dialog focus restore | Complete | 95c8dd9 |
-| P4-07 | Timer/state scheduler | DONE | Medium | P4-02 | `[R]` timer audit: eval/ai/room/arena/ping/rush registered | Page-aware GSTimers scheduler; only clock timer remains direct | Complete | 1c8db47 |
-| P4-08 | SW hash versioning | DONE | Medium | P4-01 | `[R]` asset-manifest route test + SW static audit | Cache version derived from SHA-256 of embedded assets | Complete | 88eb2ac |
-
-## Phase 5 — Analysis/training
-
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P5-01 | Evaluation graph | DONE | Medium | P4-04 | `[R]` static test + node --check | Responsive eval graph with hover tooltip and click-to-jump | Complete | 82297ea |
-| P5-02 | Classification v2 | DONE | Medium | P2 | `[R]` deterministic brilliant/bucket unit tests | Phase, material, forced-line and alternative signals; Brilliant only under strict criteria | Complete | b063af0 |
-| P5-03 | Opening explorer | DONE | Medium | P3-05 | `[R]` API test aggregates saved-game stats | `/api/opening/explorer` + /analysis panel with ECO and W/D/L per move | Complete | cb425f5 |
-| P5-04 | Puzzle verification | DONE | High | P2 | `[R]` `TestPuzzleBankHasVerifiedUniqueSolutions` + `TestVerifyPuzzleUniqueRejectsAmbiguousOrWrong` | Engine best move matches solution with an unambiguous margin; `PuzzleByID` serves only verified puzzles | Complete | 79d21fd |
-| P5-05 | Review mistakes queue | DONE | Medium | P5-01, P5-02 | `[R]` `TestAnalyzeMistakesEndpointReplaysBlunder` (httptest server) | Replayable queue with pre/post FEN, played move and engine best move | Complete | 77986af |
-| P5-06 | Endgame practice | DONE | Low | P2, P5-04 | `[R]` `TestEndgameDrillBankIsVariantAware` + `TestEndgameVerifyEndpointSolvesDrill` | Dedicated `/endgame` mode; variant goals validated before client moves | Complete | 283a8cd |
-
-## Phase 6 — Accounts/ratings/competitive
-
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P6-01 | User accounts | DONE | High | P3-03 | `[R]` `TestPasswordHashUsesSaltedPBKDF2` + `TestAuthRegisterLoginMeLogoutHTTP` | Salted PBKDF2 hashes; register/login/me/logout; no plaintext secrets in responses; guest play unchanged | Complete | d711059 |
-| P6-02 | Rating exposure | DONE | Medium | P3-06, P6-01 | `[R]` `TestRatingServicePersistsPerUserAndVariant` + `TestRatingsAPIExposure` | Five per-variant pools persisted and exposed; shown in profile, lobby badge and game header; guest play unchanged | Complete | b0c08fd |
-| P6-03 | Real round-robin | DONE | Medium | P1, P3-05 | `[R]` `TestRoundRobinSchedulesEveryPairOnce` + `TestRoundRobinSchedulePersistsInSnapshot` | Full round-robin pairings with balanced colours, no overlapping rounds, schedule persisted | Complete | 7cb94a3 |
-| P6-04 | Enforce berserk/tournament rules | DONE | High | P1-11..P1-14, P6-01 | `[R]` `TestBerserkRejectedWhenTournamentDisallowsIt` + `TestBerserkUsesServerSeatAndRejectsForeignIdentity` | `AllowBerserk` and pairing eligibility enforced; server seat colour; no game-id bypass | Complete | 83e9745 |
-| P6-05 | Matchmaking | DONE | Low | P3, P6-01 | `[R]` `TestQueueSimulationPairsFairly` + `TestMatchmakingAPIJoinsAndPairsPlayers` | Rating-aware queue by variant/time control with expanding range; both players notified | Complete | e97db84 |
-
-## Phase 7 — Production readiness
-
-| ID | Task | Status | Pri | Deps | Regression test (first) | Acceptance | Checkpoint | Commit |
-|---|---|---|---|---|---|---|---|---|
-| P7-01 | Load/abuse tests for rate limits | DONE | High | P1-13 | `[R]` `TestRateLimitBurstPerIPEnforcesStrictBudget` + `TestRateLimitBurstIsolatesDistinctIPsAndCredentials` | 30/200 budget under concurrent burst; JSON 429 + `Retry-After`; metrics in `docs/BENCHMARKS.md` | Complete | cbb6151 |
-| P7-02 | Security headers/CSP | DONE | High | None | `[R]` `TestSecurityHeadersOnAllPages` + `TestSecurityHeadersOnEmbeddedPages` | CSP/nosniff/DENY/Referrer/Permissions on all pages; HSTS only on secure; SW and same-origin JS unaffected | Complete | 3fa6e66 |
-| P7-03 | Graceful shutdown/drain | DONE | High | P3 | `[R]` `TestManagerFlushPersistsLiveGamesAndArenas` + `TestBackgroundWorkersStopOnCancel` + `TestEvaluatorWorkersExitOnStop` | Context-driven ticker shutdown, evaluator drain, full state flush before exit | Complete | 85c6ef8 |
-| P7-04 | Observability | DONE | Medium | P3 | `[R]` `TestStructuredLogRedactsSecrets` + `TestHealthAndMetricsEndpoints` | Redacted JSON logs; `/healthz` and `/api/metrics` with uptime, live counts and request counters | Complete | 2e78239 |
-| P7-05 | Secret removal/release hygiene | DONE | High | All | `[R]` `TestReleaseHygieneGitignore` + `TestReleaseHygieneNoHardcodedSecrets` + `TestReadmeCoversReleaseTopics` | Binary untracked but present locally; no hardcoded secrets; README covers features/architecture/build/test/run | Complete | 0c7a03c |
-| P7-06 | Release hardening | DONE | High | All | `[R]` `TestReleaseHTTPSmoke` + full Section 12 gate run | All gates green; nested assets fixed; all phases complete; annotated `v2.0.0.2` tag | Complete | 0e29c13 |
-
----
-
-## Evidence log
-
-| Finding | Evidence | Runtime confirmation | Notes |
+| ID | Evidence | Reproduction actually executed | Result observed |
 |---|---|---|---|
-| Arena `Status` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
-| Arena `Finished` unsynchronized read | `[S]` | Not confirmed | Race detector not run locally |
-| Bo3 non-atomic transition | `[S]` | Not confirmed | Race harness added; CI race pending |
-| Bo3 seat-color swap | `[R]` | Confirmed by `TestSeriesNextGameSwapsSeatColors` | State test showed host stayed White before fix |
-| Timeout missed result hooks | `[R]` | Confirmed by `TestRoomTimeoutNotifiesGameOverOnce` | Timeout produced no game-over notification before fix |
-| Draw precedence and 75-move rule | `[R]` | Confirmed by `TestQuietMateAtHalfmove100IsNotDraw` and AI search test | Mate at halfmove 100 was scored as draw; 50-move clock ended games automatically |
-| KOTH insufficient-material misclassification | `[R]` | Confirmed by `TestKOTHBareKingsAreNotAutomaticallyDrawn` | Bare-king KOTH was declared drawn before fix |
-| Berserk flags survive reset | `[R]` | Confirmed by `TestRematchClearsBerserkFlags` | Rematch exposed stale berserk eligibility before fix |
-| Analysis ignores request cancellation | `[R]` | Confirmed by `TestCanceledAnalysisRequestsReturnPromptly` | Canceled request ran a full analysis before fix |
-| Host auth bypass | `[R]` | Confirmed by `TestTournamentHostAuthorization` | HTTP test showed 200 for missing host before fix |
-| Token leakage in arena SSE | `[R]` | Confirmed by `TestArenaPairingEventDoesNotLeakTokens` | Public SSE payload contained token map before fix |
-| Ably key exposure via URL | `[R]` | Confirmed by `TestAblyTokenEndpointRejectsQueryKey` | Endpoint minted token from query-supplied key before fix |
-| Missing API rate limits | `[R]` | Confirmed by `TestAPIRateLimiter*` | Strict endpoint accepted unlimited requests before fix |
-| Unbounded query / editor clock inputs | `[R]` | Confirmed by `TestAPIQueryLengthLimit` and `TestEditorRoomClampsClockSettings` | HTTP tests showed 404 for long query and unclamped editor room clock |
+| SEC-01 | CONFIRMED | POST tournament → GET state → settings with foreign vs disclosed `hostId` | foreign **403**; disclosed **200**, name `TAKEN OVER` |
+| SEC-02 | CONFIRMED | POST room/create → join with only real host `clientId` → action | join **200** with identical `seatToken`; action **200** |
+| SEC-03 | CONFIRMED | dummy `ABLY_API_KEY`; GET `/api/ably-token?clientId=victim-player` | wildcard capability, ttl 3600000 |
+| SEC-04 | CONFIRMED | GET both SSE paths on live binary | **500** `streaming unsupported` |
+| SEC-05 | CONFIRMED | 3 moves @500 ms vs @25 ms; 40 moves @500 ms | **6.061 s** vs **0.328 s**; 40 moves >8 s timeout |
+| SEC-06 | CONFIRMED | start with/without `TRANSPORT_MODE` | logs `ably` vs `internal`; README says internal default |
+| RULE-01 | CONFIRMED | isolated atomic adjacent-king FEN, `InCheck` | `true` (should be false) |
+| RULE-02 | CONFIRMED | isolated atomic FEN, check `d1d7` | absent from legal moves; `kingExploded=-1`, winner White on direct MakeMove |
+| RULE-03 | CONFIRMED | isolated multiplayer knight cycle ×2 | third occurrence → draw `threefold repetition` |
+| RULE-04 | CONFIRMED | isolated `6KR w H` FEN | 0 castle moves |
+| RULE-05 | CONFIRMED | `ParsePGN("1. e4 $1 e5 $2")` | error at ply 2 |
+| RULE-06 | CONFIRMED | `ParsePGN("1.e4 1...e5")` vs spaced form | compact fails; spaced imports 2 moves |
+| ENG-01 | CONFIRMED | isolated `pstIndex` assertions | 52/52/60/60 vs expected 12/12/4/4 |
+| ENG-02 | CONFIRMED | Black-to-move MultiPV=3 | `[-269,-263,-249]` (ascending) |
 
-Do not change any row from `[S]` to `[R]` without a linked race test output, HTTP test output, or browser reproduction note.
+All reproductions used the live binary on loopback with isolated data directories or temporary tests in `/tmp/opencode/audit-copy`. No repository source was edited for reproduction.
+
+## Appendix C — Coverage ledger
+
+| Subsystem | Discovered | Fully inspected | Partial | Excluded | Reason |
+|---|---|---|---|---|---|
+| `internal/chess/` | 26 | 26 | 0 | 0 | — |
+| `internal/ai/` | 34 | 34 | 0 | 0 | — |
+| `internal/server/` | 75 | 30 source | 45 tests (coverage claims) | 0 | — |
+| `internal/storage/` | 4 | 4 | 0 | 0 | — |
+| `internal/rating/` | 2 | 2 | 0 | 0 | — |
+| `internal/matchmaking/` | 2 | 2 | 0 | 0 | — |
+| `internal/realtime/` | 4 | 4 | 0 | 0 | — |
+| `web/` | 35 | 35 | 0 | 0 | — |
+| `scripts/` | 1 | 1 | 0 | 0 | — |
+| Root/CI/docs | 12 | 12 | 0 | 0 | — |
+| `data/events.jsonl` | 1 | 0 | 0 | 1 | untracked runtime log |
+| `satranc` binary | 1 | 0 | 0 | 1 internals | generated artifact, executed only |
+
+## Appendix D — Historical tasks (preserved, distinct from v2.1)
+
+The committed pre-v2.1 tracker marks P0-01 through P7-06 `DONE`: CI/race harness setup, arena/series race reproductions, host authorization, Ably key handling, rate/request limits, draw precedence and 75-move rule, persistence and restart recovery, PVS/aspiration windows, round-robin circle method, berserk enforcement, observability, graceful shutdown, hygiene checks and release tag `v2.0.0.2`. These remain project history and are not re-planned. This audit re-checked their acceptance claims and found the gaps recorded in Section 7 of `ROADMAP.md`; a `DONE` status in history does not imply a verified property at HEAD.
+
+## Appendix E — Audit honesty statement
+
+No task above is marked DONE, TESTED, REVIEWED or IMPLEMENTED: this is a planning audit. No finding was invented to fill the roadmap; unimplemented features are marked NOT APPLICABLE rather than planned as defects. No race is called runtime-confirmed without CI output; no browser-only check is called passed without a browser session. Temporary diagnostic files were created under `/tmp/opencode/` and removed after use. No remote push occurred and no release tag was created.
