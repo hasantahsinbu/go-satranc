@@ -53,12 +53,13 @@ const (
 	ModeAbly          = "ably"
 )
 
-// ModeFromEnv resolves TRANSPORT_MODE, defaulting to "ably".
+// ModeFromEnv resolves TRANSPORT_MODE. The safe default is the in-process
+// transport; only an explicit "ably" selects external mirroring (fail closed).
 func ModeFromEnv(value string) string {
-	if strings.EqualFold(value, ModeInternal) {
-		return ModeInternal
+	if strings.EqualFold(value, ModeAbly) {
+		return ModeAbly
 	}
-	return ModeAbly
+	return ModeInternal
 }
 
 // ---------------------------------------------------------------------------

@@ -39,6 +39,10 @@ func NewManager() *Manager {
 // NewManagerWithConfig allows tests to force a transport mode and key.
 func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	mode = realtime.ModeFromEnv(mode)
+	if mode == realtime.ModeAbly && ablyKey == "" {
+		// Fail closed: never mirror to an external provider without a key.
+		mode = realtime.ModeInternal
+	}
 	var t realtime.Transport
 	if mode == realtime.ModeAbly {
 		t = realtime.NewAbly(ablyKey)

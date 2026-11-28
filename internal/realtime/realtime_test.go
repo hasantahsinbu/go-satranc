@@ -88,7 +88,7 @@ func TestRoomID(t *testing.T) {
 }
 
 func TestModeFromEnv(t *testing.T) {
-	if ModeFromEnv("") != ModeAbly || ModeFromEnv("INTERNAL") != ModeInternal || ModeFromEnv("unknown") != ModeAbly {
+	if ModeFromEnv("") != ModeInternal || ModeFromEnv("INTERNAL") != ModeInternal || ModeFromEnv("unknown") != ModeInternal {
 		t.Fatal("unexpected mode resolution")
 	}
 }

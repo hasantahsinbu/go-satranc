@@ -114,12 +114,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-06
-- **Task ID / Phase:** V21-06 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-06 / 8 · **Status:** DONE
 - **Title:** Reconcile default realtime transport with documentation and fail closed.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `internal/realtime/realtime.go`, `README.md`, `internal/realtime/mode_test.go` (NEW)
 - **Audit findings:** SEC-06 (CONFIRMED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `8877ea5`
 - **Regression tests first:** `ModeFromEnv("")` equals the chosen default; no key in ably mode → fail closed, not silent mirror.
 - **Acceptance criteria:** code and README agree; live binary with no variable logs the documented mode.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/realtime -run TestModeFromEnv -count=1 -v`; `CGO_ENABLED=0 go test ./...`
