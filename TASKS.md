@@ -678,12 +678,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-39
-- **Task ID / Phase:** V21-39 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-39 / 9 · **Status:** DONE
 - **Title:** Add native Go fuzz targets for parsers and state reconstruction.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-38
 - **Target files:** `internal/chess/fuzz_test.go` (NEW), `internal/ai/fuzz_test.go` (NEW), `internal/server/fuzz_test.go` (NEW)
 - **Audit findings:** CH-11 (SOURCE-VERIFIED), no fuzz targets
+- **Evidence / Commit:** SOURCE-VERIFIED · `a78d052`
 - **Regression tests first:** seed corpus includes malformed FEN, SAN, PGN, JSON payloads; fuzz run must find no panic.
 - **Acceptance criteria:** no panics, infinite loops, unbounded allocations or make/unmake inconsistency in a 60 s fuzz run.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run '^$' -fuzz FuzzFromFEN -fuzztime=60s`; similar for SAN/PGN/JSON
