@@ -75,13 +75,18 @@ func TestConfigAndTokenEndpoints(t *testing.T) {
 		t.Fatalf("unexpected config %+v", cfg)
 	}
 
+	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ably-token?clientId=alice", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ably-token?clientId="+room.SeatToken+"&roomId="+room.RoomID, nil))
 	var tr map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &tr); err != nil {
 		t.Fatal(err)
 	}
-	if tr["keyName"] != "app.key" || tr["clientId"] != "alice" || tr["mac"] == "" {
+	if tr["keyName"] != "app.key" || tr["clientId"] != room.ClientID || tr["mac"] == "" {
 		t.Fatalf("unexpected token %+v", tr)
 	}
 

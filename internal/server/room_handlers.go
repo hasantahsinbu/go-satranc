@@ -28,8 +28,33 @@ func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "No Ably API key configured on server"})
 		return
 	}
-	clientID := strings.TrimSpace(r.URL.Query().Get("clientId"))
-	token, err := realtime.CreateTokenRequest(key, clientID)
+	roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "room not found"})
+		return
+	}
+	spectatorID := strings.TrimSpace(r.URL.Query().Get("spectatorId"))
+	role, clientID := "player", ""
+	if spectatorID != "" {
+		role, clientID = "spectator", spectatorID
+	} else {
+		credential := strings.TrimSpace(r.URL.Query().Get("clientId"))
+		room.mu.Lock()
+		if seat := seatByTokenLocked(room, credential); seat != nil {
+			clientID = seat.ID
+		} else if identity := IdentityFromToken(mgr.Sessions(), r.URL.Query().Get("sessionToken")); identity != "" {
+			if seat := seatOfLocked(room, identity); seat != nil {
+				clientID = seat.ID
+			}
+		}
+		room.mu.Unlock()
+		if clientID == "" {
+			writeJSON(w, http.StatusUnauthorized, APIError{Error: "seat credential required"})
+			return
+		}
+	}
+	token, err := realtime.CreateScopedTokenRequest(key, clientID, roomID, role)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: err.Error()})
 		return

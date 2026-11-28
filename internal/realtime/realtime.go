@@ -255,6 +255,37 @@ type TokenRequest struct {
 // CreateTokenRequest signs an Ably token request with HMAC-SHA256 using the
 // secret portion of an "appId.keyId:secret" API key.
 func CreateTokenRequest(apiKey, clientID string) (TokenRequest, error) {
+	return createTokenRequest(apiKey, clientID, `{"room:*":["subscribe","publish","presence"]}`, 3600_000)
+}
+
+// CreateScopedTokenRequest grants a single room channel and role. Spectators
+// receive subscribe-only permissions and every token uses a short TTL.
+func CreateScopedTokenRequest(apiKey, clientID, roomID, role string) (TokenRequest, error) {
+	if roomID == "" || !validChannelID(roomID) {
+		return TokenRequest{}, errors.New("invalid room channel")
+	}
+	permissions := `["subscribe","publish","presence"]`
+	if role == "spectator" {
+		permissions = `["subscribe"]`
+	}
+	capability := fmt.Sprintf(`{"room:%s":%s}`, roomID, permissions)
+	return createTokenRequest(apiKey, clientID, capability, 300_000)
+}
+
+func validChannelID(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func createTokenRequest(apiKey, clientID, capability string, ttl int64) (TokenRequest, error) {
 	if clientID == "" {
 		clientID = "guest-" + randomHex(6)
 	}
@@ -269,9 +300,9 @@ func CreateTokenRequest(apiKey, clientID string) (TokenRequest, error) {
 	tr := TokenRequest{
 		KeyName:    parts[0],
 		ClientID:   clientID,
-		Capability: `{"room:*":["subscribe","publish","presence"]}`,
+		Capability: capability,
 		Timestamp:  time.Now().UnixMilli(),
-		TTL:        3600_000,
+		TTL:        ttl,
 		Nonce:      hex.EncodeToString(nonceBytes),
 	}
 	signText := fmt.Sprintf("%s\n%s\n%d\n%s\n%s\n%d\n",

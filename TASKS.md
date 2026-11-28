@@ -97,12 +97,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-05
-- **Task ID / Phase:** V21-05 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-05 / 8 · **Status:** DONE
 - **Title:** Scope Ably token capabilities per room and role and authenticate minting.
 - **Priority / Complexity:** Critical / Medium
 - **Dependencies:** V21-03 (ADR-REALTIME-001)
 - **Target files:** `internal/server/room_handlers.go`, `internal/realtime/realtime.go`, `internal/server/token_leak_test.go`, `web/shared.js`
 - **Audit findings:** SEC-03 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `1443431`
 - **Regression tests first:** unauthenticated foreign-room token → 401/403; spectator capability has no publish; wildcard capability absent.
 - **Acceptance criteria:** capability string contains only the granted room and role; TTL shortened; clientId bound to a validated identity.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAblyToken' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

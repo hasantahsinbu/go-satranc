@@ -54,6 +54,53 @@ func TestArenaPairingEventDoesNotLeakTokens(t *testing.T) {
 	}
 }
 
+func TestAblyTokenCapabilitiesAreScoped(t *testing.T) {
+	mgr := NewManagerWithConfig("ably", "app.key:secret")
+	h := APIHandler(mgr)
+	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	getToken := func(query string) (int, map[string]any) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/ably-token?"+query, nil))
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+
+	status, body := getToken("clientId=attacker&roomId=" + room.RoomID)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated token = %d %v, want 401", status, body)
+	}
+
+	status, body = getToken("clientId=" + room.SeatToken + "&roomId=" + room.RoomID)
+	if status != http.StatusOK {
+		t.Fatalf("seat token = %d %v", status, body)
+	}
+	cap, _ := body["capability"].(string)
+	want := `{"room:` + room.RoomID + `":["subscribe","publish","presence"]}`
+	if cap != want {
+		t.Fatalf("capability = %q, want %q", cap, want)
+	}
+	if strings.Contains(cap, "room:*") || body["clientId"] != room.ClientID {
+		t.Fatalf("token not bound to room/seat: %v", body)
+	}
+	if ttl, _ := body["ttl"].(float64); ttl <= 0 || ttl > 300000 {
+		t.Fatalf("ttl = %v, want <= 300000", body["ttl"])
+	}
+
+	status, body = getToken("spectatorId=spec-1&roomId=" + room.RoomID)
+	if status != http.StatusOK {
+		t.Fatalf("spectator token = %d %v", status, body)
+	}
+	cap, _ = body["capability"].(string)
+	if want := `{"room:` + room.RoomID + `":["subscribe"]}`; cap != want {
+		t.Fatalf("spectator capability = %q, want %q", cap, want)
+	}
+}
+
 func TestAblyTokenEndpointRejectsQueryKey(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
@@ -68,8 +115,14 @@ func TestAblyTokenEndpointRejectsQueryKey(t *testing.T) {
 
 	mgr2 := NewManagerWithConfig("ably", "app.server:serversecret")
 	h2 := APIHandler(mgr2)
+	created := postJSONAny(t, h2, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
 	rec2 := httptest.NewRecorder()
-	h2.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/api/ably-token?clientId=c&key=app.attacker:attackerkey", nil))
+	h2.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet,
+		"/api/ably-token?clientId="+room.SeatToken+"&roomId="+room.RoomID+"&key=app.attacker:attackerkey", nil))
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("configured key status = %d; %s", rec2.Code, rec2.Body.String())
 	}

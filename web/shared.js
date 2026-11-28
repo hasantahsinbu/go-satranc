@@ -173,7 +173,9 @@
     connect(){
       if(typeof Ably==='undefined') throw new Error('Ably SDK not loaded');
       if(!config.ablyKeyConfigured) throw new Error('No Ably API key configured on server');
-      const authUrl='/api/ably-token?clientId='+encodeURIComponent(this.opts.clientId||'');
+      const authUrl='/api/ably-token?clientId='+encodeURIComponent(this.opts.clientId||'')
+        +'&roomId='+encodeURIComponent(this.opts.roomId||'')
+        +(this.opts.spectatorId?'&spectatorId='+encodeURIComponent(this.opts.spectatorId):'');
       this.ably=new Ably.Realtime({authUrl:authUrl,clientId:this.opts.clientId||undefined});
       this.channel=this.ably.channels.get('room:'+this.opts.roomId);
       this.channel.subscribe(msg=>this.emit({type:msg.name||'state',data:msg.data}));
