@@ -386,12 +386,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-22
-- **Task ID / Phase:** V21-22 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-22 / 8 · **Status:** DONE
 - **Title:** Harden sessions: Secure cookie, no body token, rotation and revoke-all logout.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-03 (ADR-AUTH-001)
 - **Target files:** `internal/server/accounts.go`, `internal/server/session.go`, `internal/server/handlers.go`, `web/account.js`, `web/shared.js`, `internal/server/accounts_test.go`
 - **Audit findings:** BE-03, BE-04 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `6726466`
 - **Regression tests first:** login body has no token; logout invalidates all sessions of the user; expired sessions are swept; cookie has `Secure` behind TLS.
 - **Acceptance criteria:** cross-tab logout via BroadcastChannel with storage-event fallback; replayed token → 401.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSession|TestLogout' -count=1 -v`; `node --check web/account.js web/shared.js`; scripts/logout_dom_smoke.js

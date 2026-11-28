@@ -51,6 +51,19 @@
     const lobby=$('accountRatingLobby'); if(lobby){ lobby.hidden=true; lobby.textContent=''; }
     const bottom=$('accountRatingBottom'); if(bottom) bottom.textContent='';
   }
+  // A logout on any tab or device invalidates this tab too. BroadcastChannel
+  // is the fast path; the localStorage event is the fallback.
+  try{
+    if(typeof BroadcastChannel!=='undefined'){
+      const authChannel=new BroadcastChannel('go-satranc-auth');
+      authChannel.addEventListener('message',e=>{
+        if(e.data&&e.data.type==='logout') clearAccountState();
+      });
+    }
+  }catch(e){}
+  window.addEventListener('storage',e=>{
+    if(e.key==='go-satranc-logout') clearAccountState();
+  });
   window.addEventListener('gsaccount:changed',e=>{
     const detail=(e&&e.detail)||{};
     setAccountState(detail.user,detail.ratings);

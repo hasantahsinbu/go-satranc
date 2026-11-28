@@ -20,15 +20,16 @@ import (
 )
 
 const (
-	pbkdf2Iterations = 120000
-	pbkdf2KeyLength  = 32
+	pbkdf2Iterations  = 120000
+	pbkdf2KeyLength   = 32
 	sessionCookieName = "gs_session"
 )
 
-func setSessionCookie(w http.ResponseWriter, token string) {
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName, Value: token, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure,
 		MaxAge: int((24 * time.Hour) / time.Second),
 	})
 }
@@ -251,7 +252,12 @@ func (a *AccountService) Logout(token string) error {
 	if !ok {
 		return errBadCredentials
 	}
-	a.sessions.Revoke(sess.Token)
+	if sess.UserID != "" {
+		// One logout invalidates every tab and device for this user.
+		a.sessions.RevokeAll(sess.UserID)
+	} else {
+		a.sessions.Revoke(sess.Token)
+	}
 	return nil
 }
 
@@ -270,7 +276,7 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.register", map[string]any{"username": user.Username})
-	setSessionCookie(w, sess.Token)
+	setSessionCookie(w, r, sess.Token)
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 
@@ -289,7 +295,7 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.login", map[string]any{"username": user.Username})
-	setSessionCookie(w, sess.Token)
+	setSessionCookie(w, r, sess.Token)
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
 }
 

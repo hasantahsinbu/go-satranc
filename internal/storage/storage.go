@@ -20,6 +20,7 @@ type Session struct {
 	GuestID   string
 	ExpiresAt time.Time
 	CreatedAt time.Time
+	Epoch     uint64 // per-user revocation epoch; 0 for legacy sessions
 }
 
 // GameRecord is the durable metadata of a game.

@@ -12,13 +12,14 @@ import (
 // SessionManager issues and validates opaque credentials. During transition,
 // legacy clientId-only requests remain accepted when no token is supplied.
 type SessionManager struct {
-	store storage.SessionRepository
-	mu    sync.RWMutex
-	local map[string]storage.Session
+	store  storage.SessionRepository
+	mu     sync.RWMutex
+	local  map[string]storage.Session
+	epochs map[string]uint64
 }
 
 func NewSessionManager(store storage.SessionRepository) *SessionManager {
-	return &SessionManager{store: store, local: make(map[string]storage.Session)}
+	return &SessionManager{store: store, local: make(map[string]storage.Session), epochs: make(map[string]uint64)}
 }
 
 func newSessionToken() (string, error) {
@@ -37,6 +38,7 @@ func (sm *SessionManager) Issue(userID, guestID string) (storage.Session, error)
 	sess := storage.Session{
 		Token: token, UserID: userID, GuestID: guestID,
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+		Epoch: sm.epochs[userID],
 	}
 	sm.mu.Lock()
 	sm.local[token] = sess
@@ -81,7 +83,37 @@ func (sm *SessionManager) Validate(token string) (storage.Session, bool) {
 	if !ok || time.Now().After(sess.ExpiresAt) {
 		return storage.Session{}, false
 	}
+	if sess.UserID != "" {
+		sm.mu.RLock()
+		epoch := sm.epochs[sess.UserID]
+		sm.mu.RUnlock()
+		if sess.Epoch != epoch {
+			return storage.Session{}, false
+		}
+	}
 	return sess, true
+}
+
+// RevokeAll invalidates every session of a user by advancing the epoch.
+func (sm *SessionManager) RevokeAll(userID string) {
+	if userID == "" {
+		return
+	}
+	sm.mu.Lock()
+	sm.epochs[userID]++
+	for token, sess := range sm.local {
+		if sess.UserID == userID {
+			delete(sm.local, token)
+		}
+	}
+	sm.mu.Unlock()
+	if sm.store != nil {
+		if sessions, err := sm.store.ListSessionsForUser(userID); err == nil {
+			for _, sess := range sessions {
+				_ = sm.store.DeleteSession(sess.Token)
+			}
+		}
+	}
 }
 
 // AuthorizeSeat checks a seat identity. Caller must hold room.mu.

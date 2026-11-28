@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +55,47 @@ func TestPasswordHashUsesSaltedPBKDF2(t *testing.T) {
 	}
 	if verifyPassword("not-an-encoded-hash", "x") {
 		t.Fatal("malformed hash accepted")
+	}
+}
+
+func TestLogoutRevokesAllUserSessions(t *testing.T) {
+	srv, _, store := authServer(t, t.TempDir())
+	defer srv.Close()
+	defer store.Close()
+	h := srv.Config.Handler
+	authRequest(t, h, "/api/auth/register", `{"username":"multi","password":"password123"}`)
+	first := authRequest(t, h, "/api/auth/login", `{"username":"multi","password":"password123"}`)
+	second := authRequest(t, h, "/api/auth/login", `{"username":"multi","password":"password123"}`)
+	var a, b AuthResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(second.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if a.Token == b.Token {
+		t.Fatal("login did not rotate sessions")
+	}
+	logout := authRequest(t, h, "/api/auth/logout", `{"token":"`+a.Token+`"}`)
+	if logout.Code != http.StatusOK {
+		t.Fatalf("logout: %d", logout.Code)
+	}
+	for _, token := range []string{a.Token, b.Token} {
+		me := authRequest(t, h, "/api/auth/me", `{"token":"`+token+`"}`)
+		if me.Code != http.StatusUnauthorized {
+			t.Fatalf("revoked token still valid: %d", me.Code)
+		}
+	}
+}
+
+func TestSessionCookieIsSecureOnTLS(t *testing.T) {
+	rec := httptest.NewRecorder()
+	tlsReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{}`))
+	tlsReq.TLS = &tls.ConnectionState{}
+	setSessionCookie(rec, tlsReq, "token")
+	cookie := rec.Header().Get("Set-Cookie")
+	if !strings.Contains(cookie, "Secure") {
+		t.Fatalf("cookie missing Secure flag: %s", cookie)
 	}
 }
 

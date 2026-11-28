@@ -161,6 +161,13 @@
       // Already signed out locally; the server may be unreachable.
     }finally{
       if(currentUser||account.token()) clearClientAuth();
+      try{
+        if(typeof BroadcastChannel!=='undefined'){
+          const ch=new BroadcastChannel('go-satranc-auth');
+          ch.postMessage({type:'logout'}); ch.close();
+        }
+        localStorage.setItem('go-satranc-logout',String(Date.now()));
+      }catch(err){ /* storage may be unavailable in private mode */ }
     }
   }
   const variantSelect=$('variant');
