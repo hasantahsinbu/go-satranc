@@ -519,12 +519,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-30
-- **Task ID / Phase:** V21-30 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-30 / 8 · **Status:** DONE
 - **Title:** Complete Turkish-first UI strings across all nine pages.
 - **Priority / Complexity:** Medium / Large
 - **Dependencies:** none
 - **Target files:** `web/index.html`, `web/account.html`, `web/analysis.html`, `web/puzzles.html`, `web/endgame.html`, `web/tournaments.html`, `web/editor.html`, `web/archive.html`, `web/settings.html`, `web/shared-shell.js`, `web/shared.js`, `scripts/tr_strings_test.go` (NEW)
 - **Audit findings:** FE-06, FE-24 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `0a37ba8`
 - **Regression tests first:** denylist test flags English UI literals on `lang="tr"` pages; PGN export must remain English SAN.
 - **Acceptance criteria:** no denylisted English UI strings; Turkish SAN mapping (Ş/V/K/F/A, no pawn prefix) used in move lists/checks; proper Turkish characters.
 - **Validation commands:** `CGO_ENABLED=0 go test . -run TestTurkishStrings -count=1 -v`; `node --check` on all changed JS

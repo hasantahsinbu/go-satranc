@@ -376,7 +376,7 @@
   const BOARD_ORDER=['classic','green','marble','walnut','ice','newspaper'];
   const BG_PRESETS={deep:'#0e1015',slate:'linear-gradient(160deg,#1b2230,#0e1015)',oled:'#000000'};
   const SOUND_SLOTS=[{key:'move',label:'Move'},{key:'capture',label:'Capture'},
-                     {key:'check',label:'Check'},{key:'end',label:'Game Over'}];
+                     {key:'check',label:'Şah'},{key:'end',label:'Oyun bitti'}];
   const ALLOWED={
     image:{extensions:['.png','.jpg','.jpeg','.webp','.svg','.ico'],maxBytes:8*1024*1024},
     audio:{extensions:['.mp3','.wav','.ogg'],maxBytes:12*1024*1024}
@@ -1040,7 +1040,7 @@
     const surface=gameView&&gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
     const cp=$('connPill'); if(cp) cp.hidden=true;
     const ob=$('openingBadge'); if(ob) ob.hidden=true;
-    if(statusPill) statusPill.textContent='New game';
+    if(statusPill) statusPill.textContent='Yeni oyun';
     freezeClocks();
   }
   function showGame(){
@@ -1760,12 +1760,12 @@
   }
 
   function outcomeLabel(s){
-    const titles={white_won:'White Wins',black_won:'Black Wins',draw:'Draw'};
-    const reasons={checkmate:'Checkmate',stalemate:'Stalemate',timeout:'Time Out',resignation:'Resignation',
-      'draw agreed':'Draw Agreed','fifty-move rule':'Fifty-Move Rule','threefold repetition':'Threefold Repetition',
-      'insufficient material':'Insufficient Material','insufficient material on time':'Draw On Time',
-      'game aborted':'Aborted'};
-    return (titles[s.status]||'Game Over')+' • '+(reasons[s.resultReason]||s.resultReason||'Result');
+    const titles={white_won:'Beyaz kazandı',black_won:'Siyah kazandı',draw:'Berabere'};
+    const reasons={checkmate:'Şah mat',stalemate:'Pat',timeout:'Süre doldu',resignation:'Teslim',
+      'draw agreed':'Anlaşmalı berabere','fifty-move rule':'50 hamle kuralı','threefold repetition':'Üç tekrar',
+      'fivefold repetition':'Beş tekrar','insufficient material':'Yetersiz materyal',
+      'insufficient material on time':'Sürede berabere','game aborted':'Oyun iptal'};
+    return (titles[s.status]||'Oyun bitti')+' • '+(reasons[s.resultReason]||s.resultReason||'Sonuç');
   }
   function arrangeCompactToolbars(){
     const nav=$('moveNavCompact'), tools=$('boardToolsCompact');
