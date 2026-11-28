@@ -589,12 +589,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-34
-- **Task ID / Phase:** V21-34 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-34 / 8 · **Status:** DONE
 - **Title:** Replace full-store reparsing in the opening explorer with an incremental index.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-23
 - **Target files:** `internal/server/opening_explorer.go`, `internal/server/opening_explorer_test.go`
 - **Audit findings:** BE-15 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `ac24e68`
 - **Regression tests first:** response time bounded as the archive grows; statistics identical to the full-scan result on a fixed corpus.
 - **Acceptance criteria:** no per-request full PGN reparsing; cache invalidated on new games.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestOpeningExplorer -count=1 -v`; `CGO_ENABLED=0 go test ./...`

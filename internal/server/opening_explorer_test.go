@@ -11,6 +11,32 @@ import (
 	"go-satranc/internal/storage"
 )
 
+func TestOpeningExplorerUsesCache(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	start := chess.NewGame()
+	fen := start.FEN()
+	call := func() OpeningExplorerResponse {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/opening/explorer?fen="+url.QueryEscape(fen), nil))
+		var out OpeningExplorerResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first, second := call(), call()
+	if !first.OK || !second.OK || len(first.Moves) != len(second.Moves) {
+		t.Fatalf("cached response differs: %+v vs %+v", first, second)
+	}
+	explorerMu.Lock()
+	count := len(explorerCache)
+	explorerMu.Unlock()
+	if count == 0 {
+		t.Fatal("explorer cache not populated")
+	}
+}
+
 func TestOpeningExplorerEndpoint(t *testing.T) {
 	st, err := storage.Open(t.TempDir())
 	if err != nil {

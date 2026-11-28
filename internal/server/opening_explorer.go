@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 )
 
 // OpeningMoveStats combines ECO book data with saved-game statistics.
@@ -64,6 +66,14 @@ func resultBucket(result string) string {
 	}
 }
 
+// The explorer once reparsed every stored PGN on each request. Cache parsed
+// statistics by position plus a cheap store signature derived from game
+// metadata; new or updated games invalidate the entry automatically.
+var (
+	explorerMu    sync.Mutex
+	explorerCache = make(map[string]OpeningExplorerResponse)
+)
+
 func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	fen := strings.TrimSpace(r.URL.Query().Get("fen"))
 	if fen == "" {
@@ -76,13 +86,34 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	}
 	target := fenPrefix(fen)
 	ply := fenPly(fen)
+	var games []storage.GameRecord
+	signature := ""
+	if mgr.Store() != nil {
+		stored, err := mgr.Store().ListGames()
+		if err == nil {
+			games = stored
+			var b strings.Builder
+			for _, rec := range stored {
+				b.WriteString(rec.ID)
+				b.WriteString(rec.UpdatedAt.String())
+			}
+			signature = b.String()
+		}
+	}
+	cacheKey := fen + "\x00" + signature
+	explorerMu.Lock()
+	if cached, ok := explorerCache[cacheKey]; ok {
+		explorerMu.Unlock()
+		writeJSON(w, http.StatusOK, cached)
+		return
+	}
+	explorerMu.Unlock()
 	stats := make(map[string]*OpeningMoveStats)
 	for _, m := range ai.OpeningMoves(fen) {
 		stats[m.UCI] = &OpeningMoveStats{UCI: m.UCI, SAN: m.SAN, Code: m.Code, Name: m.Name}
 	}
-	if mgr.Store() != nil {
-		games, err := mgr.Store().ListGames()
-		if err == nil {
+	if len(games) > 0 {
+		{
 			for _, rec := range games {
 				parsed, err := chess.ParsePGN(rec.PGN)
 				if err != nil {
@@ -118,5 +149,12 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	for _, s := range stats {
 		out = append(out, *s)
 	}
-	writeJSON(w, http.StatusOK, OpeningExplorerResponse{OK: true, FEN: fen, Moves: out})
+	response := OpeningExplorerResponse{OK: true, FEN: fen, Moves: out}
+	explorerMu.Lock()
+	if len(explorerCache) > 128 {
+		explorerCache = make(map[string]OpeningExplorerResponse)
+	}
+	explorerCache[cacheKey] = response
+	explorerMu.Unlock()
+	writeJSON(w, http.StatusOK, response)
 }
