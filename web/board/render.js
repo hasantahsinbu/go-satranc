@@ -74,29 +74,28 @@
       svg.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
     });
   };
+  board.enableKeyboard=(host,activate)=>{
+    if(!host||host.dataset.keyboardReady) return;
+    host.dataset.keyboardReady='1';
+    host.setAttribute('tabindex','0');
+    host.addEventListener('keydown',e=>{
+      const cells=Array.from(host.querySelectorAll('[role="gridcell"]'));
+      if(!cells.length) return;
+      const current=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.sq;
+      let idx=current?cells.findIndex(c=>c.dataset.sq===current):0;
+      if(idx<0) idx=0;
+      let next=idx;
+      switch(e.key){
+        case 'ArrowLeft': next=Math.max(0,idx-1); break;
+        case 'ArrowRight': next=Math.min(cells.length-1,idx+1); break;
+        case 'ArrowUp': next=Math.max(0,idx-8); break;
+        case 'ArrowDown': next=Math.min(cells.length-1,idx+8); break;
+        case 'Home': next=0; break;
+        case 'End': next=cells.length-1; break;
+        case 'Enter': case ' ': e.preventDefault(); if(activate&&cells[idx].dataset.sq) activate(cells[idx].dataset.sq); return;
+        default: return;
+      }
+      e.preventDefault(); cells[next].focus();
+    });
+  };
 })();
-
-board.enableKeyboard=(host,activate)=>{
-  if(!host||host.dataset.keyboardReady) return;
-  host.dataset.keyboardReady='1';
-  host.setAttribute('tabindex','0');
-  host.addEventListener('keydown',e=>{
-    const cells=Array.from(host.querySelectorAll('[role="gridcell"]'));
-    if(!cells.length) return;
-    const current=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.sq;
-    let idx=current?cells.findIndex(c=>c.dataset.sq===current):0;
-    if(idx<0) idx=0;
-    let next=idx;
-    switch(e.key){
-      case 'ArrowLeft': next=Math.max(0,idx-1); break;
-      case 'ArrowRight': next=Math.min(cells.length-1,idx+1); break;
-      case 'ArrowUp': next=Math.max(0,idx-8); break;
-      case 'ArrowDown': next=Math.min(cells.length-1,idx+8); break;
-      case 'Home': next=0; break;
-      case 'End': next=cells.length-1; break;
-      case 'Enter': case ' ': e.preventDefault(); if(activate&&cells[idx].dataset.sq) activate(cells[idx].dataset.sq); return;
-      default: return;
-    }
-    e.preventDefault(); cells[next].focus();
-  });
-};

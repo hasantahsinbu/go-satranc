@@ -436,12 +436,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-25
-- **Task ID / Phase:** V21-25 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-25 / 8 · **Status:** DONE
 - **Title:** Fix keyboard board navigation on all nine pages.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `web/board/render.js`, `web/shared.js`, `web/analysis.js`, `scripts/board_keyboard_smoke.js` (NEW)
 - **Audit findings:** FE-01 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `b764f1f`
 - **Regression tests first:** VM smoke of `board/render.js` must throw on current HEAD; after fix `GSBoard.enableKeyboard` is a function.
 - **Acceptance criteria:** no `ReferenceError` on any page; arrow-key grid navigation and Enter activation work.
 - **Validation commands:** `node --check web/board/render.js`; `node scripts/board_keyboard_smoke.js`; `node --check` on all JS
