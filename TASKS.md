@@ -29,12 +29,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 8 — Deep bug fixes, security, localization and PWA hardening
 
 ### V21-01
-- **Task ID / Phase:** V21-01 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-01 / 8 · **Status:** DONE
 - **Title:** Forward `http.Flusher` (and companion interfaces) through the metrics response wrapper.
 - **Priority / Complexity:** Critical / Small
 - **Dependencies:** none
 - **Target files:** `internal/server/observability.go`, `main.go`, `internal/server/observability_test.go`, `internal/server/sse_live_test.go` (NEW)
 - **Audit findings:** SEC-04 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `6c8726e`
 - **Regression tests first:** `httptest.NewServer(newHandler(...))` GET of an SSE route; must fail with 500 on current HEAD.
 - **Acceptance criteria:** SSE route returns 200, `text/event-stream`, receives `: connected` and `hello` frames; request counters still increment.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSSELive -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`

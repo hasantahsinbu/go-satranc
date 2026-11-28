@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -55,6 +59,51 @@ func (c *countedResponse) Write(p []byte) (int, error) {
 	}
 	return c.ResponseWriter.Write(p)
 }
+
+// The wrapper must be transparent to handlers that need optional writer
+// capabilities. Without these forwards an SSE handler's http.Flusher assertion
+// fails even though the real http.ResponseWriter implements it.
+var (
+	_ http.Flusher                              = (*countedResponse)(nil)
+	_ http.Hijacker                             = (*countedResponse)(nil)
+	_ http.Pusher                               = (*countedResponse)(nil)
+	_ io.ReaderFrom                             = (*countedResponse)(nil)
+	_ interface{ Unwrap() http.ResponseWriter } = (*countedResponse)(nil)
+)
+
+func (c *countedResponse) Flush() {
+	if f, ok := c.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (c *countedResponse) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := c.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, errors.New("countedResponse: hijacking not supported")
+}
+
+func (c *countedResponse) Push(target string, opts *http.PushOptions) error {
+	if p, ok := c.ResponseWriter.(http.Pusher); ok {
+		return p.Push(target, opts)
+	}
+	return http.ErrNotSupported
+}
+
+func (c *countedResponse) ReadFrom(r io.Reader) (int64, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
+	}
+	if rf, ok := c.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(r)
+	}
+	return io.Copy(c.ResponseWriter, r)
+}
+
+// Unwrap lets http.ResponseController reach capabilities added in future Go
+// versions without extending this wrapper.
+func (c *countedResponse) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 // Middleware records one observation per request without changing responses.
 func (m *Metrics) Middleware(next http.Handler) http.Handler {

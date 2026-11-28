@@ -682,3 +682,13 @@ No harness exists. Required design: two builds/config variants from the same com
 ## Appendix C — File classification summary
 
 Application source: 87 Go source files. Tests: 63 Go test files (266 `Test*`, 12 `Benchmark*`). Static assets: 9 HTML, 25 JS, 1 CSS, 1 script. Config/CI: `go.mod`, `Makefile`, `.github/workflows/ci.yml`, `.gitignore`, `.commandcode/*`. Documentation: `README.md`, `docs/*`, `ROADMAP.md`, `TASKS.md`. Runtime data: `data/events.jsonl`. Binary: `satranc` (ignored). Deprecated/unused: the stubs and dead symbols listed in Section 3.
+
+---
+
+## 27. Execution ledger
+
+Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-task entries in `TASKS.md`.
+
+| Task | Status | Evidence | Commit |
+|---|---|---|---|
+| V21-01 | DONE | CONFIRMED | `6c8726e` |
