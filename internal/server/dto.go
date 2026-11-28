@@ -52,10 +52,10 @@ type ClockState struct {
 }
 
 type EvaluationJSON struct {
-	Centipawns int       `json:"centipawns"` // White's perspective, positive favours White
-	Mate       int       `json:"mate"`       // >0 White mates in N, <0 Black mates in N, 0 none
-	Depth      int       `json:"depth"`      // search depth, 0 when only a static score is available
-	Pending    bool      `json:"pending"`    // a deeper search is still running
+	Centipawns int       `json:"centipawns,omitempty"` // White's perspective, positive favours White
+	Mate       int       `json:"mate,omitempty"`       // >0 White mates in N, <0 Black mates in N, 0 none
+	Depth      int       `json:"depth,omitempty"`      // search depth, 0 when only a static score is available
+	Pending    bool      `json:"pending"`              // a deeper search is still running
 	BestMove   *MoveJSON `json:"bestMove,omitempty"`
 }
 
@@ -89,12 +89,57 @@ type GameState struct {
 	Material     MaterialJSON   `json:"material"`
 	EcoCode      string         `json:"ecoCode,omitempty"`
 	OpeningName  string         `json:"openingName,omitempty"`
-	PlayerColor  string         `json:"playerColor"`
+	PlayerColor  string         `json:"playerColor,omitempty"`
 	InCheck      bool           `json:"inCheck"`
-	LegalMoves   []MoveJSON     `json:"legalMoves"`
+	LegalMoves   []MoveJSON     `json:"legalMoves,omitempty"`
 	BerserkWhite bool           `json:"berserkWhite,omitempty"`
 	BerserkBlack bool           `json:"berserkBlack,omitempty"`
 	Series       *SeriesState   `json:"series,omitempty"`
+}
+
+// RoomEventForViewer narrows a shared state event to one subscriber's view.
+// Non-state events are forwarded unchanged.
+func RoomEventForViewer(raw []byte, viewerID string, spectator bool) []byte {
+	var shared roomBroadcast
+	if err := json.Unmarshal(raw, &shared); err != nil || shared.Host == nil {
+		return raw
+	}
+	view := publicRoomState(shared.Host)
+	if !spectator {
+		if shared.GuestID != "" && viewerID == shared.GuestID && shared.Guest != nil {
+			view = shared.Guest
+		} else if shared.HostID != "" && viewerID == shared.HostID {
+			view = shared.Host
+		}
+	}
+	if view != nil {
+		view.Note = shared.Note
+	}
+	out, err := json.Marshal(view)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// publicRoomState removes per-player private fields from a spectator view.
+func publicRoomState(st *RoomState) *RoomState {
+	if st == nil {
+		return nil
+	}
+	view := *st
+	view.YourColor = ""
+	view.YourSeat = "spectator"
+	view.Role = "spectator"
+	view.DrawOfferedBy = ""
+	if st.Game != nil {
+		game := *st.Game
+		game.LegalMoves = nil
+		game.Evaluation = EvaluationJSON{}
+		game.PlayerColor = ""
+		view.Game = &game
+	}
+	return &view
 }
 
 type SeriesState struct {

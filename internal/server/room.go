@@ -565,10 +565,11 @@ type RoomState struct {
 	GuestColor     string     `json:"guestColor"`
 	YourSeat       string     `json:"yourSeat"` // host | guest | spectator
 	Role           string     `json:"role"`     // host | guest | spectator
-	YourColor      string     `json:"yourColor"`
+	YourColor      string     `json:"yourColor,omitempty"`
 	SpectatorCount int        `json:"spectatorCount"`
 	DrawOfferedBy  string     `json:"drawOfferedBy"`
 	MatchStarted   bool       `json:"matchStarted"`
+	Note           string     `json:"note,omitempty"`
 	MoveCount      int        `json:"moveCount"`
 	Game           *GameState `json:"game"`
 }
@@ -642,6 +643,8 @@ type roomBroadcast struct {
 	RoomID  string     `json:"roomId"`
 	Note    string     `json:"note"`
 	Version uint64     `json:"version"`
+	HostID  string     `json:"hostId,omitempty"`
+	GuestID string     `json:"guestId,omitempty"`
 	Host    *RoomState `json:"host"`
 	Guest   *RoomState `json:"guest"`
 }
@@ -676,6 +679,8 @@ func (m *RoomManager) Broadcast(room *Room, note string) {
 		RoomID:  room.ID,
 		Note:    note,
 		Version: hostView.Version,
+		HostID:  hostID,
+		GuestID: guestID,
 		Host:    hostView,
 		Guest:   guestView,
 	}

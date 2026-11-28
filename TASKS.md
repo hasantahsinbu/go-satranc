@@ -131,12 +131,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-07
-- **Task ID / Phase:** V21-07 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-07 / 8 · **Status:** DONE
 - **Title:** Viewer-filtered SSE payloads and authenticated subscriptions.
 - **Priority / Complexity:** Critical / Large
 - **Dependencies:** V21-01, V21-04
 - **Target files:** `internal/server/room.go`, `internal/server/room_handlers.go`, `internal/server/dto.go`, `internal/server/room_api_test.go`
 - **Audit findings:** BE-02 (SOURCE-VERIFIED)
+- **Evidence / Commit:** CONFIRMED · `3f90335`
 - **Regression tests first:** spectator must not receive per-player `legalMoves`, evaluation or best move; private room subscription without auth → 403; replay filtered identically.
 - **Acceptance criteria:** each subscriber receives only its own view; `IsPublic` enforced; replay events filtered.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSSEViewerFilter' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

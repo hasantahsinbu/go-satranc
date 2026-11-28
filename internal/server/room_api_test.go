@@ -75,7 +75,7 @@ func TestConfigAndTokenEndpoints(t *testing.T) {
 		t.Fatalf("unexpected config %+v", cfg)
 	}
 
-	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 	var room RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())
@@ -101,7 +101,7 @@ func TestConfigAndTokenEndpoints(t *testing.T) {
 func TestRoomEventsSSE(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 	var resp RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestRoomEventsSSE(t *testing.T) {
 func TestRoomStreamEndpoint(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white"}`)
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white","isPublic":true}`)
 	var resp RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -166,6 +166,49 @@ func TestRoomStreamEndpoint(t *testing.T) {
 	}
 	if rec.Header().Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("wrong content type %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestSSEViewerFiltering(t *testing.T) {
+	private := []byte(`{"roomId":"r1","note":"move","version":2,"hostId":"host-1","guestId":"guest-1","host":{"yourSeat":"host","yourColor":"w","game":{"legalMoves":[{"from":"e2","to":"e4"}],"evaluation":{"centipawns":50},"playerColor":"w","fen":"f"}},"guest":{"yourSeat":"guest","yourColor":"b","game":{"legalMoves":[{"from":"e7","to":"e5"}],"evaluation":{"centipawns":-50},"playerColor":"b","fen":"f"}}}`)
+
+	host := RoomEventForViewer(private, "host-1", false)
+	if host == nil || !strings.Contains(string(host), `"from":"e2"`) || strings.Contains(string(host), `"from":"e7"`) {
+		t.Fatalf("host view wrong: %s", host)
+	}
+	guest := RoomEventForViewer(private, "guest-1", false)
+	if guest == nil || !strings.Contains(string(guest), `"from":"e7"`) || strings.Contains(string(guest), `"from":"e2"`) {
+		t.Fatalf("guest view wrong: %s", guest)
+	}
+	spectator := RoomEventForViewer(private, "spec-1", true)
+	if spectator == nil {
+		t.Fatal("spectator view missing")
+	}
+	for _, secret := range []string{"legalMoves", "centipawns", "playerColor", "yourColor"} {
+		if strings.Contains(string(spectator), secret) {
+			t.Fatalf("spectator leaked %s: %s", secret, spectator)
+		}
+	}
+	if nonState := RoomEventForViewer([]byte(`{"type":"chat"}`), "spec-1", true); nonState == nil {
+		t.Fatal("non-state event dropped")
+	}
+}
+
+func TestSSEPrivateRoomRequiresCredential(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","isPublic":false}`)
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/room/events?roomId="+room.RoomID+"&spectatorId=spy", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("private spectator = %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }
 
@@ -221,7 +264,7 @@ type nonFlushingWriter struct{ http.ResponseWriter }
 func TestSSEHandlersRejectNonFlushingWriter(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 	var room RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
 		t.Fatal(err)

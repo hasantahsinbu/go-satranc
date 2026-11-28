@@ -17,7 +17,7 @@ import (
 func TestSSELiveThroughMiddleware(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 	var room RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestSSELiveAllEndpoints(t *testing.T) {
 	t.Run("room_stream", func(t *testing.T) {
 		mgr := NewManagerWithConfig("internal", "")
 		h := APIHandler(mgr)
-		created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+		created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 		var room RoomResponse
 		if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
 			t.Fatal(err)
@@ -162,7 +162,7 @@ func TestSSELiveAllEndpoints(t *testing.T) {
 	t.Run("room_events", func(t *testing.T) {
 		mgr := NewManagerWithConfig("internal", "")
 		h := APIHandler(mgr)
-		created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+		created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 		var room RoomResponse
 		if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
 			t.Fatal(err)
