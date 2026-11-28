@@ -15,8 +15,8 @@ import (
 var webAssetFiles = []string{
 	"index.html", "analysis.html", "puzzles.html", "tournaments.html",
 	"editor.html", "archive.html", "settings.html", "endgame.html", "account.html", "shared.css", "shared.js",
-	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "sw.js", "puzzles.js", "editor.js",
-	"settings.js", "board/render.js", "core/dom.js", "core/api.js",
+	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "sw.js",
+	"board/render.js", "core/dom.js", "core/api.js",
 	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
 	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js", "pages/account.js",

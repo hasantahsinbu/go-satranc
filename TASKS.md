@@ -535,12 +535,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-31
-- **Task ID / Phase:** V21-31 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-31 / 8 · **Status:** DONE
 - **Title:** Remove dead duplicate stubs and unreachable frontend chains.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `web/editor.js`, `web/puzzles.js`, `web/settings.js`, `web.go`, `web/sw.js`, `Makefile`, `web/shared.js`, `web/analysis.js`, `web_routes_test.go`
 - **Audit findings:** FE-09, FE-11, FE-19, FE-21 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `b5bedfe`
 - **Regression tests first:** removed routes assert 404; dead DOM-ID references no longer present; `window.GSPages` read or removed.
 - **Acceptance criteria:** no embedded unreferenced stubs; asset manifest and SW precache list updated; tests inverted.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestWebRoutes' -count=1 -v`; `node --check` on all JS

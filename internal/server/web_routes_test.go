@@ -16,7 +16,7 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame", "/account",
 		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
 		"/editor.html", "/archive.html", "/settings.html", "/endgame.html", "/account.html",
-		"/shared.css", "/shared.js", "/analysis.js", "/puzzles.js", "/editor.js", "/settings.js", "/endgame.js",
+		"/shared.css", "/shared.js", "/analysis.js", "/endgame.js",
 		"/account.js", "/core/dom.js", "/core/api.js", "/core/timers.js",
 		"/board/render.js", "/pages/analysis.js", "/pages/endgame.js", "/pages/puzzles.js", "/pages/account.js",
 	}
@@ -28,6 +28,17 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		}
 		if rec.Body.Len() == 0 {
 			t.Errorf("%s: empty body", route)
+		}
+	}
+}
+
+func TestRemovedStubAssetsReturn404(t *testing.T) {
+	router := NewWebRouter(os.DirFS("../.."))
+	for _, route := range []string{"/puzzles.js", "/editor.js", "/settings.js"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", route, rec.Code)
 		}
 	}
 }
