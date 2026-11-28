@@ -155,7 +155,7 @@ func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	st, _ := mgr.Rooms().Snapshot(room.ID, hostID)
 	invite := "/?room=" + url.QueryEscape(room.ID)
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if requestIsHTTPS(r) {
 		invite = "https://" + r.Host + invite
 	} else {
 		invite = "http://" + r.Host + invite

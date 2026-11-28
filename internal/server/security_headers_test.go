@@ -11,6 +11,17 @@ import (
 	"testing"
 )
 
+func TestForgedForwardedProtoIgnored(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	req.RemoteAddr = "198.51.100.9:1234"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).ServeHTTP(rec, req)
+	if got := rec.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Fatalf("forged proxy header produced HSTS: %q", got)
+	}
+}
+
 func securityRequest(t *testing.T, proto string, isTLS bool, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -18,6 +29,7 @@ func securityRequest(t *testing.T, proto string, isTLS bool, path string) *httpt
 		_, _ = w.Write([]byte("<html></html>"))
 	})
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.RemoteAddr = "127.0.0.1:1234"
 	if proto != "" {
 		req.Header.Set("X-Forwarded-Proto", proto)
 	}
@@ -68,6 +80,9 @@ func TestSecurityHeadersOnAllPages(t *testing.T) {
 }
 
 func TestHSTSOnlyOnSecureRequests(t *testing.T) {
+	previous := trustedProxyNetworks
+	trustedProxyNetworks = parseTrustedProxies("127.0.0.1/32")
+	defer func() { trustedProxyNetworks = previous }()
 	for _, tc := range []struct {
 		name  string
 		proto string

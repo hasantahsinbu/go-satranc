@@ -605,12 +605,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-35
-- **Task ID / Phase:** V21-35 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-35 / 8 · **Status:** DONE
 - **Title:** Harden host departure promotion, tournament password storage and proxy trust.
 - **Priority / Complexity:** Low / Medium
 - **Dependencies:** none
 - **Target files:** `internal/server/room.go`, `internal/server/arena.go`, `internal/server/security.go`, `internal/server/room_handlers.go`, `internal/server/arena_test.go`, `internal/server/security_headers_test.go`
 - **Audit findings:** BE-16, BE-17, BE-18 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `2210fa3`
 - **Regression tests first:** guest promotion updates colours and settings atomically; snapshot contains no plaintext password; forged `X-Forwarded-Proto` from untrusted IP ignored.
 - **Acceptance criteria:** specified origin used for HSTS/invites; hashed password verifies.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestHostLeave|TestTournamentPassword|TestSecurityHeaders' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

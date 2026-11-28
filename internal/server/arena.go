@@ -2,12 +2,14 @@ package server
 
 import (
 	crand "crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
 	"math/rand"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -248,6 +250,15 @@ func NewArenaManager(t realtime.Transport, rooms *RoomManager) *ArenaManager {
 	}
 }
 
+// verifyArenaPassword accepts hashed passwords and one-time legacy plaintext
+// snapshots so existing tournaments remain readable after an upgrade.
+func verifyArenaPassword(stored, candidate string) bool {
+	if strings.HasPrefix(stored, "pbkdf2-sha256$") {
+		return verifyPassword(stored, candidate)
+	}
+	return subtle.ConstantTimeCompare([]byte(stored), []byte(candidate)) == 1
+}
+
 // newHostKey returns a 192-bit server-issued credential. It is handed to the
 // creator once and never published in arena state or SSE payloads.
 func newHostKey() (string, error) {
@@ -308,6 +319,14 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 	if format != "round_robin" {
 		format = "arena"
 	}
+	password := ""
+	if req.Password != "" {
+		hashed, err := hashPassword(req.Password)
+		if err != nil {
+			return nil, err
+		}
+		password = hashed
+	}
 	// ADR-AUTH-001: the host identity comes exclusively from the validated
 	// session installed by the HTTP layer, never from the request body.
 	hostID := req.HostIdentity
@@ -332,7 +351,7 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 		StartedAt: now, EndsAt: now.Add(time.Duration(req.DurationMinutes) * time.Minute),
 		Settings: s, MaxPlayers: req.MaxPlayers, IsPublic: req.IsPublic,
 		Players: make(map[string]*arenaPlayer), Status: "open",
-		Format: format, Password: req.Password, AllowBerserk: req.AllowBerserk,
+		Format: format, Password: password, AllowBerserk: req.AllowBerserk,
 		HostID: hostID, HostKey: hostKey, kicked: make(map[string]bool),
 	}
 	m.mu.Lock()
@@ -366,7 +385,7 @@ func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password str
 		m.mu.Unlock()
 		return nil, errors.New("you were kicked from this tournament")
 	}
-	if a.Password != "" && password != a.Password && playerID != a.HostID {
+	if a.Password != "" && !verifyArenaPassword(a.Password, password) && playerID != a.HostID {
 		m.mu.Unlock()
 		return nil, errors.New("invalid tournament password")
 	}
@@ -471,7 +490,11 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 		a.Format = req.Format
 	}
 	if req.Password != "" {
-		a.Password = req.Password
+		hashed, err := hashPassword(req.Password)
+		if err != nil {
+			return err
+		}
+		a.Password = hashed
 	}
 	if req.AllowBerserk != nil {
 		a.AllowBerserk = *req.AllowBerserk
