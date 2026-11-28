@@ -692,3 +692,4 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 | Task | Status | Evidence | Commit |
 |---|---|---|---|
 | V21-01 | DONE | CONFIRMED | `6c8726e` |
+| V21-02 | DONE | CONFIRMED | `2076ebb` |

@@ -164,6 +164,36 @@ func TestRoomStreamEndpoint(t *testing.T) {
 	}
 }
 
+// nonFlushingWriter hides http.Flusher from handlers: a real server always
+// exposes it, but the middleware must not erase it (see sse_live_test.go).
+type nonFlushingWriter struct{ http.ResponseWriter }
+
+func TestSSEHandlersRejectNonFlushingWriter(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	var room RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
+		t.Fatal(err)
+	}
+	arena, err := mgr.Arenas().Create(ArenaRequest{Name: "SSE writer", IsPublic: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{
+		"/api/rooms/" + room.RoomID + "/stream?clientId=" + room.ClientID,
+		"/api/room/events?roomId=" + room.RoomID,
+		"/api/arena/events?id=" + arena.ID,
+	}
+	for _, path := range paths {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(nonFlushingWriter{rec}, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "streaming unsupported") {
+			t.Fatalf("GET %s: status %d body %q, want 500 streaming unsupported", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestRoomMoveResponseIncludesMoveCount(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)

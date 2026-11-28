@@ -46,12 +46,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-02
-- **Task ID / Phase:** V21-02 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-02 / 8 · **Status:** DONE
 - **Title:** Add live-server SSE integration coverage for all three stream endpoints.
 - **Priority / Complexity:** Critical / Small
 - **Dependencies:** V21-01
 - **Target files:** `internal/server/sse_live_test.go` (NEW), `internal/server/room_api_test.go`
 - **Audit findings:** SEC-04 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `2076ebb`
 - **Regression tests first:** tests for `/api/rooms/{id}/stream`, `/api/room/events`, `/api/arena/events`; assert they fail against the old wrapper.
 - **Acceptance criteria:** all three streams deliver at least one frame over a real `httptest.Server` within 2 s.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSSELive -count=1 -v`; `CGO_ENABLED=0 go test ./...`
