@@ -250,12 +250,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-14
-- **Task ID / Phase:** V21-14 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-14 / 8 · **Status:** DONE
 - **Title:** Allow atomic king-explosion captures that override check.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-13
 - **Target files:** `internal/chess/movegen.go`, `internal/chess/types.go`, `internal/chess/atomic_test.go`
 - **Audit findings:** RULE-02 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `c2f28ab`
 - **Regression tests first:** `d1d7` generated in the reproduced FEN; self-explosion still rejected.
 - **Acceptance criteria:** legality filter consults `Undo.kingExploded`; `AtomicWinner` reports the mover.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestAtomicKingExplosion' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

@@ -30,6 +30,29 @@ func TestAtomicAdjacentKings(t *testing.T) {
 	}
 }
 
+func TestAtomicKingExplosionOverridesCheck(t *testing.T) {
+	p, err := FromFEN("4k3/3p4/8/8/8/8/4r3/3RK3 w - - 0 1 +atomic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := ParseSquare("d1"), ParseSquare("d7")
+	var winning Move
+	found := false
+	for _, m := range GenerateLegalMoves(&p) {
+		if m.From == from && m.To == to {
+			winning, found = m, true
+		}
+	}
+	if !found {
+		t.Fatal("winning king-explosion capture is missing from legal moves")
+	}
+	clone := p.Clone()
+	u := MakeMove(&clone, winning)
+	if u.kingExploded != Black || AtomicWinner(&clone) != White {
+		t.Fatalf("explosion result = %v %v, want Black king exploded / White winner", u.kingExploded, AtomicWinner(&clone))
+	}
+}
+
 func TestAtomicVariantStartup(t *testing.T) {
 	p := NewAtomicGame()
 	if !p.IsAtomic() || p.Variant != string(VariantAtomic) {
