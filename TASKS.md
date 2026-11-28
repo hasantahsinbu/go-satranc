@@ -488,12 +488,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-28
-- **Task ID / Phase:** V21-28 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-28 / 8 · **Status:** DONE
 - **Title:** Unify move classification and make review evaluation variant-aware.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-16
 - **Target files:** `internal/server/analysis.go`, `internal/server/handlers.go`, `web/shared.js`, `web/analysis.js`, `internal/server/classification_test.go`
 - **Audit findings:** FE-07, FE-14 (PARTIAL; source-verified explicit-variant gap only)
+- **Evidence / Commit:** SOURCE-VERIFIED · `2b364d4`
 - **Regression tests first:** three badge maps agree with backend labels; Chess960 review arrow requests a legal best move.
 - **Acceptance criteria:** single classification source; optional `variant` query accepted by `/api/eval`; no divergent Brilliant/Book labels.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestClassification' -count=1 -v`; `node --check web/shared.js web/analysis.js`

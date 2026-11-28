@@ -1,7 +1,10 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -34,6 +37,20 @@ func TestClassifyMoveV2BrilliantIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestEvalEndpointAcceptsVariantQuery(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := mgr.Metrics().Middleware(APIHandler(mgr))
+	rec := observabilityRequest(t, h, http.MethodGet,
+		"/api/eval?fen="+url.QueryEscape("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")+"&variant=chess960", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out EvalResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || !out.OK {
+		t.Fatalf("bad eval response: %v %s", err, rec.Body.String())
+	}
+}
+
 func TestClassifyMoveV2DeterministicThresholds(t *testing.T) {
 	cases := []struct {
 		loss int
@@ -59,7 +76,7 @@ func TestClassifyMoveV2DeterministicThresholds(t *testing.T) {
 func TestNormalOpeningMovesAreNotTacticalBadges(t *testing.T) {
 	r := httptest.NewRequest("POST", "/api/analyze", strings.NewReader("{}"))
 	resp, status := analyzeGame(r, AnalyzeRequest{
-		Moves: []string{"e2e4", "e7e5", "g1f3", "b8c6", "f1b5"},
+		Moves:   []string{"e2e4", "e7e5", "g1f3", "b8c6", "f1b5"},
 		Variant: "standard", BudgetMS: 40,
 	})
 	if status != 200 || !resp.OK || len(resp.Plies) != 5 {
@@ -100,10 +117,10 @@ func TestLostPositionNeverLabelsSurvivalMoveBlunder(t *testing.T) {
 
 func TestMoverCPLossUsesMoverPerspective(t *testing.T) {
 	cases := []struct {
-		name                 string
-		before, after        int
-		mover                chess.Color
-		want                 int
+		name          string
+		before, after int
+		mover         chess.Color
+		want          int
 	}{
 		{"white_worse", 800, 500, chess.White, 300},
 		{"white_better", 800, 1200, chess.White, 0},

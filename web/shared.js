@@ -1404,7 +1404,7 @@
     let best=bestMoveCache.get(fen);
     if(best===undefined){
       try{
-        const d=await api('/api/eval?fen='+encodeURIComponent(fen));
+        const d=await api('/api/eval?fen='+encodeURIComponent(fen)+'&variant='+encodeURIComponent(snap.variant||'standard'));
         best=(d.ok&&d.evaluation&&d.evaluation.bestMove)?d.evaluation.bestMove:null;
       }catch(e){ best=null; }
       bestMoveCache.set(fen,best);

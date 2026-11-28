@@ -370,6 +370,13 @@ func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid FEN: " + err.Error()})
 			return
 		}
+		// An explicit variant makes the review arrow robust when the FEN uses
+		// standard castling letters but the game is a variant.
+		if v := chess.NormalizeVariant(r.URL.Query().Get("variant")); v != string(chess.VariantStandard) &&
+			(pos.Variant == "" || pos.Variant == string(chess.VariantStandard)) {
+			pos.Variant = v
+			pos.Hash = pos.ComputeHash()
+		}
 		result, search := ai.Analyze(pos, ai.Analysis, time.Now().Add(ai.Analysis.TimeBudget), r.Context().Done())
 		ev = EvaluationJSON{Centipawns: result.Centipawns, Mate: result.Mate, Depth: search.Depth}
 		if search.Move != (chess.Move{}) {
