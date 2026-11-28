@@ -13,7 +13,17 @@ type PGNGame struct {
 	SANs  []string
 }
 
-var pgnTagRE = regexp.MustCompile(`\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\]`)
+var (
+	pgnTagRE  = regexp.MustCompile(`\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\]`)
+	pgnNAGRE  = regexp.MustCompile(`^\$\d+$`)
+	pgnMoveNo = regexp.MustCompile(`^\d+\.(\.\.)?$`)
+	pgnSuffix = regexp.MustCompile(`^[!?]+$`)
+)
+
+// isPGNAnnotation reports tokens that carry no move (NAGs and !? suffixes).
+func isPGNAnnotation(tok string) bool {
+	return pgnNAGRE.MatchString(tok) || pgnSuffix.MatchString(tok)
+}
 
 func stripPGNAnnotations(s string) string {
 	var b strings.Builder
@@ -91,15 +101,15 @@ func ParsePGN(pgn string) (PGNGame, error) {
 	}
 	pos := start.Clone()
 	for _, tok := range strings.Fields(body) {
-		if strings.HasPrefix(tok, "%") || tok == "*" || tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" {
+		if strings.HasPrefix(tok, "%") || tok == "*" || tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || isPGNAnnotation(tok) {
 			continue
 		}
-		if regexp.MustCompile(`^\d+\.(\.\.)?$`).MatchString(tok) {
+		if pgnMoveNo.MatchString(tok) {
 			continue
 		}
 		if len(tok) > 0 && tok[0] >= '0' && tok[0] <= '9' && strings.Contains(tok, ".") {
-			rest := tok[strings.Index(tok, ".")+1:]
-			rest = strings.TrimPrefix(rest, ".")
+			// Both "1.e4" and the compact "1...e5" form are valid.
+			rest := strings.TrimLeft(tok[strings.Index(tok, ".")+1:], ".")
 			if rest == "" {
 				continue
 			}

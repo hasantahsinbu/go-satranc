@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+func TestParsePGNNAGsAndCompactBlackMoves(t *testing.T) {
+	cases := []struct {
+		pgn  string
+		want []string
+	}{
+		{"1. e4 $1 e5 $2", []string{"e4", "e5"}},
+		{"1.e4 1...e5", []string{"e4", "e5"}},
+		{"1.e4 e5 2.Nf3!? Nc6", []string{"e4", "e5", "Nf3", "Nc6"}},
+		{"1. e4 $1 e5 $2 Nf3!?", []string{"e4", "e5", "Nf3"}},
+	}
+	for _, tc := range cases {
+		game, err := ParsePGN(tc.pgn)
+		if err != nil {
+			t.Fatalf("ParsePGN(%q): %v", tc.pgn, err)
+		}
+		if len(game.SANs) != len(tc.want) || strings.Join(game.SANs, " ") != strings.Join(tc.want, " ") {
+			t.Fatalf("ParsePGN(%q) = %v, want %v", tc.pgn, game.SANs, tc.want)
+		}
+	}
+	if _, err := ParsePGN("1. e4 $1 e7e5"); err == nil {
+		t.Fatal("illegal move after NAG was accepted")
+	}
+}
+
 func TestPGNRoundTrip(t *testing.T) {
 	p := NewGame()
 	sans := []string{"e4", "e5", "Nf3", "Nc6"}

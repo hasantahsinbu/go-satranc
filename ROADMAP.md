@@ -708,3 +708,4 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 | V21-15 | DONE | SOURCE-VERIFIED | `af02902` |
 | V21-16 | DONE | CONFIRMED | `de7e40d` |
 | V21-17 | DONE | CONFIRMED | `e02e67a` |
+| V21-18 | DONE | CONFIRMED | `1f3a0c2` |

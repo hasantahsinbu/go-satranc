@@ -318,12 +318,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-18
-- **Task ID / Phase:** V21-18 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-18 / 8 · **Status:** DONE
 - **Title:** Accept NAG and compact black-move tokens in PGN import.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `internal/chess/pgn.go`, `internal/chess/pgn_import_test.go`
 - **Audit findings:** RULE-05, RULE-06 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `1f3a0c2`
 - **Regression tests first:** `1. e4 $1 e5 $2`, `1.e4 1...e5`, `12...Qxd5` import successfully.
 - **Acceptance criteria:** no illegal-move error for NAG or compact notation; main line unchanged.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestParsePGN' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
