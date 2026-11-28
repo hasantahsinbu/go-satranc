@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -37,7 +38,34 @@ func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 }
 
 func roomError(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadRequest, RoomResponse{Error: err.Error()})
+	status := http.StatusBadRequest
+	if errors.Is(err, ErrSeatAuth) {
+		status = http.StatusForbidden
+	}
+	writeJSON(w, status, RoomResponse{Error: err.Error()})
+}
+
+// requireRoomCredential rejects public seat ids used without a seat token or
+// a session bound to that seat.
+func requireRoomCredential(mgr *Manager, roomID, clientID, token string) error {
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
+		return errors.New("room not found")
+	}
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	if mgr.Rooms().sessions == nil {
+		// Even in-process test managers must not accept a public id at the
+		// HTTP boundary; only possession of the seat token counts.
+		if seatByTokenLocked(room, clientID) == nil {
+			return ErrSeatAuth
+		}
+		return nil
+	}
+	if !mgr.Rooms().sessions.AuthorizeSeat(room, clientID, token) {
+		return ErrSeatAuth
+	}
+	return nil
 }
 
 func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -108,7 +136,11 @@ func handleRoomStart(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
-	if err := mgr.Rooms().Start(req.RoomID, req.ClientID); err != nil {
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		roomError(w, err)
+		return
+	}
+	if err := mgr.Rooms().StartWithSession(req.RoomID, req.ClientID, req.SessionToken); err != nil {
 		roomError(w, err)
 		return
 	}
@@ -125,6 +157,10 @@ func handleRoomMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	// Move validates and applies in memory. Ably REST fanout is dispatched by
 	// Transport.Publish in its own goroutine and the 10-ply evaluation is queued
 	// on the evaluator pool by Game.applyMove, so no external I/O is awaited.
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		roomError(w, err)
+		return
+	}
 	if err := mgr.Rooms().MoveWithSession(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo); err != nil {
 		roomError(w, err)
 		return
@@ -143,6 +179,10 @@ func handleRoomAction(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		roomError(w, err)
+		return
+	}
 	if err := mgr.Rooms().ActionWithSession(req.RoomID, req.ClientID, req.SessionToken, req.Action); err != nil {
 		roomError(w, err)
 		return
@@ -155,6 +195,10 @@ func handleRoomPing(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req RoomRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		roomError(w, err)
 		return
 	}
 	mgr.Rooms().Ping(req.RoomID, req.ClientID)
@@ -193,6 +237,10 @@ func handleRoomSignal(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		roomError(w, err)
+		return
+	}
 	if err := mgr.Rooms().Signal(req.RoomID, req.ClientID, req.Type, req.Data); err != nil {
 		roomError(w, err)
 		return
@@ -210,6 +258,10 @@ func handleRoomLeave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	credential := req.ClientID
 	if credential == "" {
 		credential = r.URL.Query().Get("seatToken")
+	}
+	if err := requireRoomCredential(mgr, roomID, credential, ""); err != nil {
+		roomError(w, err)
+		return
 	}
 	if err := mgr.Rooms().Leave(roomID, credential); err != nil {
 		writeJSON(w, http.StatusOK, RoomResponse{Error: err.Error()})

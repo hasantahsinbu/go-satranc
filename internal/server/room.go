@@ -184,7 +184,11 @@ func (m *RoomManager) CreateWithVisibility(s Settings, hostColor chess.Color, is
 	return room, hostID
 }
 
-// Join seats a guest or reconnects an existing player identified by clientID.
+// ErrSeatAuth is returned when a caller relies on a public seat id instead of
+// proving possession of the seat token or a bound session.
+var ErrSeatAuth = errors.New("seat token required")
+
+// Join seats a guest or reconnects an existing player holding the seat token.
 func (m *RoomManager) Join(roomID, clientID string) (*Seat, error) {
 	room, ok := m.Get(roomID)
 	if !ok {
@@ -199,13 +203,10 @@ func (m *RoomManager) Join(roomID, clientID string) (*Seat, error) {
 		m.reclaimLocked(room, seat)
 		return seat, nil
 	}
-	if room.Host.ID == clientID {
-		m.reclaimLocked(room, room.Host)
-		return room.Host, nil
-	}
-	if room.Guest != nil && room.Guest.ID == clientID {
-		m.reclaimLocked(room, room.Guest)
-		return room.Guest, nil
+	// Seat ids are public in room state and SSE; they must never reclaim a
+	// seat or return its token. Reclaim goes through Reclaim(token).
+	if room.Host.ID == clientID || (room.Guest != nil && room.Guest.ID == clientID) {
+		return nil, ErrSeatAuth
 	}
 	if room.Guest != nil {
 		return nil, errors.New("room is full")
@@ -231,6 +232,18 @@ func seatByTokenLocked(room *Room, token string) *Seat {
 		return room.Guest
 	}
 	return nil
+}
+
+// authorizeRoomSeatLocked checks the caller's credential under room.mu.
+// Managers without a session manager are in-process/test instances.
+func authorizeRoomSeatLocked(m *RoomManager, room *Room, clientID, token string) bool {
+	if room == nil {
+		return false
+	}
+	if m.sessions == nil {
+		return seatOfLocked(room, clientID) != nil
+	}
+	return m.sessions.AuthorizeSeat(room, clientID, token)
 }
 
 // maybeResumeClockLocked only restarts clocks when both seats are present.
@@ -296,11 +309,20 @@ func seatOfLocked(room *Room, clientID string) *Seat {
 }
 
 func (m *RoomManager) Start(roomID, clientID string) error {
+	return m.StartWithSession(roomID, clientID, "")
+}
+
+// StartWithSession requires a seat token (or a session bound to the seat).
+func (m *RoomManager) StartWithSession(roomID, clientID, token string) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
 	}
 	room.mu.Lock()
+	if !authorizeRoomSeatLocked(m, room, clientID, token) {
+		room.mu.Unlock()
+		return ErrSeatAuth
+	}
 	seat := seatOfLocked(room, clientID)
 	if seat == nil || seat != room.Host {
 		room.mu.Unlock()

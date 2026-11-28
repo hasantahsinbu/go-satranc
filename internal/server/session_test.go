@@ -28,8 +28,15 @@ func TestSessionIssueValidateAndSeatAuthorization(t *testing.T) {
 	foreign := sessions.AuthorizeSeat(room, "guest-2", "")
 	badToken := sessions.AuthorizeSeat(room, "guest-1", "not-a-token")
 	room.mu.Unlock()
-	if !valid || !legacy || foreign || badToken {
-		t.Fatalf("authz matrix: valid=%v legacy=%v foreign=%v badToken=%v", valid, legacy, foreign, badToken)
+	room.mu.Lock()
+	hostTokenCredential := sessions.AuthorizeSeat(room, room.Host.Token, "")
+	guestTokenCredential := sessions.AuthorizeSeat(room, room.Guest.Token, "")
+	room.mu.Unlock()
+	// A client id alone is no longer an authority; possession of the seat token
+	// or a session bound to the seat is required.
+	if !valid || legacy || foreign || badToken || !hostTokenCredential || !guestTokenCredential {
+		t.Fatalf("authz matrix: valid=%v legacy=%v foreign=%v badToken=%v hostToken=%v guestToken=%v",
+			valid, legacy, foreign, badToken, hostTokenCredential, guestTokenCredential)
 	}
 }
 

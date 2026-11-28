@@ -80,12 +80,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-04
-- **Task ID / Phase:** V21-04 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-04 / 8 · **Status:** DONE
 - **Title:** Remove token-less seat reclaim and clientId-only authority in rooms.
 - **Priority / Complexity:** Critical / Large
 - **Dependencies:** V21-03
 - **Target files:** `internal/server/room.go`, `internal/server/session.go`, `internal/server/room_handlers.go`, `internal/server/session_test.go`, `internal/server/room_api_test.go`, `web/shared.js`
 - **Audit findings:** SEC-02 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `ac500f0`
 - **Regression tests first:** ID-only join and action → 403; guessed `host-*` ID cannot reclaim; reclaim requires the original seat token.
 - **Acceptance criteria:** SEC-02 HTTP reproduction returns 403 for ID-only calls; legitimate token flow still works.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestRoomSeat|TestAuthorizeSeat' -count=1 -v`; `node --check web/shared.js`; `CGO_ENABLED=0 go test ./...`

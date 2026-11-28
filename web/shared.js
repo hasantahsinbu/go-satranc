@@ -1854,7 +1854,7 @@
       let data;
       try{
         data=mode==='online'
-          ? await api('/api/room/move',{roomId:roomId,clientId:clientId,from:from,to:to,promo:promo||''})
+          ? await api('/api/room/move',{roomId:roomId,clientId:seatToken||clientId,from:from,to:to,promo:promo||''})
           : await api('/api/move',{gameId:gameId,from:from,to:to,promo:promo||''});
       }catch(e){
         rollbackOptimistic(optimistic);

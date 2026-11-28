@@ -91,15 +91,18 @@ func (sm *SessionManager) AuthorizeSeat(room *Room, clientID, token string) bool
 	if room == nil {
 		return false
 	}
-	seat := seatByTokenLocked(room, clientID)
-	if seat == nil {
-		seat = seatOfLocked(room, clientID)
+	// Possession of the seat token is the primary authority: clients send it
+	// as clientId. A bare seat *id* is public, so it must be backed by a
+	// validated session bound to that seat.
+	if seatByTokenLocked(room, clientID) != nil {
+		return true
 	}
+	seat := seatOfLocked(room, clientID)
 	if seat == nil {
 		return false
 	}
 	if token == "" {
-		return true
+		return false
 	}
 	sess, ok := sm.Validate(token)
 	if !ok {
@@ -109,7 +112,7 @@ func (sm *SessionManager) AuthorizeSeat(room *Room, clientID, token string) bool
 		return seat.ID == sess.GuestID
 	}
 	if sess.UserID != "" {
-		return seat.ID == sess.UserID || room.HostIDForSession() == sess.UserID
+		return seat.ID == sess.UserID
 	}
 	return false
 }

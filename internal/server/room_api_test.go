@@ -28,13 +28,13 @@ func TestRoomAPIEndpoints(t *testing.T) {
 	if !created.OK || !strings.Contains(created.InviteURL, "room="+created.RoomID) {
 		t.Fatalf("bad create response %+v", created)
 	}
-	rid, host := created.RoomID, created.ClientID
+	rid, host := created.RoomID, created.SeatToken
 
 	joined := decodeRoomResponse(t, postJSON(t, h, "/api/room/join", `{"roomId":"`+rid+`"}`))
 	if !joined.OK || joined.ClientID == "" || joined.State == nil || joined.State.YourColor != "b" {
 		t.Fatalf("bad join response %+v", joined)
 	}
-	guest := joined.ClientID
+	guest := joined.SeatToken
 
 	started := decodeRoomResponse(t, postJSON(t, h, "/api/room/start", `{"roomId":"`+rid+`","clientId":"`+host+`"}`))
 	if !started.OK || started.State.Status != "playing" {
@@ -164,6 +164,51 @@ func TestRoomStreamEndpoint(t *testing.T) {
 	}
 }
 
+func TestRoomSeatCredentialsRequired(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/room/create", `{"timeControl":"unlimited","side":"white"}`)
+	var host RoomResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &host); err != nil || !host.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+
+	// SEC-02 reproduction: knowing the host client id must not reclaim the seat.
+	reclaim := postJSON(t, h, "/api/room/join", `{"roomId":"`+host.RoomID+`","clientId":"`+host.ClientID+`"}`)
+	if reclaim.Code != http.StatusForbidden || strings.Contains(reclaim.Body.String(), host.SeatToken) {
+		t.Fatalf("id-only join = %d %s, want 403 without token", reclaim.Code, reclaim.Body.String())
+	}
+
+	joined := postJSON(t, h, "/api/room/join", `{"roomId":"`+host.RoomID+`"}`)
+	var guest RoomResponse
+	if err := json.Unmarshal(joined.Body.Bytes(), &guest); err != nil || !guest.OK {
+		t.Fatalf("join: %v %s", err, joined.Body.String())
+	}
+	for _, body := range []string{
+		`{"roomId":"` + host.RoomID + `","clientId":"` + host.ClientID + `","action":"resign"}`,
+		`{"roomId":"` + host.RoomID + `","clientId":"` + host.ClientID + `"}`,
+	} {
+		path := "/api/room/action"
+		if !strings.Contains(body, "action") {
+			path = "/api/room/start"
+		}
+		rec := postJSON(t, h, path, body)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("id-only %s = %d %s, want 403", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Legitimate seat-token flows still work.
+	legit := postJSON(t, h, "/api/room/action", `{"roomId":"`+host.RoomID+`","clientId":"`+host.SeatToken+`","action":"resign"}`)
+	if legit.Code != http.StatusOK {
+		t.Fatalf("token action = %d %s", legit.Code, legit.Body.String())
+	}
+	back := postJSON(t, h, "/api/room/reclaim", `{"roomId":"`+host.RoomID+`","clientId":"`+host.SeatToken+`"}`)
+	if back.Code != http.StatusOK {
+		t.Fatalf("token reclaim = %d %s", back.Code, back.Body.String())
+	}
+}
+
 // nonFlushingWriter hides http.Flusher from handlers: a real server always
 // exposes it, but the middleware must not erase it (see sse_live_test.go).
 type nonFlushingWriter struct{ http.ResponseWriter }
@@ -204,7 +249,7 @@ func TestRoomMoveResponseIncludesMoveCount(t *testing.T) {
 	}
 	_, _ = mgr.Rooms().Join(room.RoomID, "")
 	_ = mgr.Rooms().Start(room.RoomID, room.ClientID)
-	moved := postJSON(t, h, "/api/room/move", `{"roomId":"`+room.RoomID+`","clientId":"`+room.ClientID+`","from":"e2","to":"e4"}`)
+	moved := postJSON(t, h, "/api/room/move", `{"roomId":"`+room.RoomID+`","clientId":"`+room.SeatToken+`","from":"e2","to":"e4"}`)
 	var resp RoomResponse
 	if err := json.Unmarshal(moved.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
