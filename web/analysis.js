@@ -194,17 +194,28 @@
     const ctrl=evalGraphAbort;
     const line=analysisMainLine();
     const values=[];
+    const uncached=line.filter(n=>!evalGraphCache.has(n.fen));
+    if(uncached.length){
+      try{
+        // One bounded request evaluates the whole line instead of N requests.
+        const rootNode=analysisRoot();
+        const d=await api('/api/analyze/graph',{
+          fen:rootNode&&rootNode.fen?rootNode.fen:undefined,
+          moves:line.map(n=>n.uci).filter(Boolean),
+          variant:analysis.variant||'standard',budgetMs:35
+        },{signal:ctrl.signal});
+        if(d&&d.ok){
+          line.forEach((n,i)=>{
+            const p=(d.plies||[])[i];
+            evalGraphCache.set(n.fen,{cp:p?p.centipawns||0:0,mate:p?p.mate||0:0});
+          });
+        }
+      }catch(e){ if(ctrl.signal.aborted) return; }
+    }
     for(const node of line){
       if(ctrl.signal.aborted) return;
-      let cp=0, mate=0;
-      if(evalGraphCache.has(node.fen)){ const e=evalGraphCache.get(node.fen); cp=e.cp; mate=e.mate; }
-      else{
-        try{
-          const d=await api('/api/analyze/position',{fen:node.fen,variant:analysis.variant||'standard',multiPv:1,budgetMs:35},{signal:ctrl.signal});
-          if(d&&d.ok){ cp=d.evalCp||0; mate=d.mateIn||0; evalGraphCache.set(node.fen,{cp:cp,mate:mate}); }
-        }catch(e){ if(ctrl.signal.aborted) return; }
-      }
-      values.push({node:node,color:node.color,cp:cp,mate:mate,san:node.san});
+      const e=evalGraphCache.get(node.fen)||{cp:0,mate:0};
+      values.push({node:node,color:node.color,cp:e.cp,mate:e.mate,san:node.san});
     }
     renderEvalGraph(values,analysisMainLine().indexOf(analysisCurrent())+1);
   }

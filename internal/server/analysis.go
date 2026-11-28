@@ -408,6 +408,20 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAnalysisGraph serves a whole evaluation line in one bounded request.
+func handleAnalysisGraph(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if requestCanceled(w, r) {
+		return
+	}
+	var req AnalyzeRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, AnalyzeResponse{Error: "invalid JSON"})
+		return
+	}
+	result, status := analyzeGame(r, req)
+	writeJSON(w, status, result)
+}
+
 func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	if requestCanceled(w, r) {
 		return

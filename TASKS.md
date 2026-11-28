@@ -504,12 +504,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-29
-- **Task ID / Phase:** V21-29 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-29 / 8 · **Status:** DONE
 - **Title:** Add a batched evaluation-graph endpoint.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `internal/server/analysis.go`, `internal/server/handlers.go`, `web/analysis.js`, `web/core/api.js`, `internal/server/analysis_graph_test.go` (NEW)
 - **Audit findings:** FE-08 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `a4ba08f`
 - **Regression tests first:** one request returns evaluations for a whole line; click-to-jump still maps ply to score.
 - **Acceptance criteria:** O(1) requests per line; bounded batch size consistent with V21-08.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAnalysisGraph' -count=1 -v`; `node --check web/analysis.js`

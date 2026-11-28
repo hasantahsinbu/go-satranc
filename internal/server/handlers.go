@@ -164,6 +164,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleValidateFEN(w, r)
 		case r.URL.Path == "/api/editor/start-from-fen" && r.Method == http.MethodPost:
 			handleStartFromFEN(w, r, mgr)
+		case r.URL.Path == "/api/analyze/graph" && r.Method == http.MethodPost:
+			handleAnalysisGraph(w, r, mgr)
 		case r.URL.Path == "/api/analyze" && r.Method == http.MethodPost:
 			handleAnalyze(w, r)
 		case r.URL.Path == "/api/analyze/position" && r.Method == http.MethodPost:
