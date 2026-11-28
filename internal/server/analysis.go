@@ -421,9 +421,28 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, result)
 }
 
+// Whole-game analysis is CPU-bound: four engine calls per ply. Cap concurrent
+// requests and the total per-request wall budget so one client cannot saturate
+// the process (SEC-05).
+var analysisSemaphore = make(chan struct{}, 2)
+
+const (
+	maxAnalysisPlies = 120
+	maxAnalysisBudget = 30 * time.Millisecond
+	maxAnalysisWall   = 4 * time.Second
+)
+
 // analyzeGame runs the classification analysis for both /api/analyze and
 // /api/analyze/mistakes, returning the response and an HTTP status.
 func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
+	select {
+	case analysisSemaphore <- struct{}{}:
+		defer func() { <-analysisSemaphore }()
+	default:
+		return AnalyzeResponse{Error: "analysis busy"}, http.StatusTooManyRequests
+	}
+	deadline := time.Now().Add(maxAnalysisWall)
+	truncated := false
 	variant := chess.NormalizeVariant(req.Variant)
 	fen := strings.TrimSpace(req.FEN)
 	start := chess.NewGame()
@@ -452,11 +471,12 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 	if budget <= 0 {
 		budget = defaultAnalysisBudget
 	}
-	if budget > 500*time.Millisecond {
-		budget = 500 * time.Millisecond
+	if budget > maxAnalysisBudget {
+		budget = maxAnalysisBudget
 	}
-	if len(tokens) > 400 {
-		tokens = tokens[:400]
+	if len(tokens) > maxAnalysisPlies {
+		tokens = tokens[:maxAnalysisPlies]
+		truncated = true
 	}
 	cfg := ai.Analysis
 	cfg.TimeBudget = budget
@@ -466,6 +486,10 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 	plies := make([]AnalyzePly, 0, len(tokens))
 	var whiteLosses, blackLosses []int
 	for i, tok := range tokens {
+		if time.Now().After(deadline) || r.Context().Err() != nil {
+			truncated = true
+			break
+		}
 		mv, ok := matchMove(&pos, tok)
 		if !ok {
 			return AnalyzeResponse{Error: "illegal move at ply " + strconv.Itoa(i+1) + ": " + tok}, http.StatusBadRequest
@@ -554,7 +578,7 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 	return AnalyzeResponse{
 		OK: true, Variant: variant, Plies: plies,
 		WhiteAccuracy: accuracyFor(whiteLosses), BlackAccuracy: accuracyFor(blackLosses),
-		Result: result, ResultReason: resultReason,
+		Result: result, ResultReason: resultReason, Truncated: truncated,
 	}, http.StatusOK
 }
 

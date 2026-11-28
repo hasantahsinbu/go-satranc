@@ -418,6 +418,7 @@ type AnalyzeResponse struct {
 	BlackAccuracy float64      `json:"blackAccuracy"`
 	Result        string       `json:"result,omitempty"`
 	ResultReason  string       `json:"resultReason,omitempty"`
+	Truncated     bool         `json:"truncated,omitempty"`
 }
 
 // Mistake is one replayable inaccuracy from a game analysis. FEN is the

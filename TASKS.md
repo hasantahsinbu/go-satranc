@@ -148,12 +148,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-08
-- **Task ID / Phase:** V21-08 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-08 / 8 · **Status:** DONE
 - **Title:** Bound total CPU for `/api/analyze` and `/api/analyze/mistakes`.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** none
 - **Target files:** `internal/server/analysis.go`, `internal/server/mistakes.go`, `internal/server/evaluator.go`, `internal/server/analysis_test.go` (NEW)
 - **Audit findings:** SEC-05 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `63df221`
 - **Regression tests first:** 3 plies at 500 ms no longer takes ~6 s; 40 plies rejected or capped; N concurrent requests bounded.
 - **Acceptance criteria:** worst-case request finishes under a fixed deadline or returns 413/429; per-request total budget enforced; context checked between plies.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAnalyzeBudget' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
