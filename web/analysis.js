@@ -649,6 +649,7 @@
   }
 
   function showAnalysisView(){
+    if(document.body.dataset.page==='analysis') return; // dedicated page: no view swapping
     showMenu();
     menuView.hidden=true; gameView.hidden=false;
     const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=true;
@@ -663,6 +664,7 @@
     else resetLiveAnalysis(variant||'standard');
   }
   function closeLiveAnalysis(){
+    if(document.body.dataset.page==='analysis'){ window.location.href='/'; return; }
     if(analysisAbort) analysisAbort.abort();
     $('analysisView').hidden=true;
     const surface=gameView.querySelector('.game-surface'); if(surface) surface.hidden=false;
@@ -786,9 +788,6 @@
     });
   }
 
-  // Dedicated-page overrides: no view swapping on a dedicated URL.
-  function showAnalysisView(){ }
-  function closeLiveAnalysis(){ window.location.href='/'; }
   function analysisIdxOf(sq){ return (sq.charCodeAt(0)-97)+(parseInt(sq[1],10)-1)*8; }
 
   let analysisDrag=null, analysisSuppressClick=false;

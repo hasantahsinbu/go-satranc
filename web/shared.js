@@ -138,6 +138,12 @@
       reset(){ freezeClocks(); lastLowSecond=-1; }
     },
     audio:{ get ctx(){return audioCtx;}, set ctx(v){audioCtx=v;} },
+    // Stable facade: mutating GS.appearance must reach the live object even
+    // after IndexedDB asynchronously replaces the internal appearance value.
+    appearance:new Proxy({},{
+      get(_,key){return appearance[key];},
+      set(_,key,value){appearance[key]=value; return true;}
+    }),
     theme:{ get value(){return appearance;}, set value(v){appearance=v;} },
     annotations:{
       squares:[], arrows:[], arrowMode:false, drawing:null,

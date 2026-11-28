@@ -470,12 +470,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-27
-- **Task ID / Phase:** V21-27 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-27 / 8 · **Status:** DONE
 - **Title:** Fix analysis sound state and remove duplicate declarations.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `web/shared.js`, `web/analysis.js`, `web/shared.css`, `scripts/analysis_state_smoke.js` (NEW)
 - **Audit findings:** FE-05, FE-12 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `5dc32b6`
 - **Regression tests first:** toggle after async appearance load mutates the live object; duplicate view-swap pair removed.
 - **Acceptance criteria:** `GS.appearance` is the single source; no duplicate function declarations; sound setting persists.
 - **Validation commands:** `node --check web/shared.js web/analysis.js`; `node scripts/analysis_state_smoke.js`; `CGO_ENABLED=0 go test ./...`
