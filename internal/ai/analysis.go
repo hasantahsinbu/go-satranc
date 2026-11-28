@@ -142,6 +142,24 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 	return candidates
 }
 
+// betterWhiteLine ranks mate lines above centipawn lines, preferring a faster
+// mate for White and a slower mate against White.
+func betterWhiteLine(a, b CandidateLine) bool {
+	if a.MateIn != b.MateIn && (a.MateIn != 0 || b.MateIn != 0) {
+		switch {
+		case a.MateIn > 0 && b.MateIn <= 0:
+			return true
+		case b.MateIn > 0 && a.MateIn <= 0:
+			return false
+		case a.MateIn > 0 && b.MateIn > 0:
+			return a.MateIn < b.MateIn
+		default:
+			return a.MateIn > b.MateIn
+		}
+	}
+	return a.ScoreCp > b.ScoreCp
+}
+
 // AnalyzePosition evaluates a position interactively and returns up to multiPV
 // distinct candidate moves. The result is clamped to 1..3 lines.
 func AnalyzePosition(pos *chess.Position, variant string, multiPV int, budget time.Duration) PositionAnalysis {
@@ -198,6 +216,9 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 		chess.UnmakeMove(&p, c.move, u)
 		lines = append(lines, line)
 	}
+	// Candidates were searched with side-to-move scores; after conversion to
+	// White's perspective the order reverses for Black-to-move positions.
+	sort.SliceStable(lines, func(i, j int) bool { return betterWhiteLine(lines[i], lines[j]) })
 	result := PositionAnalysis{Lines: lines}
 	if len(lines) > 0 {
 		result.EvalCp = lines[0].ScoreCp

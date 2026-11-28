@@ -352,12 +352,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-20
-- **Task ID / Phase:** V21-20 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-20 / 8 · **Status:** DONE
 - **Title:** Order MultiPV lines by converted White-POV score.
 - **Priority / Complexity:** High / Small
 - **Dependencies:** none
 - **Target files:** `internal/ai/analysis.go`, `internal/ai/analysis_multipv_test.go`
 - **Audit findings:** ENG-02 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `8b7a34b`
 - **Regression tests first:** the reproduced Black-to-move FEN with multiPV=3 must fail before the fix.
 - **Acceptance criteria:** `ScoreCp` non-increasing; `EvalCp == Lines[0].ScoreCp`; mate-aware comparator.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestMultiPV' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

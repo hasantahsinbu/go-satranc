@@ -67,6 +67,25 @@ func TestAnalyzePositionClampsMultiPV(t *testing.T) {
 	}
 }
 
+func TestAnalyzePositionMultiPVBlackToMoveIsWhitePOVOrdered(t *testing.T) {
+	p, err := chess.FromFEN("r3k2r/ppp2ppp/2n5/3pp3/8/2N5/PPP2PPP/R3K2R b KQkq - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := AnalyzePosition(&p, "standard", 3, 250*time.Millisecond)
+	if len(r.Lines) < 2 {
+		t.Fatalf("expected at least 2 lines, got %d", len(r.Lines))
+	}
+	for i := 1; i < len(r.Lines); i++ {
+		if r.Lines[i-1].ScoreCp < r.Lines[i].ScoreCp {
+			t.Fatalf("Black-to-move lines not White-POV ordered: %+v", r.Lines)
+		}
+	}
+	if r.EvalCp != r.Lines[0].ScoreCp {
+		t.Fatalf("EvalCp %d is not the head line %d", r.EvalCp, r.Lines[0].ScoreCp)
+	}
+}
+
 func TestAnalyzePositionUsesSingleSearchGeneration(t *testing.T) {
 	p := chess.NewGame()
 	before := TTGeneration()
