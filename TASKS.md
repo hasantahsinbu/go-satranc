@@ -233,12 +233,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-13
-- **Task ID / Phase:** V21-13 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-13 / 8 · **Status:** DONE
 - **Title:** Make attack detection variant-aware for adjacent atomic kings.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** none
 - **Target files:** `internal/chess/attack.go`, `internal/chess/atomic_test.go`
 - **Audit findings:** RULE-01 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `b5eb26b`
 - **Regression tests first:** `FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1 +atomic")` → `!InCheck`; no `+/#`; FEN accepted; standard adjacent kings still give check.
 - **Acceptance criteria:** atomic adjacent-king FENs are legal and not in check; standard behavior unchanged.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestAtomicAdjacentKings' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

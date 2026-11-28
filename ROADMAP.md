@@ -703,3 +703,4 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 | V21-10 | DONE | SOURCE-VERIFIED | `ef8b565` |
 | V21-11 | DONE | SOURCE-VERIFIED | `c664494` |
 | V21-12 | DONE | SOURCE-VERIFIED | `5997a0d` |
+| V21-13 | DONE | CONFIRMED | `b5eb26b` |

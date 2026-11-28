@@ -29,11 +29,15 @@ func IsSquareAttacked(p *Position, sq Square, by Color) bool {
 		}
 	}
 
-	king := makePiece(King, by)
-	for _, off := range kingOffsets {
-		t := sq + off
-		if t.valid() && p.Board[t] == king {
-			return true
+	// In Atomic chess two kings may legally stand next to each other: a king
+	// capture would explode the capturer, so adjacency is not an attack.
+	if !p.IsAtomic() {
+		king := makePiece(King, by)
+		for _, off := range kingOffsets {
+			t := sq + off
+			if t.valid() && p.Board[t] == king {
+				return true
+			}
 		}
 	}
 

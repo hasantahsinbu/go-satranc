@@ -1,6 +1,34 @@
 package chess
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestAtomicAdjacentKings(t *testing.T) {
+	p, err := FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1 +atomic")
+	if err != nil {
+		t.Fatalf("atomic adjacent-king FEN rejected: %v", err)
+	}
+	if InCheck(&p) {
+		t.Fatal("adjacent kings in Atomic must not give check")
+	}
+	for _, mv := range GenerateLegalMoves(&p) {
+		clone := p.Clone()
+		san := MoveToSAN(&clone, mv)
+		if strings.Contains(san, "+") || strings.Contains(san, "#") {
+			t.Fatalf("spurious check suffix in Atomic SAN: %s", san)
+		}
+	}
+	// The same geometry under standard rules still gives check.
+	std, err := FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !InCheck(&std) {
+		t.Fatal("standard adjacent kings must give check")
+	}
+}
 
 func TestAtomicVariantStartup(t *testing.T) {
 	p := NewAtomicGame()
