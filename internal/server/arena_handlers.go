@@ -58,6 +58,19 @@ func handleArenaCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, State: &state})
 }
 
+// issuePlayerToken binds a tournament player id to a server-issued credential
+// so seat provisioning cannot be requested with a publicly visible id.
+func issuePlayerToken(mgr *Manager, playerID string) string {
+	if mgr.Sessions() == nil || playerID == "" {
+		return ""
+	}
+	sess, err := mgr.Sessions().Issue("", playerID)
+	if err != nil {
+		return ""
+	}
+	return sess.Token
+}
+
 func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req ArenaRequest
 	if err := decode(r, &req); err != nil {
@@ -71,7 +84,8 @@ func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	state, _ := mgr.Arenas().State(a.ID)
 	state.InviteURL = "/?arena=" + a.Code
-	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code,
+		PlayerToken: issuePlayerToken(mgr, req.PlayerID), State: &state})
 }
 
 func handleArenaState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -182,7 +196,8 @@ func handleTournamentCreate(w http.ResponseWriter, r *http.Request, mgr *Manager
 		state, _ = mgr.Arenas().State(a.ID)
 		state.InviteURL = "/?arena=" + a.Code
 	}
-	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, State: &state})
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code,
+		HostKey: a.HostKey, PlayerToken: req.SessionToken, State: &state})
 }
 
 func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -234,13 +249,14 @@ func handleTournamentAction(w http.ResponseWriter, r *http.Request, mgr *Manager
 }
 
 func handleArenaSeat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
-	var req struct {
-		ArenaID  string `json:"arenaId"`
-		RoomID   string `json:"roomId"`
-		PlayerID string `json:"playerId"`
-	}
+	var req ArenaSeatRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
+		return
+	}
+	identity := IdentityFromToken(mgr.Sessions(), req.SessionToken)
+	if identity == "" || identity != req.PlayerID {
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "player credential required"})
 		return
 	}
 	clientID, token, color, err := mgr.Arenas().ProvisionSeat(req.ArenaID, req.RoomID, req.PlayerID)

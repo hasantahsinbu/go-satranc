@@ -1,6 +1,10 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +37,46 @@ func TestArenaPairingBroadcastOnArenaChannel(t *testing.T) {
 		case <-deadline:
 			t.Fatal("arena_pairing was not published on arena channel")
 		}
+	}
+}
+
+func TestArenaSeatHTTPRequiresIdentity(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	mgr.SetSessionManager(NewSessionManager(nil))
+	h := APIHandler(mgr)
+	hostToken := issueHostSession(t, mgr, "host")
+	created := postJSON(t, h, "/api/tournaments", `{"name":"Seats","durationMinutes":15,"baseSeconds":180,"maxPlayers":4,"playerId":"host","sessionToken":"`+hostToken+`"}`)
+	var arena ArenaResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &arena); err != nil || !arena.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	playerTokens := map[string]string{"host": hostToken}
+	for _, id := range []string{"p1", "p2", "p3"} {
+		rec := postJSON(t, h, "/api/arena/join", `{"code":"`+arena.Code+`","playerId":"`+id+`"}`)
+		var joined ArenaResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &joined); err != nil || !joined.OK || joined.PlayerToken == "" {
+			t.Fatalf("join %s: %v %s", id, err, rec.Body.String())
+		}
+		playerTokens[id] = joined.PlayerToken
+	}
+	st, _ := mgr.Arenas().State(arena.ID)
+	if len(st.Pairings) == 0 || st.Pairings[0].RoomID == "" {
+		t.Fatal("no pairing produced")
+	}
+	pair := st.Pairings[0]
+	seatReq := func(player, token string) *httptest.ResponseRecorder {
+		return postJSON(t, h, "/api/arena/seat", `{"arenaId":"`+arena.ID+`","roomId":"`+pair.RoomID+`","playerId":"`+player+`","sessionToken":"`+token+`"}`)
+	}
+	if rec := seatReq(pair.White, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("anonymous seat = %d %s", rec.Code, rec.Body.String())
+	}
+	other := pair.Black
+	if rec := seatReq(pair.White, playerTokens[other]); rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign seat = %d %s", rec.Code, rec.Body.String())
+	}
+	rec := seatReq(pair.White, playerTokens[pair.White])
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), playerTokens[other]) {
+		t.Fatalf("own seat = %d %s", rec.Code, rec.Body.String())
 	}
 }
 

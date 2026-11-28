@@ -2289,7 +2289,7 @@
   // -------------------------------------------------------------------------
   // Mini Arena tournaments
   // -------------------------------------------------------------------------
-  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null, arenaHostKey='';
+  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null, arenaHostKey='', arenaPlayerToken='';
   function arenaPlayerId(){
     let id=safeStorageGet('satranc-arena-id');
     if(!id){ id='p-'+Math.random().toString(36).slice(2,10); safeStorageSet('satranc-arena-id',id); }
@@ -2355,7 +2355,7 @@
       allowBerserk:$('tournamentBerserk').checked
     });
     if(!d.ok||d.error){ toast(d.error||'Could not create arena'); return; }
-    arenaId=d.id; arenaCode=d.code; arenaHostKey=d.hostKey||'';
+    arenaId=d.id; arenaCode=d.code; arenaHostKey=d.hostKey||''; arenaPlayerToken=d.playerToken||'';
     renderArenaState(d.state);
     connectArenaStream(d.id);
     toast('Arena created: '+d.code);
@@ -2365,7 +2365,7 @@
     if(!code){ toast('Enter an arena code'); return; }
     const d=await api('/api/arena/join',{code:code,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()});
     if(!d.ok||d.error){ toast(d.error||'Could not join arena'); return; }
-    arenaId=d.id; arenaCode=d.code; arenaHostKey='';
+    arenaId=d.id; arenaCode=d.code; arenaHostKey=''; arenaPlayerToken=d.playerToken||'';
     renderArenaState(d.state);
     connectArenaStream(d.id);
     toast('Joined arena '+d.code);
@@ -2385,7 +2385,7 @@
           if(!d||!d.roomId) return;
           const me=arenaPlayerId();
           if(d.white!==me&&d.black!==me) return;
-          const seat=await api('/api/arena/seat',{arenaId:d.arenaId,roomId:d.roomId,playerId:me});
+          const seat=await api('/api/arena/seat',{arenaId:d.arenaId,roomId:d.roomId,playerId:me,sessionToken:arenaPlayerToken});
           if(!seat||!seat.ok){ toast(seat&&seat.error||'Could not join arena seat'); return; }
           if(arenaStream){ arenaStream.close(); arenaStream=null; }
           arenaRoomId=d.roomId;
@@ -2400,7 +2400,7 @@
   async function leaveArena(){
     if(arenaId) await api('/api/arenas/'+encodeURIComponent(arenaId)+'/leave',{playerId:arenaPlayerId()});
     if(arenaStream){ arenaStream.close(); arenaStream=null; }
-    arenaState=null; arenaId=null; arenaCode=null; arenaHostKey='';
+    arenaState=null; arenaId=null; arenaCode=null; arenaHostKey=''; arenaPlayerToken='';
     $('arenaLive').hidden=true;
     refreshArenaList();
   }

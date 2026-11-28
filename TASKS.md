@@ -199,12 +199,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-11
-- **Task ID / Phase:** V21-11 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-11 / 8 · **Status:** DONE
 - **Title:** Stop leaking seat credentials from `/api/arena/seat`.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-03
 - **Target files:** `internal/server/arena.go`, `internal/server/arena_handlers.go`, `internal/server/arena_test.go`
 - **Audit findings:** BE-01 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `c664494`
 - **Regression tests first:** unauthenticated provisioning with a public pairing ID → 403; response contains no `seatToken`/`clientId` of another player.
 - **Acceptance criteria:** only a validated session can receive its own seat credential.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestArenaSeat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

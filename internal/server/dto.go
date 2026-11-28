@@ -312,13 +312,21 @@ type ArenaStateJSON struct {
 }
 
 type ArenaResponse struct {
-	OK      bool             `json:"ok"`
-	Error   string           `json:"error,omitempty"`
-	ID      string           `json:"id,omitempty"`
-	Code    string           `json:"code,omitempty"`
-	HostKey string           `json:"hostKey,omitempty"`
-	State   *ArenaStateJSON  `json:"state,omitempty"`
-	Arenas  []ArenaStateJSON `json:"arenas,omitempty"`
+	OK          bool             `json:"ok"`
+	Error       string           `json:"error,omitempty"`
+	ID          string           `json:"id,omitempty"`
+	Code        string           `json:"code,omitempty"`
+	HostKey     string           `json:"hostKey,omitempty"`
+	PlayerToken string           `json:"playerToken,omitempty"`
+	State       *ArenaStateJSON  `json:"state,omitempty"`
+	Arenas      []ArenaStateJSON `json:"arenas,omitempty"`
+}
+
+type ArenaSeatRequest struct {
+	ArenaID      string `json:"arenaId"`
+	RoomID       string `json:"roomId"`
+	PlayerID     string `json:"playerId"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type ArenaSeatResponse struct {
