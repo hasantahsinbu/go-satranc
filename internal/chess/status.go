@@ -9,6 +9,18 @@ const (
 // It is deliberately not automatic; the 75-move rule is automatic.
 func ClaimableFiftyMove(p *Position) bool { return p.Halfmove >= FiftyMoveClaimPlies }
 
+const (
+	ThreefoldOccurrences = 3
+	FivefoldOccurrences  = 5
+)
+
+// ClaimableThreefold is true at the third occurrence of a position; it is not
+// automatic under FIDE rules.
+func ClaimableThreefold(occurrences int) bool { return occurrences >= ThreefoldOccurrences }
+
+// AutomaticFivefold is the forced-draw threshold.
+func AutomaticFivefold(occurrences int) bool { return occurrences >= FivefoldOccurrences }
+
 // Result describes a finished game. Winner==0 means a draw.
 type Result struct {
 	Winner Color

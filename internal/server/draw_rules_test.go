@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +54,35 @@ func TestSeventyFiveMoveRuleAutomaticDraw(t *testing.T) {
 	}
 	if movedResp.State.ResultReason != "seventy-five-move rule" {
 		t.Fatalf("reason = %q", movedResp.State.ResultReason)
+	}
+}
+
+func TestThreefoldIsClaimableFivefoldAutomatic(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	g, id := mgr.Create(Settings{TimeControl: "unlimited", Side: "white", Difficulty: "easy"})
+	g.mu.Lock()
+	posHash := g.pos.Hash
+	g.hashes[posHash] = 3
+	g.checkGameEnd()
+	over := g.result.Over
+	g.mu.Unlock()
+	if over {
+		t.Fatal("third occurrence automatically ended the game")
+	}
+	claim := postJSON(t, h, "/api/claim", `{"gameId":"`+id+`","reason":"threefold repetition"}`)
+	if claim.Code != http.StatusOK || !strings.Contains(claim.Body.String(), `"ok":true`) {
+		t.Fatalf("claim rejected: %d %s", claim.Code, claim.Body.String())
+	}
+
+	g2, _ := mgr.Create(Settings{TimeControl: "unlimited", Side: "white", Difficulty: "easy"})
+	g2.mu.Lock()
+	g2.hashes[g2.pos.Hash] = 5
+	g2.checkGameEnd()
+	reason, over := g2.result.Reason, g2.result.Over
+	g2.mu.Unlock()
+	if !over || reason != "fivefold repetition" {
+		t.Fatalf("fifth occurrence: over=%v reason=%q", over, reason)
 	}
 }
 

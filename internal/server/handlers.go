@@ -131,6 +131,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleRematch(w, r, mgr)
 		case r.URL.Path == "/api/abort" && r.Method == http.MethodPost:
 			handleAbort(w, r, mgr)
+		case r.URL.Path == "/api/claim" && r.Method == http.MethodPost:
+			handleClaimDraw(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:
@@ -402,6 +404,24 @@ func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		ev, fen = st.Evaluation, st.FEN
 	}
 	writeJSON(w, http.StatusOK, EvalResponse{OK: true, Evaluation: ev, FEN: fen, Deep: ev.Depth > 0})
+}
+
+func handleClaimDraw(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req ClaimRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	g, ok := mgr.Get(req.GameID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	if !g.ClaimDraw(req.Reason) {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "draw is not claimable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, GameResponse{OK: true})
 }
 
 func handleAbort(w http.ResponseWriter, r *http.Request, mgr *Manager) {

@@ -284,12 +284,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-16
-- **Task ID / Phase:** V21-16 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-16 / 8 · **Status:** DONE
 - **Title:** Implement FIDE claimable/automatic draw semantics and claim endpoint.
 - **Priority / Complexity:** High / Large
 - **Dependencies:** none
 - **Target files:** `internal/chess/status.go`, `internal/server/game.go`, `internal/server/handlers.go`, `internal/server/dto.go`, `internal/server/draw_rules_test.go`
 - **Audit findings:** RULE-03 (CONFIRMED), CH-10 (SOURCE-VERIFIED)
+- **Evidence / Commit:** CONFIRMED · `de7e40d`
 - **Regression tests first:** third occurrence stays playing; fifth → `fivefold repetition`; `POST /api/claim` accepts 50-move at exactly 100 plies and threefold at third.
 - **Acceptance criteria:** checkmate precedence preserved; per-mode rule set documented; claim endpoint rejects unauthorized claims.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestDrawRules|TestClaim' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

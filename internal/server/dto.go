@@ -322,6 +322,11 @@ type ArenaResponse struct {
 	Arenas      []ArenaStateJSON `json:"arenas,omitempty"`
 }
 
+type ClaimRequest struct {
+	GameID string `json:"gameId"`
+	Reason string `json:"reason"`
+}
+
 type ArenaSeatRequest struct {
 	ArenaID      string `json:"arenaId"`
 	RoomID       string `json:"roomId"`

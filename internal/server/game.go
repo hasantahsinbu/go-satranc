@@ -27,42 +27,43 @@ type Settings struct {
 
 // Game holds all state for one session. All fields are protected by mu.
 type Game struct {
-	mu             sync.Mutex
-	ID             string
-	Settings       Settings
-	pos            chess.Position
-	initialFEN     string
-	history        []chess.Move
-	san            []string
-	hashes         map[uint64]int
-	clock          Clock
-	playerColor    chess.Color
-	level          ai.Level
-	opening        ai.EcoOpening
-	result         chess.Result
-	gen            uint64
-	evalCache      map[uint64]ai.Evaluation
-	multiplayer    bool
-	LastActivityAt time.Time
-	aiCancel       context.CancelFunc
-	deepEval       ai.Evaluation
-	deepEvalHash   uint64
-	deepEvalDepth  int
-	deepBestMove   chess.Move
-	evalGen        uint64
-	evalPending    bool
-	evalCancel     context.CancelFunc
-	berserkWhite   bool
-	berserkBlack   bool
-	berserkBonusW  int
-	berserkBonusB  int
-	tournamentID   string
-	bestOf         int
-	seriesWhite    int
-	seriesBlack    int
-	seriesDraws    int
-	seriesGame     int
-	store          storage.Store
+	mu              sync.Mutex
+	ID              string
+	Settings        Settings
+	pos             chess.Position
+	initialFEN      string
+	history         []chess.Move
+	san             []string
+	hashes          map[uint64]int
+	claimableReason string
+	clock           Clock
+	playerColor     chess.Color
+	level           ai.Level
+	opening         ai.EcoOpening
+	result          chess.Result
+	gen             uint64
+	evalCache       map[uint64]ai.Evaluation
+	multiplayer     bool
+	LastActivityAt  time.Time
+	aiCancel        context.CancelFunc
+	deepEval        ai.Evaluation
+	deepEvalHash    uint64
+	deepEvalDepth   int
+	deepBestMove    chess.Move
+	evalGen         uint64
+	evalPending     bool
+	evalCancel      context.CancelFunc
+	berserkWhite    bool
+	berserkBlack    bool
+	berserkBonusW   int
+	berserkBonusB   int
+	tournamentID    string
+	bestOf          int
+	seriesWhite     int
+	seriesBlack     int
+	seriesDraws     int
+	seriesGame      int
+	store           storage.Store
 }
 
 type gameSnapshot struct {
@@ -351,13 +352,32 @@ func (g *Game) checkGameEnd() {
 		g.finish(chess.Draw("seventy-five-move rule"))
 		return
 	}
-	if g.hashes[g.pos.Hash] >= 3 {
-		g.finish(chess.Draw("threefold repetition"))
+	occurrences := g.hashes[g.pos.Hash]
+	if chess.AutomaticFivefold(occurrences) {
+		g.finish(chess.Draw("fivefold repetition"))
 		return
+	}
+	g.claimableReason = ""
+	if chess.ClaimableThreefold(occurrences) {
+		g.claimableReason = "threefold repetition"
+	}
+	if chess.ClaimableFiftyMove(&g.pos) {
+		g.claimableReason = "fifty-move rule"
 	}
 	if !g.pos.IsKOTH() && chess.InsufficientMaterial(&g.pos) {
 		g.finish(chess.Draw("insufficient material"))
 	}
+}
+
+// ClaimDraw finishes the game when the requested claimable draw is available.
+func (g *Game) ClaimDraw(reason string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.result.Over || g.claimableReason == "" || !strings.EqualFold(reason, g.claimableReason) {
+		return false
+	}
+	g.finish(chess.Draw(g.claimableReason))
+	return true
 }
 
 // applyMove commits a move and starts the engine reply if it is its turn.
