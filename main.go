@@ -60,7 +60,7 @@ func main() {
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	backgroundDone := startBackground(bgCtx, mgr)
 
-	srv := &http.Server{Addr: addr, Handler: newHandler(mgr, webFS)}
+	srv := newHTTPServer(addr, newHandler(mgr, webFS))
 	go func() {
 		log.Printf("go-satranc listening on http://%s (transport=%s)", addr, mgr.Mode())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -80,6 +80,20 @@ func main() {
 	log.Printf("shutdown: flushing durable state")
 	if err := mgr.Flush(); err != nil {
 		log.Printf("shutdown flush: %v", err)
+	}
+}
+
+// newHTTPServer bounds slow-header and idle connections. WriteTimeout stays at
+// zero so SSE streams can stay open while still sending periodic frames.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		WriteTimeout:      0,
+		MaxHeaderBytes:    1 << 20,
 	}
 }
 

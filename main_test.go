@@ -13,6 +13,20 @@ import (
 	"go-satranc/internal/storage"
 )
 
+func TestServerTimeouts(t *testing.T) {
+	srv := newHTTPServer(":0", http.NewServeMux())
+	if srv.ReadHeaderTimeout <= 0 || srv.ReadTimeout <= 0 || srv.IdleTimeout <= 0 {
+		t.Fatalf("missing request timeouts: %+v", srv)
+	}
+	if srv.MaxHeaderBytes <= 0 {
+		t.Fatalf("missing MaxHeaderBytes: %+v", srv)
+	}
+	// SSE needs an open write window; a bounded WriteTimeout would drop streams.
+	if srv.WriteTimeout != 0 {
+		t.Fatalf("WriteTimeout = %s, want 0 for long-lived SSE", srv.WriteTimeout)
+	}
+}
+
 func TestEmbeddedManifest(t *testing.T) {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(manifestJSON), &m); err != nil {

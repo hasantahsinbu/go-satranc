@@ -182,12 +182,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-10
-- **Task ID / Phase:** V21-10 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-10 / 8 · **Status:** DONE
 - **Title:** Add HTTP server read/header/idle timeouts with SSE exemption.
 - **Priority / Complexity:** High / Small
 - **Dependencies:** V21-01
 - **Target files:** `main.go`, `main_test.go`
 - **Audit findings:** BE-10 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `ef8b565`
 - **Regression tests first:** assert non-zero timeout fields; SSE stream stays open beyond the idle timeout via writes/ticks.
 - **Acceptance criteria:** Slowloris-style slow headers are cut off; long SSE connections survive.
 - **Validation commands:** `CGO_ENABLED=0 go test . -run TestServerTimeouts -count=1 -v`; `CGO_ENABLED=0 go test ./...`
