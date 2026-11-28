@@ -86,6 +86,12 @@ func NewHub() *hub {
 func (h *hub) Mode() string { return ModeInternal }
 
 func (h *hub) Publish(room string, ev Event) {
+	h.publishSequenced(room, ev)
+}
+
+// publishSequenced assigns the room sequence before fanout and returns the
+// sequenced event so transports mirroring it keep the same id.
+func (h *hub) publishSequenced(room string, ev Event) Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.seq[room]++
@@ -102,6 +108,7 @@ func (h *hub) Publish(room string, ev Event) {
 		default: // drop for a stalled consumer instead of blocking the game
 		}
 	}
+	return ev
 }
 
 // Replay returns buffered events with sequence greater than after.
@@ -194,10 +201,12 @@ func NewAbly(apiKey string) *ablyTransport {
 
 func (t *ablyTransport) Mode() string { return ModeAbly }
 
-func (t *ablyTransport) Replay(room string, after uint64) []Event { return nil }
+func (t *ablyTransport) Replay(room string, after uint64) []Event {
+	return t.hub.Replay(room, after)
+}
 
 func (t *ablyTransport) Publish(room string, ev Event) {
-	t.hub.Publish(room, ev) // assigns ev.Seq
+	ev = t.hub.publishSequenced(room, ev) // keep the assigned seq for the mirror
 	if t.apiKey == "" {
 		return
 	}

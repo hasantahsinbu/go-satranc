@@ -216,12 +216,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-12
-- **Task ID / Phase:** V21-12 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-12 / 8 · **Status:** DONE
 - **Title:** Emit SSE event IDs, add Ably replay and fix mirrored sequence numbers.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-01, V21-06
 - **Target files:** `internal/server/room_handlers.go`, `internal/server/handlers.go`, `internal/realtime/realtime.go`, `internal/server/sse_eventid_test.go` (NEW)
 - **Audit findings:** BE-11, BE-12 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `5997a0d`
 - **Regression tests first:** `id:` header present; `Last-Event-ID` replay returns only later events in both modes; mirrored events carry non-zero `seq`.
 - **Acceptance criteria:** replay ring keyed by event ID in internal and Ably transports; no duplicate replay of already-seen moves.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/realtime -run 'TestEventID|TestReplay' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

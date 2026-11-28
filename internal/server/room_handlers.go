@@ -369,6 +369,9 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 	send := func(name string, payload any) {
 		raw := filteredSSEData(name, payload, clientID, spectatorID != "")
+		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
+			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
+		}
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 		flusher.Flush()
 	}
@@ -424,6 +427,9 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 	send := func(name string, payload any) {
 		raw := filteredSSEData(name, payload, clientID, spectatorID != "")
+		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
+			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
+		}
 		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 		flusher.Flush()
 	}
