@@ -301,12 +301,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-17
-- **Task ID / Phase:** V21-17 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-17 / 8 · **Status:** DONE
 - **Title:** Generate Chess960 castling when the king already occupies its destination.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `internal/chess/movegen_960.go`, `internal/chess/castle960_overlap_test.go`
 - **Audit findings:** RULE-04 (CONFIRMED)
+- **Evidence / Commit:** CONFIRMED · `e02e67a`
 - **Regression tests first:** reproduced `6KR w H` FEN yields one castle; assert expected castle counts across all 960 starts.
 - **Acceptance criteria:** g1/c1/g8/c8 cases generated; make/unmake restores FEN and hash.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestCastle960' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

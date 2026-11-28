@@ -5,6 +5,41 @@ import "testing"
 // Chess960 castling where the king's destination coincides with the rook's
 // original square (king "captures" its own rook in UCI terms) must place both
 // pieces correctly, keep the hash consistent and unmake cleanly.
+func TestChess960CastleKingAlreadyOnDestination(t *testing.T) {
+	cases := []struct {
+		fen string
+		sq  string
+	}{
+		{"4k3/8/8/8/8/8/8/6KR w H - 0 1", "g1"},
+		{"4k3/8/8/8/8/8/8/1RK5 w B - 0 1", "c1"},
+		{"6kr/8/8/8/8/8/8/4K3 b h - 0 1", "g8"},
+		{"1rk5/8/8/8/8/8/8/4K3 b b - 0 1", "c8"},
+	}
+	for _, tc := range cases {
+		p, err := FromFEN(tc.fen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := ParseSquare(tc.sq)
+		var castle Move
+		found := false
+		for _, m := range GenerateLegalMoves(&p) {
+			if m.From == target && m.To == target && (m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ)) {
+				castle, found = m, true
+			}
+		}
+		if !found {
+			t.Fatalf("no castle generated in %s", tc.fen)
+		}
+		beforeHash := p.Hash
+		u := MakeMove(&p, castle)
+		UnmakeMove(&p, castle, u)
+		if p.FEN() != tc.fen || p.Hash != beforeHash {
+			t.Fatalf("make/unmake drift: %s vs %s", p.FEN(), tc.fen)
+		}
+	}
+}
+
 func TestChess960CastleOverlapMakeUnmake(t *testing.T) {
 	cases := []struct {
 		fen      string

@@ -60,6 +60,11 @@ func chess960CastleClear(p *Position, kingSq, rookSq, kingTo, rookTo Square, the
 	if IsSquareAttacked(p, kingSq, them) || IsSquareAttacked(p, kingTo, them) {
 		return false
 	}
+	// When the king already stands on its destination there is no intermediate
+	// path to walk; the default +1 step would run off the board.
+	if fileOf(kingTo) == fileOf(kingSq) {
+		return true
+	}
 	step := 1
 	if fileOf(kingTo) < fileOf(kingSq) {
 		step = -1
