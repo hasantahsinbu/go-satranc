@@ -988,12 +988,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-58
-- **Task ID / Phase:** V21-58 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-58 / 10 · **Status:** DONE
 - **Title:** Harden aspiration windows and PV reconstruction.
 - **Priority / Complexity:** Low / Medium
 - **Dependencies:** V21-57
 - **Target files:** `internal/ai/search.go`, `internal/ai/analysis.go`, `internal/ai/tempo_perspective_test.go`
 - **Audit findings:** AI-S-07, AI-S-08 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `9e6c006`
 - **Regression tests first:** 0.00 analysis stays 0.00; reconstructed PV has no repeated hash.
 - **Acceptance criteria:** exact-depth TT entries only for PV; upper bounds rejected; no fabricated tempo.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestPV|TestTempo' -count=1 -v`; harness

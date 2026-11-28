@@ -388,12 +388,10 @@ func SearchDetailedWithHistory(pos chess.Position, cfg Level, deadline time.Time
 
 // Analyze converts a search score into a White-perspective Evaluation.
 func applyTempoFallback(ev Evaluation, cfg Level, stm chess.Color) Evaluation {
-	if ev.Centipawns == 0 && ev.Mate == 0 && cfg.Weights.TempoBonus != 0 {
-		ev.Centipawns = cfg.Weights.TempoBonus
-		if stm == chess.Black {
-			ev.Centipawns = -ev.Centipawns
-		}
-	}
+	// Tempo is already applied at the leaves. Fabricating a nonzero score here
+	// would report a false advantage for a genuinely balanced position.
+	_ = cfg
+	_ = stm
 	return ev
 }
 
