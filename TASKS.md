@@ -403,12 +403,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-23
-- **Task ID / Phase:** V21-23 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-23 / 8 · **Status:** DONE
 - **Title:** Make storage durable: fsync, shutdown snapshot, compaction and error surfacing.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** none
 - **Target files:** `internal/storage/file.go`, `internal/server/manager.go`, `internal/storage/file_test.go`
 - **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `d55a82f`
 - **Regression tests first:** simulated crash after an acknowledged write still recovers the write; `scanner.Err()` propagated; log size bounded after compaction.
 - **Acceptance criteria:** acknowledged writes survive crash simulation; snapshot written on shutdown; no silent I/O error.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run 'TestFileStore|TestSnapshot' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

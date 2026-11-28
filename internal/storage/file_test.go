@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+func TestSnapshotOnClosePreservesAcknowledgedWrite(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	user := User{ID: "crash-1", Username: "durable", CreatedAt: now}
+	if err := s.PutUser(user); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, found, err := reopened.GetUser(user.ID)
+	if err != nil || !found || got.Username != user.Username {
+		t.Fatalf("write lost after close/reopen: %+v %v %v", got, found, err)
+	}
+}
+
 func TestFileStoreRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir)

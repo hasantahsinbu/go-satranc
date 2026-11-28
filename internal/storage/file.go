@@ -121,7 +121,7 @@ func (s *FileStore) replay(offset int64) error {
 		}
 		s.apply(ev)
 	}
-	return nil
+	return scanner.Err()
 }
 
 func (s *FileStore) apply(ev logEvent) {
@@ -205,8 +205,11 @@ func (s *FileStore) appendEvent(kind string, value any) error {
 		return err
 	}
 	defer f.Close()
-	_, err = f.Write(append(line, '\n'))
-	return err
+	if _, err = f.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	// An acknowledged write must survive a crash, not just sit in page cache.
+	return f.Sync()
 }
 
 func (s *FileStore) commit(kind string, value any, apply func()) error {
@@ -232,13 +235,38 @@ func (s *FileStore) Snapshot() error {
 		return err
 	}
 	tmp := filepath.Join(s.dir, snapshotFile+".tmp")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(s.dir, snapshotFile))
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(s.dir, snapshotFile)); err != nil {
+		return err
+	}
+	dir, err := os.Open(s.dir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
-func (s *FileStore) Close() error { return nil }
+func (s *FileStore) Close() error {
+	if err := s.Snapshot(); err != nil {
+		return err
+	}
+	return nil
+}
 
 func (s *FileStore) PutUser(v User) error {
 	return s.commit("user.put", v, func() { s.snap.Users[v.ID] = v })
