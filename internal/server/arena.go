@@ -1,6 +1,8 @@
 package server
 
 import (
+	crand "crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
@@ -87,10 +89,13 @@ type Arena struct {
 	Password        string
 	AllowBerserk    bool
 	HostID          string
-	kicked          map[string]bool
-	Rounds          [][]arenaRoundPair
-	RoundIndex      int
-	PlayedPairs     map[string]bool
+	// HostKey is server-issued at creation and returned only to the creator.
+	// It is never serialized into public arena state.
+	HostKey     string
+	kicked      map[string]bool
+	Rounds      [][]arenaRoundPair
+	RoundIndex  int
+	PlayedPairs map[string]bool
 }
 
 type ArenaManager struct {
@@ -133,10 +138,13 @@ type arenaSnapshot struct {
 	Password        string
 	AllowBerserk    bool
 	HostID          string
-	kicked          map[string]bool
-	Rounds          [][]arenaRoundPair
-	RoundIndex      int
-	PlayedPairs     map[string]bool
+	// HostKey is server-issued at creation and returned only to the creator.
+	// It is never serialized into public arena state.
+	HostKey     string
+	kicked      map[string]bool
+	Rounds      [][]arenaRoundPair
+	RoundIndex  int
+	PlayedPairs map[string]bool
 }
 
 // PersistAll snapshots every live arena. Caller must not hold m.mu.
@@ -170,7 +178,7 @@ func snapshotArena(a *Arena) arenaSnapshot {
 		Settings: a.Settings, MaxPlayers: a.MaxPlayers, IsPublic: a.IsPublic,
 		Players: a.Players, Pairings: a.Pairings, Status: a.Status,
 		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
-		AllowBerserk: a.AllowBerserk, HostID: a.HostID, kicked: a.kicked,
+		AllowBerserk: a.AllowBerserk, HostID: a.HostID, HostKey: a.HostKey, kicked: a.kicked,
 		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs,
 	}
 }
@@ -213,7 +221,7 @@ func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
 		Settings: snap.Settings, MaxPlayers: snap.MaxPlayers, IsPublic: snap.IsPublic,
 		Players: snap.Players, Pairings: snap.Pairings, Status: snap.Status,
 		lastPairingTime: snap.lastPairingTime, Format: snap.Format, Password: snap.Password,
-		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, kicked: snap.kicked,
+		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, HostKey: snap.HostKey, kicked: snap.kicked,
 		Rounds: snap.Rounds, RoundIndex: snap.RoundIndex, PlayedPairs: snap.PlayedPairs,
 	}
 	if a.Players == nil {
@@ -238,6 +246,28 @@ func NewArenaManager(t realtime.Transport, rooms *RoomManager) *ArenaManager {
 		rooms:     rooms,
 		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
+}
+
+// newHostKey returns a 192-bit server-issued credential. It is handed to the
+// creator once and never published in arena state or SSE payloads.
+func newHostKey() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := crand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+// authorizeHostLocked accepts only a validated session identity or the
+// server-issued host key. A body-supplied hostId is never an authority.
+func authorizeHostLocked(a *Arena, identity, hostKey string) bool {
+	if a == nil || a.HostID == "" {
+		return false
+	}
+	if identity != "" && identity == a.HostID {
+		return true
+	}
+	return hostKey != "" && hostKey == a.HostKey
 }
 
 func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
@@ -278,9 +308,24 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 	if format != "round_robin" {
 		format = "arena"
 	}
-	hostID := req.HostID
+	// ADR-AUTH-001: the host identity comes exclusively from the validated
+	// session installed by the HTTP layer, never from the request body.
+	hostID := req.HostIdentity
 	if hostID == "" {
+		// In-process callers (tests, background workers) may omit the trusted
+		// identity. The HTTP layer never does: it rejects unauthenticated
+		// creation before reaching this method.
 		hostID = req.PlayerID
+		if hostID == "" {
+			hostID = req.HostID
+		}
+		if hostID == "" {
+			hostID = "host-" + realtime.RoomID()
+		}
+	}
+	hostKey, err := newHostKey()
+	if err != nil {
+		return nil, err
 	}
 	a := &Arena{
 		ID: id, Code: code, Name: req.Name, Duration: time.Duration(req.DurationMinutes) * time.Minute,
@@ -288,7 +333,7 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 		Settings: s, MaxPlayers: req.MaxPlayers, IsPublic: req.IsPublic,
 		Players: make(map[string]*arenaPlayer), Status: "open",
 		Format: format, Password: req.Password, AllowBerserk: req.AllowBerserk,
-		HostID: hostID, kicked: make(map[string]bool),
+		HostID: hostID, HostKey: hostKey, kicked: make(map[string]bool),
 	}
 	m.mu.Lock()
 	m.arenas[id] = a
@@ -410,7 +455,13 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 	if a == nil {
 		return errors.New("tournament not found")
 	}
-	if a.HostID == "" || req.HostID == "" || req.HostID != a.HostID {
+	// req.HostID is cleared by every HTTP handler; it is only a compatibility
+	// path for in-process callers that never parse untrusted JSON.
+	identity := req.HostIdentity
+	if identity == "" {
+		identity = req.HostID
+	}
+	if !authorizeHostLocked(a, identity, req.HostKey) {
 		return ErrArenaUnauthorized
 	}
 	if req.Name != "" {
@@ -452,7 +503,11 @@ func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsReque
 		return errors.New("tournament not found")
 	}
 	m.mu.Lock()
-	if a.HostID == "" || req.HostID == "" || req.HostID != a.HostID {
+	identity := req.HostIdentity
+	if identity == "" {
+		identity = req.HostID
+	}
+	if !authorizeHostLocked(a, identity, req.HostKey) {
 		m.mu.Unlock()
 		return ErrArenaUnauthorized
 	}

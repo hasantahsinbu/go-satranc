@@ -37,7 +37,8 @@ func TestAnalyzeRejectsIllegalMove(t *testing.T) {
 func TestTournamentCreateSettingsAndActions(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	body := `{"name":"Grand Prix","format":"round_robin","variant":"atomic","durationMinutes":30,"baseSeconds":180,"incSeconds":2,"maxPlayers":8,"isPublic":true,"allowBerserk":true,"password":"secret","playerId":"host","playerName":"Host","hostId":"host"}`
+	token := issueHostSession(t, mgr, "host")
+	body := `{"name":"Grand Prix","format":"round_robin","variant":"atomic","durationMinutes":30,"baseSeconds":180,"incSeconds":2,"maxPlayers":8,"isPublic":true,"allowBerserk":true,"password":"secret","playerId":"host","playerName":"Host","sessionToken":"` + token + `"}`
 	rec := postJSON(t, h, "/api/tournaments", body)
 	var resp ArenaResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
@@ -47,7 +48,7 @@ func TestTournamentCreateSettingsAndActions(t *testing.T) {
 		t.Fatalf("bad tournament: %+v", resp)
 	}
 	id := resp.ID
-	rec = postJSON(t, h, "/api/tournaments/"+id+"/settings", `{"name":"Renamed","allowBerserk":false,"hostId":"host","variant":"koth"}`)
+	rec = postJSON(t, h, "/api/tournaments/"+id+"/settings", `{"name":"Renamed","allowBerserk":false,"hostKey":"`+resp.HostKey+`","variant":"koth"}`)
 	var updated ArenaResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
@@ -55,14 +56,14 @@ func TestTournamentCreateSettingsAndActions(t *testing.T) {
 	if !updated.OK || updated.State.Name != "Renamed" || updated.State.AllowBerserk || updated.State.Variant != "koth" {
 		t.Fatalf("bad settings update: %+v", updated)
 	}
-	rec = postJSON(t, h, "/api/tournaments/"+id+"/start", `{"hostId":"host"}`)
+	rec = postJSON(t, h, "/api/tournaments/"+id+"/start", `{"hostKey":"`+resp.HostKey+`"}`)
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
 	if !resp.OK || resp.State.Status != "running" {
 		t.Fatalf("start failed: %+v", resp)
 	}
-	rec = postJSON(t, h, "/api/tournaments/"+id+"/end", `{"hostId":"host"}`)
+	rec = postJSON(t, h, "/api/tournaments/"+id+"/end", `{"hostKey":"`+resp.HostKey+`"}`)
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,8 @@ func TestTournamentCreateSettingsAndActions(t *testing.T) {
 func TestTournamentPasswordJoin(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	rec := postJSON(t, h, "/api/tournaments", `{"name":"Pw","password":"secret","playerId":"host","hostId":"host","durationMinutes":15,"baseSeconds":180,"maxPlayers":4}`)
+	token := issueHostSession(t, mgr, "host")
+	rec := postJSON(t, h, "/api/tournaments", `{"name":"Pw","password":"secret","playerId":"host","sessionToken":"`+token+`","durationMinutes":15,"baseSeconds":180,"maxPlayers":4}`)
 	var created ArenaResponse
 	json.Unmarshal(rec.Body.Bytes(), &created)
 	bad := postJSON(t, h, "/api/arena/join", `{"code":"`+created.Code+`","playerId":"p2","password":"wrong"}`)

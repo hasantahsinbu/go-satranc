@@ -12,7 +12,8 @@ import (
 func TestArenaPairingEventDoesNotLeakTokens(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
-	created := postJSON(t, h, "/api/tournaments", `{"name":"NoLeak","durationMinutes":15,"baseSeconds":180,"maxPlayers":4,"isPublic":true,"playerId":"host","playerName":"Host","hostId":"host"}`)
+	token := issueHostSession(t, mgr, "host")
+	created := postJSON(t, h, "/api/tournaments", `{"name":"NoLeak","durationMinutes":15,"baseSeconds":180,"maxPlayers":4,"isPublic":true,"playerId":"host","playerName":"Host","sessionToken":"`+token+`"}`)
 	var resp ArenaResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &resp); err != nil || !resp.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())

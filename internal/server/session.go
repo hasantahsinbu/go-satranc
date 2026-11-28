@@ -114,6 +114,26 @@ func (sm *SessionManager) AuthorizeSeat(room *Room, clientID, token string) bool
 	return false
 }
 
+// SetSessionManager injects the credential validator. Test managers without a
+// durable store use an in-memory manager; production replaces it in SetStore.
+func (m *Manager) SetSessionManager(sm *SessionManager) { m.sessions = sm }
+
+// IdentityFromToken resolves a validated token to the server-issued identity
+// bound at login. An empty result means the caller is unauthenticated.
+func IdentityFromToken(sm *SessionManager, token string) string {
+	if sm == nil || token == "" {
+		return ""
+	}
+	sess, ok := sm.Validate(token)
+	if !ok {
+		return ""
+	}
+	if sess.UserID != "" {
+		return sess.UserID
+	}
+	return sess.GuestID
+}
+
 // HostIDForSession is a stable identifier for the host seat.
 func (room *Room) HostIDForSession() string {
 	if room.Host == nil {

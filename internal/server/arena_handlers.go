@@ -9,12 +9,37 @@ import (
 	"time"
 )
 
+// arenaHostIdentity resolves the caller's server-issued identity from a body
+// token or the session cookie. Body hostId values are deliberately ignored.
+func arenaHostIdentity(r *http.Request, mgr *Manager, token string) string {
+	if token == "" {
+		if cookie, err := r.Cookie(sessionCookieName); err == nil {
+			token = cookie.Value
+		}
+	}
+	return IdentityFromToken(mgr.Sessions(), token)
+}
+
+func requireHostIdentity(w http.ResponseWriter, r *http.Request, mgr *Manager, token string) (string, bool) {
+	identity := arenaHostIdentity(r, mgr, token)
+	if identity == "" {
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "authentication required"})
+		return "", false
+	}
+	return identity, true
+}
+
 func handleArenaCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req ArenaRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
+	identity, ok := requireHostIdentity(w, r, mgr, req.SessionToken)
+	if !ok {
+		return
+	}
+	req.HostIdentity, req.HostID = identity, ""
 	a, err := mgr.Arenas().Create(req)
 	if err != nil {
 		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
@@ -30,7 +55,7 @@ func handleArenaCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		state, _ = mgr.Arenas().State(a.ID)
 		state.InviteURL = "/?arena=" + a.Code
 	}
-	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, State: &state})
 }
 
 func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -136,6 +161,11 @@ func handleTournamentCreate(w http.ResponseWriter, r *http.Request, mgr *Manager
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
+	identity, ok := requireHostIdentity(w, r, mgr, req.SessionToken)
+	if !ok {
+		return
+	}
+	req.HostIdentity, req.HostID = identity, ""
 	req.IsPublic = true
 	a, err := mgr.Arenas().Create(req)
 	if err != nil {
@@ -152,7 +182,7 @@ func handleTournamentCreate(w http.ResponseWriter, r *http.Request, mgr *Manager
 		state, _ = mgr.Arenas().State(a.ID)
 		state.InviteURL = "/?arena=" + a.Code
 	}
-	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, State: &state})
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, State: &state})
 }
 
 func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -162,6 +192,7 @@ func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manag
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
+	req.HostIdentity, req.HostID = arenaHostIdentity(r, mgr, req.SessionToken), ""
 	if err := mgr.Arenas().UpdateSettings(id, req); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrArenaUnauthorized) {
@@ -189,6 +220,7 @@ func handleTournamentAction(w http.ResponseWriter, r *http.Request, mgr *Manager
 	if req.Action == "" {
 		req.Action = parts[1]
 	}
+	req.HostIdentity, req.HostID = arenaHostIdentity(r, mgr, req.SessionToken), ""
 	if err := mgr.Arenas().HostAction(parts[0], req); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrArenaUnauthorized) {

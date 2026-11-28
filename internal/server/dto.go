@@ -161,8 +161,8 @@ type SpectateResponse struct {
 }
 
 type PuzzleRandomResponse struct {
-	OK     bool      `json:"ok"`
-	Error  string    `json:"error,omitempty"`
+	OK     bool       `json:"ok"`
+	Error  string     `json:"error,omitempty"`
 	Puzzle *ai.Puzzle `json:"puzzle,omitempty"`
 }
 
@@ -200,7 +200,11 @@ type ArenaRequest struct {
 	Format           string `json:"format"`
 	Password         string `json:"password"`
 	AllowBerserk     bool   `json:"allowBerserk"`
-	HostID           string `json:"hostId"`
+	// HostID is retained only for wire compatibility; it is never trusted.
+	HostID string `json:"hostId,omitempty"`
+	// SessionToken authenticates the creator; HostIdentity is server-populated.
+	SessionToken string `json:"sessionToken,omitempty"`
+	HostIdentity string `json:"-"`
 }
 
 type TournamentSettingsRequest struct {
@@ -213,7 +217,11 @@ type TournamentSettingsRequest struct {
 	BaseSeconds  int    `json:"baseSeconds"`
 	IncSeconds   int    `json:"incSeconds"`
 	Variant      string `json:"variant"`
-	HostID       string `json:"hostId"`
+	// HostID is never an authority; hostKey or a validated session is.
+	HostID       string `json:"hostId,omitempty"`
+	HostKey      string `json:"hostKey,omitempty"`
+	SessionToken string `json:"sessionToken,omitempty"`
+	HostIdentity string `json:"-"`
 	PlayerID     string `json:"playerId"`
 	Action       string `json:"action"`
 	Target       string `json:"target"`
@@ -252,18 +260,20 @@ type ArenaStateJSON struct {
 	Format       string             `json:"format,omitempty"`
 	AllowBerserk bool               `json:"allowBerserk,omitempty"`
 	HasPassword  bool               `json:"hasPassword,omitempty"`
-	HostID       string             `json:"hostId,omitempty"`
-	BaseSeconds  int                `json:"baseSeconds,omitempty"`
-	IncSeconds   int                `json:"incSeconds,omitempty"`
+	// HostID and the host key are deliberately absent from public state.
+	HostID      string `json:"-"`
+	BaseSeconds int    `json:"baseSeconds,omitempty"`
+	IncSeconds  int    `json:"incSeconds,omitempty"`
 }
 
 type ArenaResponse struct {
-	OK     bool             `json:"ok"`
-	Error  string           `json:"error,omitempty"`
-	ID     string           `json:"id,omitempty"`
-	Code   string           `json:"code,omitempty"`
-	State  *ArenaStateJSON  `json:"state,omitempty"`
-	Arenas []ArenaStateJSON `json:"arenas,omitempty"`
+	OK      bool             `json:"ok"`
+	Error   string           `json:"error,omitempty"`
+	ID      string           `json:"id,omitempty"`
+	Code    string           `json:"code,omitempty"`
+	HostKey string           `json:"hostKey,omitempty"`
+	State   *ArenaStateJSON  `json:"state,omitempty"`
+	Arenas  []ArenaStateJSON `json:"arenas,omitempty"`
 }
 
 type ArenaSeatResponse struct {

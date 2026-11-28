@@ -63,12 +63,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-03
-- **Task ID / Phase:** V21-03 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-03 / 8 · **Status:** DONE
 - **Title:** Bind tournament host role to a server-issued authenticated identity.
 - **Priority / Complexity:** Critical / Large
 - **Dependencies:** none (ADR-AUTH-001 decision required before implementation)
 - **Target files:** `internal/server/arena.go`, `internal/server/arena_handlers.go`, `internal/server/session.go`, `internal/server/arena_authz_test.go`, `internal/server/dto.go`
 - **Audit findings:** SEC-01 (CONFIRMED), BE-01 (SOURCE-VERIFIED)
+- **Evidence / Commit:** CONFIRMED · `2f9bb9c`
 - **Regression tests first:** create with session token; missing/forged/foreign token → 403; public state must not contain a usable host credential; empty `hostId` rejected.
 - **Acceptance criteria:** the reproduction from SEC-01 returns 403 for both attacker IDs; legitimate session host still succeeds; existing UI flow updated.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestTournamentHost|TestArenaSeat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`

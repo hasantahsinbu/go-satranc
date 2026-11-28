@@ -2287,7 +2287,7 @@
   // -------------------------------------------------------------------------
   // Mini Arena tournaments
   // -------------------------------------------------------------------------
-  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null;
+  let arenaState=null, arenaId=null, arenaCode=null, arenaStream=null, arenaRoomId=null, arenaHostKey='';
   function arenaPlayerId(){
     let id=safeStorageGet('satranc-arena-id');
     if(!id){ id='p-'+Math.random().toString(36).slice(2,10); safeStorageSet('satranc-arena-id',id); }
@@ -2311,7 +2311,7 @@
     pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
       .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
     $('arenaLive').hidden=false;
-    const isHost=st.hostId===me;
+    const isHost=!!arenaHostKey||st.hostId===me;
     $('arenaHostControls').hidden=!isHost;
     $('arenaKickRow').hidden=!isHost;
     const sel=$('arenaKickPlayer');
@@ -2350,10 +2350,10 @@
       variant:$('arenaVariant').value,maxPlayers:parseInt($('arenaMaxPlayers').value,10)||8,
       isPublic:true,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim(),
       format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
-      allowBerserk:$('tournamentBerserk').checked,hostId:arenaPlayerId()
+      allowBerserk:$('tournamentBerserk').checked
     });
     if(!d.ok||d.error){ toast(d.error||'Could not create arena'); return; }
-    arenaId=d.id; arenaCode=d.code;
+    arenaId=d.id; arenaCode=d.code; arenaHostKey=d.hostKey||'';
     renderArenaState(d.state);
     connectArenaStream(d.id);
     toast('Arena created: '+d.code);
@@ -2363,7 +2363,7 @@
     if(!code){ toast('Enter an arena code'); return; }
     const d=await api('/api/arena/join',{code:code,playerId:arenaPlayerId(),playerName:$('arenaPlayerName').value.trim()});
     if(!d.ok||d.error){ toast(d.error||'Could not join arena'); return; }
-    arenaId=d.id; arenaCode=d.code;
+    arenaId=d.id; arenaCode=d.code; arenaHostKey='';
     renderArenaState(d.state);
     connectArenaStream(d.id);
     toast('Joined arena '+d.code);
@@ -2398,7 +2398,7 @@
   async function leaveArena(){
     if(arenaId) await api('/api/arenas/'+encodeURIComponent(arenaId)+'/leave',{playerId:arenaPlayerId()});
     if(arenaStream){ arenaStream.close(); arenaStream=null; }
-    arenaState=null; arenaId=null; arenaCode=null;
+    arenaState=null; arenaId=null; arenaCode=null; arenaHostKey='';
     $('arenaLive').hidden=true;
     refreshArenaList();
   }
@@ -2878,7 +2878,7 @@
   async function tournamentHostAction(action,target){
     if(!arenaId) return;
     const d=await api('/api/tournaments/'+encodeURIComponent(arenaId)+'/'+action,{
-      action:action,target:target||'',hostId:arenaPlayerId()
+      action:action,target:target||'',hostKey:arenaHostKey
     });
     if(!d.ok||d.error){ toast(d.error||'Action failed'); return; }
     if(d.state) renderArenaState(d.state);
@@ -2894,7 +2894,7 @@
       format:$('tournamentFormat').value,password:$('tournamentPassword').value.trim(),
       allowBerserk:$('tournamentBerserk').checked,baseSeconds:tc.baseSeconds,
       incSeconds:tc.incrementSeconds,variant:$('arenaVariant').value,
-      hostId:arenaPlayerId(),playerId:arenaPlayerId()
+      hostKey:arenaHostKey,playerId:arenaPlayerId()
     });
     if(!d.ok||d.error){ toast(d.error||'Settings failed'); return; }
     if(d.state) renderArenaState(d.state);
