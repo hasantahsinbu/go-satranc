@@ -453,12 +453,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-26
-- **Task ID / Phase:** V21-26 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-26 / 8 · **Status:** DONE
 - **Title:** Harden service-worker cache installation, versioning and offline fallback.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `web/sw.js`, `web.go`, `main.go`, `main_test.go`
 - **Audit findings:** FE-04, FE-16, FE-17, FE-18 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `3dbece3`
 - **Regression tests first:** failed manifest fetch must not change `CACHE` or delete a valid cache; `/` and dynamic assets in the versioned list; dead stubs absent.
 - **Acceptance criteria:** old caches removed only after successful precache; explicit offline fallback; private API responses never cached.
 - **Validation commands:** `node --check web/sw.js`; `node` SW VM test (NEW inline in `scripts/`); `CGO_ENABLED=0 go test . -run TestAssetManifest -count=1 -v`

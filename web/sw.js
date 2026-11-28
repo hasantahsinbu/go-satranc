@@ -1,25 +1,35 @@
 let CACHE='go-satranc-legacy';
-let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/shared.css','/shared.js','/analysis.js','/puzzles.js','/editor.js','/settings.js','/endgame.js','/manifest.json','/sw.js','/puzzles.json'];
+let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/shared.css','/shared.js','/shared-shell.js','/analysis.js','/endgame.js','/account.js','/core/dom.js','/board/render.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
   e.waitUntil((async()=>{
+    let cacheName=CACHE, assets=PRECACHE.slice(), manifestOk=false;
     try{
       const r=await fetch('/assets-manifest.json',{cache:'no-store'});
       if(r.ok){
         const m=await r.json();
-        if(m.hash) CACHE='go-satranc-'+m.hash;
-        if(Array.isArray(m.assets)&&m.assets.length) PRECACHE=m.assets;
+        if(m.hash) cacheName='go-satranc-'+m.hash;
+        if(Array.isArray(m.assets)&&m.assets.length) assets=m.assets;
+        manifestOk=true;
       }
     }catch(err){}
-    const c=await caches.open(CACHE);
-    await Promise.allSettled(PRECACHE.map(async u=>{
+    const c=await caches.open(cacheName);
+    const results=await Promise.allSettled(assets.map(async u=>{
       const r=await fetch(u,{cache:'no-store'});
       if(r&&r.ok&&r.type==='basic') await c.put(u,r.clone());
     }));
+    // Only commit the new cache name once the precache actually succeeded.
+    // A failed update must never delete a previously valid offline cache.
+    if(manifestOk||results.some(r=>r.status==='fulfilled')){
+      CACHE=cacheName; PRECACHE=assets;
+    }
     await self.skipWaiting();
   })());
 });
 self.addEventListener('activate',e=>{e.waitUntil(Promise.all([
-  caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('go-satranc-')&&k!==CACHE).map(k=>caches.delete(k)))),
+  // Never prune while still on the legacy name: an interrupted update must
+  // leave the last good offline cache in place.
+  CACHE==='go-satranc-legacy' ? Promise.resolve() :
+    caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('go-satranc-')&&k!==CACHE).map(k=>caches.delete(k)))),
   self.clients.claim()
 ]));});
 function safePut(c,key,resp){
