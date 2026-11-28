@@ -72,6 +72,14 @@ func (q *Queue) Add(p Player) {
 	q.mu.Unlock()
 }
 
+// Has reports whether a player id is already in the queue.
+func (q *Queue) Has(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, ok := q.players[id]
+	return ok
+}
+
 // Remove cancels a search. It reports whether a player was removed.
 func (q *Queue) Remove(id string) bool {
 	q.mu.Lock()

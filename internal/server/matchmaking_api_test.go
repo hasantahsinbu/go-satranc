@@ -2,8 +2,27 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 )
+
+func TestMatchmakingRejectsInvalidTokenAndDuplicateIdentity(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	mgr.SetSessionManager(NewSessionManager(nil))
+	h := APIHandler(mgr)
+	bad := postJSON(t, h, "/api/matchmaking/join", `{"clientId":"alice","token":"forged","variant":"standard","timeControl":"3+0"}`)
+	if bad.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid token join = %d %s, want 401", bad.Code, bad.Body.String())
+	}
+	first := postJSON(t, h, "/api/matchmaking/join", `{"clientId":"alice","variant":"standard","timeControl":"3+0"}`)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first join = %d %s", first.Code, first.Body.String())
+	}
+	dup := postJSON(t, h, "/api/matchmaking/join", `{"clientId":"alice","variant":"standard","timeControl":"5+0"}`)
+	if dup.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate join = %d %s, want 400", dup.Code, dup.Body.String())
+	}
+}
 
 func TestMatchmakingAPIJoinsAndPairsPlayers(t *testing.T) {
 	srv, mgr, store := authServer(t, t.TempDir())

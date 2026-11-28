@@ -63,7 +63,10 @@ type RoomManager struct {
 	publishMu  sync.Mutex // serialises snapshot+publish so seq order matches state order
 	onGameOver func(room *Room, result chess.Result)
 	sessions   *SessionManager
+	giftAt     map[string]time.Time
 }
+
+const giftCooldown = 10 * time.Second
 
 func (m *RoomManager) SetSessionManager(sm *SessionManager) {
 	m.mu.Lock()
@@ -72,7 +75,7 @@ func (m *RoomManager) SetSessionManager(sm *SessionManager) {
 }
 
 func NewRoomManager(t realtime.Transport) *RoomManager {
-	return &RoomManager{rooms: make(map[string]*Room), transport: t}
+	return &RoomManager{rooms: make(map[string]*Room), transport: t, giftAt: make(map[string]time.Time)}
 }
 
 func (m *RoomManager) SetGameOverHook(fn func(room *Room, result chess.Result)) {

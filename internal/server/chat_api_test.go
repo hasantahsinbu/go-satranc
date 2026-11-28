@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -14,15 +15,17 @@ func TestChatEndpointRateLimit(t *testing.T) {
 	h := APIHandler(mgr)
 	settings := Settings{TimeControl: "3+0", BaseSeconds: 180}
 	room, hostID := mgr.Rooms().CreateWithVisibility(settings, chess.White, true)
+	credential := room.Host.Token
+	_ = hostID
 	for i := 0; i < 5; i++ {
-		rec := postJSON(t, h, "/api/rooms/"+room.ID+"/chat", `{"clientId":"`+hostID+`","text":"hi"}`)
+		rec := postJSON(t, h, "/api/rooms/"+room.ID+"/chat", `{"clientId":"`+credential+`","text":"hi"}`)
 		var resp ChatBroadcast
 		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 		if !resp.OK {
 			t.Fatalf("message %d rejected: %s", i, resp.Error)
 		}
 	}
-	rec := postJSON(t, h, "/api/rooms/"+room.ID+"/chat", `{"clientId":"`+hostID+`","text":"hi"}`)
+	rec := postJSON(t, h, "/api/rooms/"+room.ID+"/chat", `{"clientId":"`+credential+`","text":"hi"}`)
 	var resp ChatBroadcast
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.OK {
@@ -50,8 +53,8 @@ func TestChatLimiterSweep(t *testing.T) {
 func TestChatSuccessResponseHasNoEmptyFields(t *testing.T) {
 	rec := postJSON(t, APIHandler(NewManagerWithConfig("internal", "")), "/api/rooms/missing/chat",
 		`{"clientId":"x","text":"hi"}`)
-	if rec.Code != 400 {
-		t.Fatalf("expected 400, got %d", rec.Code)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rec.Code)
 	}
 	if strings.Contains(rec.Body.String(), `"from"`) || strings.Contains(rec.Body.String(), `"role"`) {
 		t.Fatalf("error response leaked empty chat fields: %s", rec.Body.String())
@@ -62,8 +65,8 @@ func TestGiftTimeRequiresActiveRoom(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
 	settings := Settings{TimeControl: "3+0", BaseSeconds: 180}
-	room, hostID := mgr.Rooms().CreateWithVisibility(settings, chess.White, false)
-	rec := postJSON(t, h, "/api/rooms/"+room.ID+"/gift-time", `{"clientId":"`+hostID+`"}`)
+	room, _ := mgr.Rooms().CreateWithVisibility(settings, chess.White, false)
+	rec := postJSON(t, h, "/api/rooms/"+room.ID+"/gift-time", `{"clientId":"`+room.Host.Token+`"}`)
 	var resp APIError
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.Error == "" {

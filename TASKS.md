@@ -369,12 +369,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-21
-- **Task ID / Phase:** V21-21 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-21 / 8 · **Status:** DONE
 - **Title:** Require validated identity for matchmaking, berserk, chat and gifts.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-03
 - **Target files:** `internal/server/matchmaking.go`, `internal/server/berserk.go`, `internal/server/chat_handlers.go`, `internal/server/room.go`, `internal/matchmaking/queue.go`, related `*_test.go`
 - **Audit findings:** BE-06, BE-07, BE-08 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `e028e2a`
 - **Regression tests first:** invalid token 401; spoofed colour rejected; duplicate queue ID not overwritten; gift cooldown enforced.
 - **Acceptance criteria:** all state-changing calls use a server-validated seat/session; match deliveries bound to the winner.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/matchmaking -run 'TestMatchmaking|TestBerserk|TestChat' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

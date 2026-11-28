@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,11 +39,21 @@ func matchmakingControl(c string) string {
 	return c
 }
 
+// invalidMatchToken reports a supplied but unusable credential: it must never
+// silently fall back to a client-controlled id.
+func invalidMatchToken(mgr *Manager, req MatchmakingRequest) bool {
+	return req.Token != "" && IdentityFromToken(mgr.Sessions(), req.Token) == ""
+}
+
 func (s *MatchmakingService) identity(mgr *Manager, req MatchmakingRequest) (string, float64) {
-	if mgr.Sessions() != nil && req.Token != "" {
+	if req.Token != "" {
+		if mgr.Sessions() == nil {
+			return "", 1500
+		}
 		if sess, ok := mgr.Sessions().Validate(req.Token); ok && sess.UserID != "" {
 			return sess.UserID, mgr.Ratings().Get(sess.UserID, matchmakingVariant(req.Variant)).Rating
 		}
+		return "", 1500
 	}
 	id := strings.TrimSpace(req.ClientID)
 	if id == "" {
@@ -55,6 +66,9 @@ func (s *MatchmakingService) join(mgr *Manager, req MatchmakingRequest) (bool, e
 	id, rating := s.identity(mgr, req)
 	if id == "" {
 		return false, errInvalidAccount
+	}
+	if s.queue.Has(id) {
+		return false, errors.New("already queued")
 	}
 	s.queue.Add(matchmaking.Player{
 		ID: id, ClientID: req.ClientID, Variant: matchmakingVariant(req.Variant),
@@ -118,6 +132,10 @@ func handleMatchmakingJoin(w http.ResponseWriter, r *http.Request, mgr *Manager)
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
 		return
 	}
+	if invalidMatchToken(mgr, req) {
+		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
+		return
+	}
 	queued, err := mgr.Matchmaking().join(mgr, req)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "player identity required"})
@@ -135,6 +153,10 @@ func handleMatchmakingLeave(w http.ResponseWriter, r *http.Request, mgr *Manager
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
 		return
 	}
+	if invalidMatchToken(mgr, req) {
+		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
+		return
+	}
 	mgr.Matchmaking().leave(mgr, req)
 	writeJSON(w, http.StatusOK, MatchmakingResponse{OK: true})
 }
@@ -146,6 +168,10 @@ func handleMatchmakingPoll(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	var req MatchmakingRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
+		return
+	}
+	if invalidMatchToken(mgr, req) {
+		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
 		return
 	}
 	id, _ := mgr.Matchmaking().identity(mgr, req)

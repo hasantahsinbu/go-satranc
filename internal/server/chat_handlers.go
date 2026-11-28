@@ -122,6 +122,14 @@ func (m *RoomManager) GiftTime(roomID, clientID string) error {
 	if !ok {
 		return errors.New("room not found")
 	}
+	m.mu.Lock()
+	now := time.Now()
+	if last, ok := m.giftAt[clientID]; ok && now.Sub(last) < giftCooldown {
+		m.mu.Unlock()
+		return errors.New("gift cooldown active")
+	}
+	m.giftAt[clientID] = now
+	m.mu.Unlock()
 	room.mu.Lock()
 	seat := seatOfLocked(room, clientID)
 	if seat == nil {
@@ -161,6 +169,10 @@ func handleChat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ChatBroadcast{Error: "invalid JSON"})
 		return
 	}
+	if err := requireRoomCredential(mgr, roomID, req.ClientID, req.SessionToken); err != nil {
+		writeJSON(w, http.StatusForbidden, ChatBroadcast{Error: err.Error()})
+		return
+	}
 	msg, err := mgr.Rooms().Chat(roomID, req.ClientID, req.Text, req.Emoji)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, ChatBroadcast{Error: err.Error()})
@@ -174,6 +186,10 @@ func handleGiftTime(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req GiftTimeRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	if err := requireRoomCredential(mgr, roomID, req.ClientID, req.SessionToken); err != nil {
+		writeJSON(w, http.StatusForbidden, APIError{Error: err.Error()})
 		return
 	}
 	if err := mgr.Rooms().GiftTime(roomID, req.ClientID); err != nil {

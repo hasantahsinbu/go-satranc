@@ -344,10 +344,11 @@ type ArenaSeatResponse struct {
 }
 
 type ChatRequest struct {
-	RoomID   string `json:"roomId"`
-	ClientID string `json:"clientId"`
-	Text     string `json:"text"`
-	Emoji    string `json:"emoji"`
+	RoomID       string `json:"roomId"`
+	ClientID     string `json:"clientId"`
+	Text         string `json:"text"`
+	Emoji        string `json:"emoji"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type ChatBroadcast struct {
@@ -361,8 +362,9 @@ type ChatBroadcast struct {
 }
 
 type GiftTimeRequest struct {
-	RoomID   string `json:"roomId"`
-	ClientID string `json:"clientId"`
+	RoomID       string `json:"roomId"`
+	ClientID     string `json:"clientId"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type ValidateFENRequest struct {
