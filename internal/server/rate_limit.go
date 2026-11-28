@@ -14,11 +14,14 @@ const (
 	apiStrictIPLimit   = 30
 	apiNormalCredLimit = 120
 	apiStrictCredLimit = 30
+	maxRateBuckets     = 4096
+	maxRateKeyLen      = 128
 )
 
 type rateWindow struct {
-	start time.Time
-	count int
+	start    time.Time
+	lastSeen time.Time
+	count    int
 }
 
 type apiRateLimiter struct {
@@ -84,11 +87,31 @@ func (l *apiRateLimiter) allow(ip, credential string, strict bool) bool {
 }
 
 func (l *apiRateLimiter) allowKey(key string, limit int, now time.Time) bool {
+	if len(key) > maxRateKeyLen {
+		key = key[:maxRateKeyLen]
+	}
+	// Sweep expired windows first; then evict the least-recently-seen bucket.
+	for k, b := range l.buckets {
+		if now.Sub(b.start) >= apiRateWindow {
+			delete(l.buckets, k)
+		}
+	}
 	b := l.buckets[key]
-	if b == nil || now.Sub(b.start) >= apiRateWindow {
+	if b == nil {
+		if len(l.buckets) >= maxRateBuckets {
+			var oldest string
+			var oldestAt time.Time
+			for k, item := range l.buckets {
+				if oldest == "" || item.lastSeen.Before(oldestAt) {
+					oldest, oldestAt = k, item.lastSeen
+				}
+			}
+			delete(l.buckets, oldest)
+		}
 		b = &rateWindow{start: now}
 		l.buckets[key] = b
 	}
+	b.lastSeen = now
 	if b.count >= limit {
 		return false
 	}

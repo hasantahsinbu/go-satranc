@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strconv"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -27,6 +28,27 @@ func rateGetRequest(h http.Handler, ip, credential, path string) int {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec.Code
+}
+
+func TestAPIRateLimiterBucketCountIsBounded(t *testing.T) {
+	l := newAPIRateLimiter()
+	for i := 0; i < 10000; i++ {
+		l.allow("192.0.2.99", "client:"+strconv.Itoa(i), false)
+	}
+	if len(l.buckets) > maxRateBuckets {
+		t.Fatalf("bucket count = %d, want <= %d", len(l.buckets), maxRateBuckets)
+	}
+	l.mu.Lock()
+	longKey := ""
+	for key := range l.buckets {
+		if len(key) > len(longKey) {
+			longKey = key
+		}
+	}
+	l.mu.Unlock()
+	if len(longKey) > maxRateKeyLen {
+		t.Fatalf("key length = %d, want <= %d", len(longKey), maxRateKeyLen)
+	}
 }
 
 func TestAPIRateLimiterTiersHaveIndependentBuckets(t *testing.T) {

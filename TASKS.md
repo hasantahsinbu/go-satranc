@@ -165,12 +165,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-09
-- **Task ID / Phase:** V21-09 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-09 / 8 · **Status:** DONE
 - **Title:** Bound rate-limiter bucket map cardinality and lifetime.
 - **Priority / Complexity:** High / Small
 - **Dependencies:** none
 - **Target files:** `internal/server/rate_limit.go`, `internal/server/rate_limit_test.go`
 - **Audit findings:** BE-09 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `45e1a48`
 - **Regression tests first:** 10,000 unique credentials → bucket count below a fixed cap; expired keys removed.
 - **Acceptance criteria:** map size bounded; key length capped; eviction deterministic.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestRateLimit' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
