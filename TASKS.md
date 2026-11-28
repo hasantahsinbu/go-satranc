@@ -267,12 +267,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-15
-- **Task ID / Phase:** V21-15 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-15 / 8 · **Status:** DONE
 - **Title:** Represent a double-king atomic explosion as a draw terminal.
 - **Priority / Complexity:** High / Small
 - **Dependencies:** V21-14
 - **Target files:** `internal/chess/atomic.go`, `internal/chess/variant.go`, `internal/server/game.go`, `internal/chess/atomic_draw_test.go` (NEW)
 - **Audit findings:** CH-03 (SUSPECTED reachability, source-verified outcome defect)
+- **Evidence / Commit:** SOURCE-VERIFIED · `af02902`
 - **Regression tests first:** direct `applyAtomic` with both kings in the blast → draw, not a win.
 - **Acceptance criteria:** `VariantWinner` can express a draw; server records `draw` reason; no false decisive result.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess ./internal/server -run 'TestAtomicDraw' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

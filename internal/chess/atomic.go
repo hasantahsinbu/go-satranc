@@ -39,17 +39,31 @@ func applyAtomic(p *Position, m Move, us Color) ([]explodedCell, Color) {
 	}
 	cleared := atomicExplode(p, m.To)
 	opponent := us.Opponent()
+	first := Color(0)
 	for _, cell := range cleared {
-		if cell.piece == makePiece(King, us) {
-			p.KingSq[colorIndex(us)] = NoSquare
-			return cleared, us
-		}
-		if cell.piece == makePiece(King, opponent) {
-			p.KingSq[colorIndex(opponent)] = NoSquare
-			return cleared, opponent
+		if cell.piece == makePiece(King, us) || cell.piece == makePiece(King, opponent) {
+			kingColor := us
+			if cell.piece == makePiece(King, opponent) {
+				kingColor = opponent
+			}
+			p.KingSq[colorIndex(kingColor)] = NoSquare
+			if first == 0 {
+				first = kingColor
+			}
 		}
 	}
+	if AtomicDraw(p) {
+		return cleared, 0 // both kings exploded: a draw, not a win
+	}
+	if first != 0 {
+		return cleared, first
+	}
 	return cleared, 0
+}
+
+// AtomicDraw reports an explosion that removed both kings.
+func AtomicDraw(p *Position) bool {
+	return p.IsAtomic() && !p.KingSq[0].valid() && !p.KingSq[1].valid()
 }
 
 // restoreAtomic reinstates squares cleared by an atomic explosion.
@@ -61,7 +75,7 @@ func restoreAtomic(p *Position, cells []explodedCell) {
 
 // AtomicWinner reports a king exploded by an atomic capture, if any.
 func AtomicWinner(p *Position) Color {
-	if !p.IsAtomic() {
+	if !p.IsAtomic() || AtomicDraw(p) {
 		return 0
 	}
 	if !p.KingSq[0].valid() {

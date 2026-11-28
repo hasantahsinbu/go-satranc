@@ -325,6 +325,10 @@ func (g *Game) checkGameEnd() {
 		g.finish(chess.Win(winner, "three checks"))
 		return
 	}
+	if chess.AtomicDraw(&g.pos) {
+		g.finish(chess.Draw("atomic double explosion"))
+		return
+	}
 	if winner := chess.AtomicWinner(&g.pos); winner != 0 {
 		g.finish(chess.Win(winner, "king exploded"))
 		return

@@ -189,9 +189,10 @@ func GenerateLegalMoves(p *Position) []Move {
 			safe = false // a move exploding one's own king is illegal
 		}
 		if p.IsAtomic() {
-			// Exploding the enemy king wins immediately, even when the mover
-			// would otherwise remain in check. Self-explosion stays illegal.
-			if u.kingExploded == p.STM {
+			// A blast containing both kings is a legal drawing resource.
+			if AtomicDraw(p) {
+				safe = true
+			} else if u.kingExploded == p.STM {
 				safe = true
 			} else if u.kingExploded == us {
 				safe = false
