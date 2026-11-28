@@ -622,12 +622,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-36
-- **Task ID / Phase:** V21-36 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-36 / 8 · **Status:** DONE
 - **Title:** Make GET paths read-only, bound eval cache and inject process globals per manager.
 - **Priority / Complexity:** Low / Medium
 - **Dependencies:** V21-24
 - **Target files:** `internal/server/game.go`, `internal/server/handlers.go`, `internal/server/evaluator.go`, `internal/server/chat_handlers.go`, `internal/realtime/realtime.go`, `internal/server/manager.go`, related tests
 - **Audit findings:** BE-19, BE-20 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `0aed4af`
 - **Regression tests first:** GET `/api/state` and `/api/pgn` do not change clock/activity; two `Manager` instances have independent globals; evaluator can restart after shutdown.
 - **Acceptance criteria:** no process-global mutable state shared across managers; bounded eval cache.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestReadOnlyGet|TestManagerIsolation' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

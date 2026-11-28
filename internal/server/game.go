@@ -497,6 +497,15 @@ func (g *Game) maybeStartAI() {
 	}()
 }
 
+// stateReadOnlyLocked projects state without charging clocks or touching
+// activity. GET handlers must not mutate authoritative game state.
+func (g *Game) stateReadOnlyLocked(viewer chess.Color) GameState {
+	activity, clock := g.LastActivityAt, g.clock
+	st := g.stateForLocked(viewer)
+	g.LastActivityAt, g.clock = activity, clock
+	return st
+}
+
 // stateLocked builds the JSON state for the game's human player.
 // The caller must hold g.mu.
 func (g *Game) stateLocked() GameState {

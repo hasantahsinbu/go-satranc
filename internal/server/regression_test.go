@@ -3,12 +3,33 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
 )
+
+func TestGetStateDoesNotMutateGame(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	g, id := mgr.Create(Settings{TimeControl: "3+0", BaseSeconds: 180, Side: "white", Difficulty: "easy"})
+	g.mu.Lock()
+	activity, clock := g.LastActivityAt, g.clock
+	g.mu.Unlock()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/state?gameId="+id, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("state status %d", rec.Code)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.LastActivityAt.Equal(activity) || g.clock != clock {
+		t.Fatalf("GET /api/state mutated game: activity %v -> %v, clock %+v -> %+v", activity, g.LastActivityAt, clock, g.clock)
+	}
+}
 
 func TestEvalCacheIsBounded(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")

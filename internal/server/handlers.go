@@ -332,7 +332,7 @@ func handleState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	g.mu.Lock()
-	st := g.stateLocked()
+	st := g.stateReadOnlyLocked(g.playerColor)
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
 }
@@ -344,7 +344,6 @@ func handlePGN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	g.mu.Lock()
-	g.syncClock(time.Now())
 	pgn := g.pgnLocked()
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, struct {
