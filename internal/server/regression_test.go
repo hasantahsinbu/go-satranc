@@ -6,8 +6,22 @@ import (
 	"testing"
 	"time"
 
+	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
 )
+
+func TestEvalCacheIsBounded(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	g, _ := mgr.Create(Settings{TimeControl: "unlimited", Difficulty: "easy"})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i := 0; i < maxEvalCacheEntries+10; i++ {
+		cacheEvaluation(g, uint64(i), ai.Evaluation{Centipawns: i})
+	}
+	if len(g.evalCache) > maxEvalCacheEntries {
+		t.Fatalf("eval cache = %d entries, want <= %d", len(g.evalCache), maxEvalCacheEntries)
+	}
+}
 
 func TestAbandonedEvalJobClearsPending(t *testing.T) {
 	g := newGame("eval", Settings{TimeControl: "unlimited", Side: "white"})

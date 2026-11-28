@@ -420,12 +420,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-24
-- **Task ID / Phase:** V21-24 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-24 / 8 · **Status:** DONE
 - **Title:** Bound active games, sessions, queue entries and evaluation cache.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `internal/server/manager.go`, `internal/server/session.go`, `internal/matchmaking/queue.go`, `internal/server/game.go`, related tests
 - **Audit findings:** BE-13, BE-19 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `2af758d`
 - **Regression tests first:** idle TTL eviction for games/sessions/queue; `evalCache` bounded by LRU; GET state does not mutate clock.
 - **Acceptance criteria:** all stores bounded under sustained fake load; read-only GET projection verified.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestCleanup|TestEvalCache' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

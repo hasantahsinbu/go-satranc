@@ -94,6 +94,21 @@ func (sm *SessionManager) Validate(token string) (storage.Session, bool) {
 	return sess, true
 }
 
+// SweepExpired removes expired in-memory sessions. It is safe to call under
+// any lock because it uses the manager's own mutex.
+func (sm *SessionManager) SweepExpired(now time.Time) int {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	removed := 0
+	for token, sess := range sm.local {
+		if now.After(sess.ExpiresAt) {
+			delete(sm.local, token)
+			removed++
+		}
+	}
+	return removed
+}
+
 // RevokeAll invalidates every session of a user by advancing the epoch.
 func (sm *SessionManager) RevokeAll(userID string) {
 	if userID == "" {

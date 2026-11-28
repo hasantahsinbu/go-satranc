@@ -369,6 +369,17 @@ func (g *Game) checkGameEnd() {
 	}
 }
 
+const maxEvalCacheEntries = 256
+
+// cacheEvaluation bounds the per-game evaluation cache. Beyond the cap the
+// cache is reset; stale entries are only a performance optimisation.
+func cacheEvaluation(g *Game, hash uint64, ev ai.Evaluation) {
+	if len(g.evalCache) >= maxEvalCacheEntries {
+		clear(g.evalCache)
+	}
+	g.evalCache[hash] = ev
+}
+
 // ClaimDraw finishes the game when the requested claimable draw is available.
 func (g *Game) ClaimDraw(reason string) bool {
 	g.mu.Lock()
@@ -440,14 +451,14 @@ func (g *Game) maybeStartAI() {
 		if valid, legal := legalAIMove(&posCopy, mv); legal {
 			g.opening = info
 			g.applyMove(valid)
-			g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
 			return
 		}
 	}
 	if mv, ok := ai.BookMove(posCopy); ok {
 		if valid, legal := legalAIMove(&posCopy, mv); legal {
 			g.applyMove(valid)
-			g.evalCache[g.pos.Hash] = ai.EvaluatePosition(&g.pos)
+			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
 			return
 		}
 	}
@@ -474,7 +485,7 @@ func (g *Game) maybeStartAI() {
 			return
 		}
 		eval := ai.FromScore(res.Score, posCopy.STM)
-		g.evalCache[posCopy.Hash] = eval
+		cacheEvaluation(g, posCopy.Hash, eval)
 		mv, legal := legalAIMove(&posCopy, res.Move)
 		if !legal {
 			log.Printf("ai: no legal reply in %s", posCopy.FEN())
@@ -544,7 +555,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	ev, ok := g.evalCache[g.pos.Hash]
 	if !ok {
 		ev = ai.EvaluatePosition(&g.pos)
-		g.evalCache[g.pos.Hash] = ev
+		cacheEvaluation(g, g.pos.Hash, ev)
 	}
 	depth := 0
 	if g.deepEvalHash == g.pos.Hash {

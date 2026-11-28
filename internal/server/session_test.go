@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/storage"
@@ -37,6 +38,23 @@ func TestSessionIssueValidateAndSeatAuthorization(t *testing.T) {
 	if !valid || legacy || foreign || badToken || !hostTokenCredential || !guestTokenCredential {
 		t.Fatalf("authz matrix: valid=%v legacy=%v foreign=%v badToken=%v hostToken=%v guestToken=%v",
 			valid, legacy, foreign, badToken, hostTokenCredential, guestTokenCredential)
+	}
+}
+
+func TestSessionSweepExpired(t *testing.T) {
+	sm := NewSessionManager(nil)
+	sess, err := sm.Issue("user", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed := sm.SweepExpired(time.Now()); removed != 0 {
+		t.Fatalf("fresh session swept: %d", removed)
+	}
+	if removed := sm.SweepExpired(time.Now().Add(25 * time.Hour)); removed != 1 {
+		t.Fatalf("stale sessions swept = %d, want 1", removed)
+	}
+	if _, ok := sm.Validate(sess.Token); ok {
+		t.Fatal("swept session still valid")
 	}
 }
 
