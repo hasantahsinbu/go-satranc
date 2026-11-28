@@ -1,7 +1,7 @@
 GO ?= go
 NODE ?= node
 
-.PHONY: test vet build bench race js-check check ci
+.PHONY: test vet build bench race js-check static-audit check ci
 
 test:
 	CGO_ENABLED=0 $(GO) test ./...
@@ -19,13 +19,11 @@ race:
 	CGO_ENABLED=1 $(GO) test -race ./...
 
 js-check:
-	$(NODE) --check web/shared.js
-	$(NODE) --check web/analysis.js
-	$(NODE) --check web/sw.js
-	$(NODE) --check web/puzzles.js
-	$(NODE) --check web/editor.js
-	$(NODE) --check web/settings.js
+	@find web scripts -type f -name '*.js' -print0 | xargs -0 -n1 $(NODE) --check
 
-check: test vet js-check build
+static-audit:
+	CGO_ENABLED=0 $(GO) test . -run TestStaticAudit -count=1
+
+check: test vet js-check static-audit build
 
 ci: check race bench

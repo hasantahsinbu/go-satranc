@@ -51,7 +51,7 @@ go vet ./...
 node --check web/shared.js   # or any other JS file
 ```
 
-Benchmarks and recorded capacity metrics live in `docs/BENCHMARKS.md`. The Python static audit checks asset references, DOM IDs and null guards across `web/*.html` and `web/**/*.js`.
+Benchmarks and recorded capacity metrics live in `docs/BENCHMARKS.md`. The Go stdlib static audit (`make static-audit`) checks asset references and DOM IDs across `web/*.html`, `web/**/*.js` and `scripts/*.js`; no Python runtime is required.
 
 ## Run
 

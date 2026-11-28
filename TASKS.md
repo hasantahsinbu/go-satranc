@@ -551,12 +551,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-32
-- **Task ID / Phase:** V21-32 / 8 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-32 / 8 · **Status:** DONE
 - **Title:** Expand JS syntax checking to all files and replace the absent Python audit with a Go stdlib check.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** none
 - **Target files:** `Makefile`, `.github/workflows/ci.yml`, `README.md`, `static_audit_test.go` (NEW)
 - **Audit findings:** FE-02, FE-03, FE-23 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `ba205be`
 - **Regression tests first:** a deliberately missing DOM ID in a temp fixture must be flagged; all 26 JS files enumerated by the JS-check target.
 - **Acceptance criteria:** `make js-check` covers `web/**/*.js` and `scripts/*.js`; Go test checks `$('id')` references, duplicate IDs and broken asset links; no Python dependency.
 - **Validation commands:** `make js-check`; `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1 -v`; `CGO_ENABLED=0 go test ./...`
