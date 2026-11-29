@@ -213,3 +213,19 @@ Analysis profile, `testing.AllocsPerRun(200)`): **4 allocs/op**, score 417.
 The checking-potential scan is capped at `maxThreeCheckScanMoves = 8` legal
 moves and uses a direct king-attack test rather than regenerating legal moves
 per candidate. Standard-chess evaluation is unchanged.
+
+## Clock-aware time management (V21-56)
+
+`ai.TimeBudgetForClock(remaining, increment, profile)` reserves a safety margin
+of at least a quarter of the remaining clock (or the increment, whichever is
+larger) with a 100 ms floor, then clamps the allocation to at most a third of
+the remaining time and the profile maximum (20 ms floor for live clocks).
+Measured with `ai.Hard` (1800 ms max): 1s/0 → 333 ms, 3s/2 → 1000 ms,
+60s/0 → 1800 ms. Unlimited/casual games fall back to the profile budget.
+
+The AI goroutine no longer returns on `ctx.Err()`: a deadline cancellation
+still plays the best move found so far or a legal fallback, while a superseded
+generation (`g.gen` changed by reset/rematch) still suppresses the stale move.
+`TestTimeManagement` and `TestAIAlwaysMoves` cover both paths. Note that
+`TestAnalyzeMistakesEndpointReplaysBlunder` has a 20 ms analysis budget and is
+timing-sensitive under heavy parallel load; it is not edited here.

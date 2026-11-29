@@ -82,6 +82,43 @@ var (
 	}
 )
 
+// TimeBudgetForClock allocates a search budget from the engine's authoritative
+// remaining time and increment. Safety reserves at least a quarter of the
+// remaining clock (and the whole increment as a floor), and the allocation is
+// never more than a third of what is left or the profile's own maximum. The
+// result is clamped to [minBudget, profile.TimeBudget] so short clocks still
+// get a legal-move search and long clocks never overrun the profile.
+func TimeBudgetForClock(remaining, increment time.Duration, profile Profile) time.Duration {
+	if profile.TimeBudget <= 0 || remaining <= 0 {
+		return 0
+	}
+	const minBudget = 20 * time.Millisecond
+	safety := remaining / 4
+	if increment > 0 && increment > safety {
+		safety = increment
+	}
+	if safety < 100*time.Millisecond {
+		safety = 100 * time.Millisecond
+	}
+	alloc := remaining - safety
+	if alloc < 0 {
+		alloc = 0
+	}
+	if capByShare := remaining / 3; alloc > capByShare {
+		alloc = capByShare
+	}
+	if alloc > profile.TimeBudget {
+		alloc = profile.TimeBudget
+	}
+	if alloc < minBudget && alloc > 0 {
+		alloc = minBudget
+	}
+	if alloc > remaining {
+		alloc = remaining
+	}
+	return alloc
+}
+
 // Profiles is the declarative registry of all built-in engine configurations.
 var Profiles = map[string]Profile{
 	"easy": Easy, "medium": Medium, "hard": Hard, "analysis": Analysis,

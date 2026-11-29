@@ -471,16 +471,24 @@ func (g *Game) maybeStartAI() {
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), level.TimeBudget+time.Second)
+	// Allocate from the engine side's authoritative clock. An expired clock
+	// gets no search: play an immediate legal move instead of flagging.
+	ci := colorIndex(g.clock.Active)
+	budget := ai.TimeBudgetForClock(g.clock.Remaining[ci], g.clock.Increments[ci], level)
+	if !g.clock.Running || g.clock.Base == 0 {
+		// Unlimited/casual games have no authoritative remaining time.
+		budget = level.TimeBudget
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget+time.Second)
 	g.aiCancel = cancel
 	go func() {
-		deadline := time.Now().Add(level.TimeBudget)
+		deadline := time.Now().Add(budget)
 		res := ai.SearchDetailedWithHistory(posCopy, level, deadline, ctx.Done(), history)
-		if ctx.Err() != nil {
-			return
-		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		// Cancellation only suppresses the move when a newer game/search owns
+		// this slot. A deadline cancellation still plays the best move found so
+		// far (or a legal fallback), so the bot never drops its turn.
 		if g.result.Over || g.gen != gen {
 			return
 		}

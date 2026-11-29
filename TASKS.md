@@ -972,12 +972,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-56
-- **Task ID / Phase:** V21-56 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-56 / 10 · **Status:** DONE
 - **Title:** Implement clock-aware time management with an always-move fallback.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/difficulty.go`, `internal/server/game.go`, `internal/server/clock.go`, `internal/server/ai_lifecycle_test.go`
 - **Audit findings:** AI-TM-01, AI-TM-02 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `8838f9e` (1s/0 → 333 ms, 3s/2 → 1 s, 60s/0 → 1.8 s budgets; cancelled searches still play a legal move; recorded in `docs/BENCHMARKS.md`)
 - **Regression tests first:** simulated 1s/0, 3s/2 and 60s/0 clocks never flag from search budget; cancelled search still plays a legal move.
 - **Acceptance criteria:** `alloc = clamp(remaining - safety, min, profileMax)`; hard deadline with legal-move fallback; Fischer/Bronstein handled.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestTimeManagement|TestAIAlwaysMoves' -count=1 -v`; harness
