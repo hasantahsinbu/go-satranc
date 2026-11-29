@@ -311,6 +311,13 @@ func (m *Manager) Flush() error {
 	if err := m.arenas.PersistAll(); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	// A shutdown flush also compacts the event log when the store supports it,
+	// keeping the durable footprint bounded without losing acknowledged writes.
+	if compactor, ok := m.store.(interface{ Compact() error }); ok {
+		if err := compactor.Compact(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	return firstErr
 }
 

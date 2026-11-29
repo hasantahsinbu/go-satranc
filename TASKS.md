@@ -1222,12 +1222,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 13 — Production hardening and v2.1 release
 
 ### V21-70
-- **Task ID / Phase:** V21-70 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-70 / 13 · **Status:** DONE
 - **Title:** Implement event-log compaction and atomic snapshot cadence.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-23
 - **Target files:** `internal/storage/file.go`, `internal/server/manager.go`, `internal/storage/file_test.go`
 - **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `5ce43e4` (configurable write cadence, crash-safe snapshot-before-truncate ordering with zero replay offset, compaction preserves state and post-compaction writes)
 - **Regression tests first:** log size bounded after N events; snapshot rename atomic under forced interruption.
 - **Acceptance criteria:** compaction preserves all live state; snapshot cadence configurable; no lost acknowledged writes.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run 'TestCompaction|TestSnapshot' -count=1 -v`

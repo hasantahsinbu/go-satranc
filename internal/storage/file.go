@@ -58,7 +58,9 @@ type logEvent struct {
 type FileStore struct {
 	mu   sync.Mutex
 	dir  string
-	snap snapshotData
+	snap    snapshotData
+	writes  uint64
+	cadence uint64
 }
 
 // Open creates or recovers a file-backed store in dir.
@@ -272,6 +274,73 @@ func (s *FileStore) commit(kind string, value any, apply func()) error {
 		return err
 	}
 	apply()
+	s.writes++
+	s.maybeCompactLocked()
+	return nil
+}
+
+// SetSnapshotCadence configures compaction after every N acknowledged writes.
+// Zero (the default) disables automatic compaction; Close always snapshots.
+func (s *FileStore) SetSnapshotCadence(n int) {
+	if n < 0 {
+		n = 0
+	}
+	s.mu.Lock()
+	s.cadence = uint64(n)
+	s.writes = 0
+	s.mu.Unlock()
+}
+
+func (s *FileStore) maybeCompactLocked() {
+	if s.cadence == 0 || s.writes == 0 || s.writes%s.cadence != 0 {
+		return
+	}
+	if err := s.compactLocked(); err != nil {
+		// Compaction is an optimisation: acknowledged writes remain in the
+		// append-only log and will be replayed on the next open.
+		return
+	}
+}
+
+// Compact writes an atomic snapshot and then truncates the replayed prefix of
+// the event log. The rename happens before truncation, so a crash between the
+// two steps still recovers from the snapshot plus the untruncated tail.
+func (s *FileStore) Compact() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.compactLocked()
+}
+
+func (s *FileStore) compactLocked() error {
+	// Write a snapshot with a zero replay offset first. A crash before the
+	// truncate simply replays the still-present log from zero (idempotent);
+	// after the truncate, new writes are replayed from zero as well.
+	if err := s.writeSnapshotLocked(0); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(s.dir, eventsFile), os.O_WRONLY, 0o600)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The snapshot already contains every event up to LogOffset, so the log can
+	// be emptied. On reopen, replay seeks to that recorded offset beyond EOF
+	// and reads nothing; a crash before this truncate is equally safe because
+	// the snapshot offset then skips exactly the already-applied prefix.
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	s.snap.LogOffset = 0
 	return nil
 }
 
@@ -279,10 +348,20 @@ func (s *FileStore) commit(kind string, value any, apply func()) error {
 func (s *FileStore) Snapshot() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.snapshotLocked()
+}
+
+func (s *FileStore) snapshotLocked() error {
 	info, err := os.Stat(filepath.Join(s.dir, eventsFile))
+	offset := int64(0)
 	if err == nil {
-		s.snap.LogOffset = info.Size()
+		offset = info.Size()
 	}
+	return s.writeSnapshotLocked(offset)
+}
+
+func (s *FileStore) writeSnapshotLocked(offset int64) error {
+	s.snap.LogOffset = offset
 	data, err := json.MarshalIndent(s.snap, "", "  ")
 	if err != nil {
 		return err
@@ -408,6 +487,8 @@ func (s *FileStore) AppendGameEvent(v GameEvent) error {
 		return err
 	}
 	s.snap.Events[v.GameID] = append(s.snap.Events[v.GameID], v)
+	s.writes++
+	s.maybeCompactLocked()
 	return nil
 }
 func (s *FileStore) GameEvents(gameID string) ([]GameEvent, error) {

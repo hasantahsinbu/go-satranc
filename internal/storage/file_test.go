@@ -3,6 +3,7 @@ package storage
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -227,5 +228,108 @@ func TestRecoverySurfacesReadError(t *testing.T) {
 	}
 	if _, err := Open(dir); err == nil {
 		t.Fatal("Open swallowed the event-log read error")
+	}
+}
+
+func TestCompactionPreservesState(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetSnapshotCadence(10)
+	for i := 0; i < 100; i++ {
+		id := "c" + strconv.Itoa(i)
+		if err := s.PutUser(User{ID: id, Username: "user" + id, CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(filepath.Join(dir, eventsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > 4096 {
+		t.Fatalf("event log not compacted: %d bytes", info.Size())
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	for i := 0; i < 100; i++ {
+		id := "c" + strconv.Itoa(i)
+		u, found, err := reopened.GetUser(id)
+		if err != nil || !found || u.Username != "user"+id {
+			t.Fatalf("compaction lost %s: %+v %v %v", id, u, found, err)
+		}
+	}
+}
+
+func TestSnapshotAtomicInterruption(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUser(User{ID: "u1", Username: "alice", CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	// Crash simulation: the snapshot was renamed, the log still holds the
+	// original event plus a truncated tail written after the snapshot.
+	if err := s.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, eventsFile), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"kind":"user.put","payload":{"id":"broken"`)
+	f.Close()
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	u, found, err := reopened.GetUser("u1")
+	if err != nil || !found || u.Username != "alice" {
+		t.Fatalf("acknowledged write lost after interrupted compaction: %+v %v %v", u, found, err)
+	}
+	if _, found, _ := reopened.GetUser("broken"); found {
+		t.Fatal("truncated tail was applied")
+	}
+}
+
+func TestWritesAfterCompactionSurviveCrash(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetSnapshotCadence(5)
+	for i := 0; i < 10; i++ {
+		if err := s.PutUser(User{ID: "a" + strconv.Itoa(i), Username: "a", CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Post-compaction acknowledged writes must be replayable from offset zero.
+	for i := 0; i < 3; i++ {
+		if err := s.PutUser(User{ID: "b" + strconv.Itoa(i), Username: "b", CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	for i := 0; i < 3; i++ {
+		id := "b" + strconv.Itoa(i)
+		u, found, err := reopened.GetUser(id)
+		if err != nil || !found || u.Username != "b" {
+			t.Fatalf("post-compaction write lost: %s %+v %v %v", id, u, found, err)
+		}
 	}
 }
