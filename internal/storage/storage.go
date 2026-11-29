@@ -196,6 +196,45 @@ type PuzzleProgressRepository interface {
 	GetPuzzleProgress(userID string) (PuzzleProgressRecord, bool, error)
 }
 
+// StudyArrow is one drawn arrow attached to a chapter position.
+type StudyArrow struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Color string `json:"color,omitempty"`
+}
+
+// StudyChapter is one line of study. PGN is kept verbatim while the structured
+// maps preserve annotations that the PGN tag/movetext round trip can lose.
+type StudyChapter struct {
+	ID         string              `json:"id"`
+	Name       string              `json:"name"`
+	PGN        string              `json:"pgn"`
+	NAGs       map[string]string   `json:"nags,omitempty"`
+	Comments   map[string]string   `json:"comments,omitempty"`
+	Arrows     []StudyArrow        `json:"arrows,omitempty"`
+	Highlights []string            `json:"highlights,omitempty"`
+}
+
+// StudyRecord is a shareable collection of chapters with one read-only token.
+type StudyRecord struct {
+	ID         string         `json:"id"`
+	OwnerID    string         `json:"ownerId"`
+	Name       string         `json:"name"`
+	Chapters   []StudyChapter `json:"chapters"`
+	ShareToken string         `json:"shareToken,omitempty"`
+	CreatedAt  time.Time      `json:"createdAt"`
+	UpdatedAt  time.Time      `json:"updatedAt"`
+}
+
+// StudyRepository stores study collections.
+type StudyRepository interface {
+	PutStudy(StudyRecord) error
+	GetStudy(id string) (StudyRecord, bool, error)
+	FindStudyByShareToken(token string) (StudyRecord, bool, error)
+	ListStudies(ownerID string) ([]StudyRecord, error)
+	DeleteStudy(id string) error
+}
+
 // Store groups all repositories. A file-backed implementation and a future
 // pure-Go SQL implementation can both satisfy it.
 type Store interface {
@@ -209,5 +248,6 @@ type Store interface {
 	RepertoireRepository
 	ReviewRepository
 	PuzzleProgressRepository
+	StudyRepository
 	Close() error
 }

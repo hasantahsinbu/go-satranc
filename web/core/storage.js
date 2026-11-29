@@ -28,4 +28,11 @@
       }catch(e){ return []; }
     }
   };
+  // Shared studies are cached for offline reading. Write operations always go
+  // to the server; the cache never grants edit access.
+  core.storage.study={
+    key:token=>'study:'+(token||''),
+    cacheShared:(token,view)=>core.storage.set('games','study:'+(token||''),view),
+    cachedShared:token=>core.storage.get('games','study:'+(token||''))
+  };
 })();

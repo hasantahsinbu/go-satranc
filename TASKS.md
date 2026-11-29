@@ -1129,12 +1129,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-65
-- **Task ID / Phase:** V21-65 / 11 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-65 / 11 · **Status:** DONE
 - **Title:** Add study collections with chapters, NAGs, arrows, comments and read-only sharing.
 - **Priority / Complexity:** Medium / Large
 - **Dependencies:** V21-61
 - **Target files:** `internal/server/study.go` (NEW), `internal/storage/storage.go`, `web/study.js` (NEW), `web/core/storage.js`, `internal/server/study_test.go` (NEW)
 - **Audit findings:** Phase 11 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `0d41984` (multi-chapter round trip preserves PGN branches, NAGs, comments, arrows, highlights; redacted read-only share token; server-side owner checks)
 - **Regression tests first:** multi-chapter PGN round trip preserves annotations, NAGs, arrows and highlights; share token grants read-only access.
 - **Acceptance criteria:** access control enforced server-side; safe import/export; no private token in shared links.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestStudy -count=1 -v`; `node --check web/study.js`

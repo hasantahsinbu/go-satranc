@@ -53,6 +53,15 @@ func (memoryStore) PutPuzzleProgress(PuzzleProgressRecord) error { return nil }
 func (memoryStore) GetPuzzleProgress(string) (PuzzleProgressRecord, bool, error) {
 	return PuzzleProgressRecord{}, false, nil
 }
+func (memoryStore) PutStudy(StudyRecord) error                    { return nil }
+func (memoryStore) GetStudy(string) (StudyRecord, bool, error) {
+	return StudyRecord{}, false, nil
+}
+func (memoryStore) FindStudyByShareToken(string) (StudyRecord, bool, error) {
+	return StudyRecord{}, false, nil
+}
+func (memoryStore) ListStudies(string) ([]StudyRecord, error) { return nil, nil }
+func (memoryStore) DeleteStudy(string) error                  { return nil }
 func (memoryStore) Close() error                                  { return nil }
 
 func TestStorageInterfacesAreImplementable(t *testing.T) {

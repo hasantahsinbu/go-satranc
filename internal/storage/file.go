@@ -35,6 +35,7 @@ type snapshotData struct {
 	Repertoires map[string]RepertoireRecord `json:"repertoires"`
 	Reviews     map[string]ReviewRecord     `json:"reviews"`
 	PuzzleProgress map[string]PuzzleProgressRecord `json:"puzzleProgress"`
+	Studies map[string]StudyRecord `json:"studies"`
 }
 
 func newSnapshotData() snapshotData {
@@ -44,6 +45,7 @@ func newSnapshotData() snapshotData {
 		Ratings: make(map[string]Rating), Tournaments: make(map[string]TournamentRecord),
 		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
 		Reviews: make(map[string]ReviewRecord), PuzzleProgress: make(map[string]PuzzleProgressRecord),
+		Studies: make(map[string]StudyRecord),
 	}
 }
 
@@ -108,6 +110,9 @@ func (d *snapshotData) ensureMaps() {
 	}
 	if d.PuzzleProgress == nil {
 		d.PuzzleProgress = make(map[string]PuzzleProgressRecord)
+	}
+	if d.Studies == nil {
+		d.Studies = make(map[string]StudyRecord)
 	}
 }
 
@@ -223,6 +228,16 @@ func (s *FileStore) apply(ev logEvent) {
 		var v PuzzleProgressRecord
 		if json.Unmarshal(ev.Payload, &v) == nil {
 			s.snap.PuzzleProgress[v.UserID] = v
+		}
+	case "study.put":
+		var v StudyRecord
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Studies[v.ID] = v
+		}
+	case "study.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.Studies, id)
 		}
 	}
 }
@@ -539,4 +554,41 @@ func (s *FileStore) GetPuzzleProgress(userID string) (PuzzleProgressRecord, bool
 	defer s.mu.Unlock()
 	v, ok := s.snap.PuzzleProgress[userID]
 	return v, ok, nil
+}
+
+func (s *FileStore) PutStudy(v StudyRecord) error {
+	return s.commit("study.put", v, func() { s.snap.Studies[v.ID] = v })
+}
+func (s *FileStore) GetStudy(id string) (StudyRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.Studies[id]
+	return v, ok, nil
+}
+func (s *FileStore) FindStudyByShareToken(token string) (StudyRecord, bool, error) {
+	if token == "" {
+		return StudyRecord{}, false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.snap.Studies {
+		if v.ShareToken == token {
+			return v, true, nil
+		}
+	}
+	return StudyRecord{}, false, nil
+}
+func (s *FileStore) ListStudies(ownerID string) ([]StudyRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []StudyRecord{}
+	for _, v := range s.snap.Studies {
+		if v.OwnerID == ownerID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+func (s *FileStore) DeleteStudy(id string) error {
+	return s.commit("study.delete", id, func() { delete(s.snap.Studies, id) })
 }

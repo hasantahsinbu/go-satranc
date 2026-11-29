@@ -157,6 +157,16 @@ func APIHandler(mgr *Manager) http.Handler {
 			handlePuzzleResult(w, r, mgr)
 		case r.URL.Path == "/api/tactics/progress" && r.Method == http.MethodGet:
 			handlePuzzleProgress(w, r, mgr)
+		case r.URL.Path == "/api/study" && r.Method == http.MethodGet:
+			handleStudyList(w, r, mgr)
+		case r.URL.Path == "/api/study" && r.Method == http.MethodPost:
+			handleStudySave(w, r, mgr)
+		case r.URL.Path == "/api/study/share" && r.Method == http.MethodPost:
+			handleStudyShare(w, r, mgr)
+		case r.URL.Path == "/api/study/shared" && r.Method == http.MethodGet:
+			handleStudyShared(w, r, mgr)
+		case r.URL.Path == "/api/study/delete" && r.Method == http.MethodPost:
+			handleStudyDelete(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:
