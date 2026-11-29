@@ -166,3 +166,13 @@ marginally losing capture changed a blunder classification in
 Medium/Hard gameplay search uses the faster qsearch. Match harness post-change:
 `games=2 W=0 D=2 L=0 score=0.500 plies=165`, insufficient sample; no strength
 claim is made.
+
+## Rule-aware repetition (V21-51)
+
+Search and quiescence now use `chess.ClaimableThreefold` (third occurrence) and
+`chess.AutomaticFivefold` (fifth) instead of a twofold draw. `TestRepetitionThresholds`
+records counts 1–6; `TestRepetitionOnePriorWithWinningAlternative` shows a mate
+in one is no longer scored as a draw at count 2; `TestRepetitionAutomaticFivefoldAndTT`
+confirms the forced draw stores no TT entry. Quiescence observes the same
+threshold but never mutates the repeats map. Match harness post-change:
+`games=2 W=0 D=2 L=0 score=0.500 plies=165`, insufficient sample.

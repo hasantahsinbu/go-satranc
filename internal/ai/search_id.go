@@ -53,6 +53,8 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	for k, v := range history {
 		repeats[k] = v
 	}
+	// The root counts as one occurrence. Rule-aware draw thresholds live in
+	// repetitionDraw: a single prior occurrence is not a draw.
 	repeats[root.Hash]++
 	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats}
 	if deadline.IsZero() {

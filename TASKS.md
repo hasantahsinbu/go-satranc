@@ -887,12 +887,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-51
-- **Task ID / Phase:** V21-51 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-51 / 10 · **Status:** DONE
 - **Title:** Make search repetition thresholds rule-aware.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-16, V21-37
 - **Target files:** `internal/ai/search.go`, `internal/ai/search_id.go`, `internal/ai/repetition_test.go`
 - **Audit findings:** AI-S-04, AI-S-06 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `33181ad` (threefold claimable / fivefold automatic; one prior occurrence keeps a mate score; draw score not stored in TT)
 - **Regression tests first:** one prior occurrence with a winning alternative is not scored as a draw; qsearch repetition behavior documented.
 - **Acceptance criteria:** claimable vs forced draws distinct; TT draw scores not contaminated.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestRepetition' -count=1 -v`; harness

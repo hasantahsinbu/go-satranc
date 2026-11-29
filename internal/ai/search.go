@@ -158,6 +158,18 @@ func variantTerminalScore(p *chess.Position, ply int) (int, bool) {
 // pruning a promising exchange because of an evaluation rounding error.
 const deltaMargin = 150
 
+// repetitionDraw reports whether a position's occurrence count is a draw for
+// search purposes. FIDE distinguishes claimable threefold from automatic
+// fivefold; a single prior occurrence (count 2) is never a draw. Both claimable
+// and forced counts score as a draw for a rational player, but callers can tell
+// them apart with automaticRepetitionDraw. TT keys mix in the count via
+// RuleAwareKey, so a draw score cannot leak into a different repetition history.
+func repetitionDraw(count int) bool {
+	return chess.ClaimableThreefold(count) || chess.AutomaticFivefold(count)
+}
+
+func automaticRepetitionDraw(count int) bool { return chess.AutomaticFivefold(count) }
+
 func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, allowCheck bool, checkPlies int) int {
 	s.nodes++
 	if s.timeUp() {
@@ -166,7 +178,10 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
-	if s.repeats != nil && s.repeats[p.Hash] >= 2 {
+	// Quiescence observes the same rule-aware repetition threshold as the main
+	// search but deliberately never increments the map: the bounded q-search
+	// tree is not a game history. Seeding comes from the caller's real moves.
+	if s.repeats != nil && repetitionDraw(s.repeats[p.Hash]) {
 		return 0
 	}
 	inCheck := chess.InCheck(p)
@@ -271,7 +286,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
-	if s.repeats != nil && s.repeats[p.Hash] >= 2 {
+	if s.repeats != nil && repetitionDraw(s.repeats[p.Hash]) {
 		return 0
 	}
 	inCheck := chess.InCheck(p)
