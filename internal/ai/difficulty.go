@@ -28,6 +28,8 @@ type Profile struct {
 	UseDeltaPruning bool // skip hopeless captures in quiescence by stand-pat + gain
 	UseSEEPruning   bool // skip losing captures in quiescence unless they check
 	UseRootPVS      bool // null-window root search with re-search on fail-high
+	BookBias        float64 // preference strength for opening-book lines
+	Risk            float64 // tolerance for speculative/incorrect trades
 
 	LMRMinMove    int
 	LMRMinDepth   int
@@ -120,9 +122,56 @@ func TimeBudgetForClock(remaining, increment time.Duration, profile Profile) tim
 	return alloc
 }
 
+// Six independently configured bot personalities. Each differs in evaluation
+// weights, book preference, risk tolerance, time usage and search settings;
+// none bypasses the shared legality guard in the server.
+var (
+	AggressiveGambiteer = Profile{
+		Name: "Aggressive Gambiteer", MaxDepth: 4, TimeBudget: 1200 * time.Millisecond,
+		Randomness: 0.15, UseKillers: true, UseQuiescence: true, QuiescenceDepth: 2,
+		MaxCheckPlies: 4, UseNullMove: true, NullReduction: 2, CaptureScale: 20,
+		BookBias: 1.4, Risk: 0.9, Weights: EvalWeights{TempoBonus: 12, CheckPenalty: -10},
+	}
+	SolidPositional = Profile{
+		Name: "Solid Positional", MaxDepth: 5, TimeBudget: 1500 * time.Millisecond,
+		Randomness: 0.02, UseKillers: true, UseQuiescence: true, QuiescenceDepth: 3,
+		MaxCheckPlies: 3, UseNullMove: true, NullReduction: 3, UseHistory: true,
+		BookBias: 0.9, Risk: 0.1, Weights: EvalWeights{TempoBonus: 2, CheckPenalty: 20},
+	}
+	TacticalHunter = Profile{
+		Name: "Tactical Hunter", MaxDepth: 5, TimeBudget: 1400 * time.Millisecond,
+		Randomness: 0.08, UseKillers: true, UseQuiescence: true, QuiescenceDepth: 4,
+		MaxCheckPlies: 6, UseNullMove: true, NullReduction: 2, UseHistory: true,
+		BookBias: 0.6, Risk: 0.6, Weights: EvalWeights{TempoBonus: 6, CheckPenalty: -5},
+	}
+	EndgameSpecialist = Profile{
+		Name: "Endgame Specialist", MaxDepth: 6, TimeBudget: 1800 * time.Millisecond,
+		Randomness: 0.02, UseKillers: true, UseQuiescence: true, QuiescenceDepth: 3,
+		MaxCheckPlies: 4, UseNullMove: true, NullReduction: 3, UseHistory: true,
+		BookBias: 0.4, Risk: 0.3, Weights: EvalWeights{TempoBonus: 14, CheckPenalty: 10},
+	}
+	FastBlitz = Profile{
+		Name: "Fast Blitz", MaxDepth: 2, TimeBudget: 180 * time.Millisecond,
+		Randomness: 0.2, UseQuiescence: true, QuiescenceDepth: 1, MaxCheckPlies: 2,
+		BookBias: 1.1, Risk: 0.5, Weights: EvalWeights{TempoBonus: 4},
+	}
+	AdaptiveRatingBased = Profile{
+		Name: "Adaptive Rating-Based", MaxDepth: 4, TimeBudget: 900 * time.Millisecond,
+		Randomness: 0.05, UseKillers: true, UseQuiescence: true, QuiescenceDepth: 2,
+		MaxCheckPlies: 4, UseNullMove: true, NullReduction: 3, UseHistory: true,
+		BookBias: 0.7, Risk: 0.4, Weights: EvalWeights{TempoBonus: 7, CheckPenalty: 8},
+	}
+)
+
 // Profiles is the declarative registry of all built-in engine configurations.
 var Profiles = map[string]Profile{
 	"easy": Easy, "medium": Medium, "hard": Hard, "analysis": Analysis,
+	"aggressive_gambiteer": AggressiveGambiteer,
+	"solid_positional":     SolidPositional,
+	"tactical_hunter":      TacticalHunter,
+	"endgame_specialist":   EndgameSpecialist,
+	"fast_blitz":           FastBlitz,
+	"adaptive_rating_based": AdaptiveRatingBased,
 }
 
 func GetProfile(name string) Profile {

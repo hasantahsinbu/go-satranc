@@ -1150,12 +1150,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 12 — Competitive, social and gameplay features
 
 ### V21-66
-- **Task ID / Phase:** V21-66 / 12 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-66 / 12 · **Status:** DONE
 - **Title:** Add six independently configured bot personalities.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/difficulty.go`, `internal/server/personalities.go` (NEW), `internal/server/game.go`, `internal/server/personalities_test.go` (NEW)
 - **Audit findings:** Phase 12 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `dfd7198` (six distinct profiles with differing weights/book bias/risk/time/search, resolver + `/api/personalities`, all replies legal)
 - **Regression tests first:** six profiles differ in eval weights, book preference, risk, time usage and search config; all generated moves legal.
 - **Acceptance criteria:** Aggressive Gambiteer, Solid Positional, Tactical Hunter, Endgame Specialist, Fast Blitz, Adaptive Rating-Based; no illegal-move personality.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/ai -run 'TestPersonalities' -count=1 -v`; harness

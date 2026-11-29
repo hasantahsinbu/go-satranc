@@ -104,7 +104,8 @@ func normalize(s *Settings) {
 	if s.Side != "white" && s.Side != "black" && s.Side != "random" {
 		s.Side = "white"
 	}
-	if _, ok := map[string]bool{"easy": true, "medium": true, "hard": true}[s.Difficulty]; !ok {
+	// Legacy levels and the six personality keys are both valid difficulties.
+	if _, ok := ai.Profiles[s.Difficulty]; !ok {
 		s.Difficulty = "medium"
 	}
 	if !chess.IsVariantValid(s.Variant) {
@@ -167,6 +168,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleStudyShared(w, r, mgr)
 		case r.URL.Path == "/api/study/delete" && r.Method == http.MethodPost:
 			handleStudyDelete(w, r, mgr)
+		case r.URL.Path == "/api/personalities" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, PersonalitiesResponse{OK: true, Personalities: Personalities()})
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

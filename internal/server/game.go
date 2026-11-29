@@ -447,6 +447,7 @@ func (g *Game) maybeStartAI() {
 		return
 	}
 	posCopy := g.pos.Clone()
+	level := g.level
 	history := make(map[uint64]int, len(g.hashes))
 	for hash, count := range g.hashes {
 		history[hash] = count
@@ -459,14 +460,13 @@ func (g *Game) maybeStartAI() {
 			return
 		}
 	}
-	if mv, ok := ai.BookMoveWithHistory(posCopy, history); ok {
+	if mv, ok := personalityBookMove(level, &posCopy, history); ok {
 		if valid, legal := legalAIMove(&posCopy, mv); legal {
 			g.applyMove(valid)
 			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
 			return
 		}
 	}
-	level := g.level
 	gen := g.gen
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
@@ -475,6 +475,7 @@ func (g *Game) maybeStartAI() {
 	// gets no search: play an immediate legal move instead of flagging.
 	ci := colorIndex(g.clock.Active)
 	budget := ai.TimeBudgetForClock(g.clock.Remaining[ci], g.clock.Increments[ci], level)
+	budget = personalityBudget(budget, level)
 	if !g.clock.Running || g.clock.Base == 0 {
 		// Unlimited/casual games have no authoritative remaining time.
 		budget = level.TimeBudget
