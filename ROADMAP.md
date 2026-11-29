@@ -771,3 +771,443 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 ## v2.1 release note
 
 All Phase 8–13 tasks V21-01 through V21-76 are recorded `DONE`. The annotated `v2.1.0` tag was created locally in V21-76; `v2.1.0-rollback` marks the pre-release commit. Gates and evidence are in `docs/RELEASE_CHECKLIST.md`. No remote push was performed.
+
+---
+
+# PART II — POST-V2.1 AUDIT & v3.0.0 MASTER SPECIFICATION (Phases 14–19)
+
+> This part was appended by the post-v2.1 planning run. Everything above (including the v2.0.0.2 history, the v2.1 audit, the V21 task register and the execution ledger in Section 27) is preserved verbatim. No application source, test, asset, configuration, data or binary was modified by this run. Section numbering below continues from Section 27 for the sole purpose of keeping the historical headings intact; items 28–53 correspond, in order, to items 1–26 of the specification's required final document structure.
+
+## 28. Project status and version (post-v2.1 state)
+
+| Item | Verified value | How verified |
+|---|---|---|
+| Branch | `master` | `git branch --show-current` |
+| HEAD | `9a53bc37b3c376879e4d09ea61ac70cc9dc9377d` | `git rev-parse HEAD` |
+| Tags | `v2.0.0.2`, `v2.1.0-rollback`, `v2.1.0` (annotated) | `git for-each-ref refs/tags` |
+| HEAD vs tag | HEAD **is** `v2.1.0`; `git log v2.1.0..HEAD` is empty | `git log` |
+| Rollback point | `v2.1.0-rollback` at `6fbde81` (V21-75), one commit before HEAD | `git log` |
+| Worktree | Only untracked `promt1.txt`, `promt2.txt` (pre-existing; not staged, not committed) | `git status --porcelain -uall` |
+| Go | `go1.26.8 linux/arm64`; `CGO_ENABLED=0` by environment; `go.mod` has no `require` entries | `go version`, `go env`, `go.mod` |
+| Node | `v22.22.1` (build/test tool only) | `node --version` |
+| OS | `Linux localhost 6.17.0-PRoot-Distro aarch64` | `uname -a` |
+
+**V21 completion state at HEAD.** All 76 tasks V21-01…V21-76 have a reachable implementation commit in HEAD's history and their implementing source/test files exist. **No task is `NOT STARTED`.** However, six recorded `DONE` statuses overstate what was verified at HEAD:
+
+- **V21-22 (PARTIAL):** the acceptance criterion "login body has no token" is contradicted by `internal/server/accounts.go:280,299` (token still returned in register/login bodies) and by `internal/server/accounts_test.go:116` (asserts the token is non-empty). Secure cookie, epoch model and revoke-all are present (`internal/server/session.go:113,137-167`).
+- **V21-38 (PARTIAL):** the API-coverage gate in `internal/server/api_coverage_test.go:91-123` has 72 entries/58 unique handler fragments against 75 `case r.URL.Path == "/api/` arms in `internal/server/handlers.go`; 21 newer handlers (export, analytics, study, repertoire, tactics, takeback, puzzle progress, logout) are absent and the assertion is only `len >= 60`. The claim "every `/api/` case has a request test" is not established.
+- **V21-39 (PARTIAL):** only four fuzz targets exist (`internal/chess/fuzz_test.go:5,28`, `internal/ai/fuzz_test.go:10`, `internal/server/fuzz_test.go:9`); no SAN, state-reconstruction, TT-bound or cancellation fuzz target as accepted.
+- **V21-41 (PARTIAL):** the race harness and CI wiring exist (`internal/server/race_harness_test.go:11,41,77`, `internal/server/race_broadcast_test.go:17,106`, `.github/workflows/ci.yml:76-90`) but no CI `-race` output is present in the repository and `docs/RACE_AUDIT.md:46-50` keeps the three findings `SUSPECTED`. Locally `CGO_ENABLED=1 go test -race ./...` does not build (missing libc headers).
+- **V21-45 (PARTIAL):** `scripts/bench_gate.sh:15-53` and `.github/workflows/ci.yml:44-66` are real, but `docs/BENCHMARKS.md:82` records "current v2.1 working tree" rather than a reproducible pinned commit.
+- **V21-76 (PARTIAL):** `README.md:89-94`, `docs/RELEASE_CHECKLIST.md` and the tag exist, but "all gates green locally/CI" is UNVERIFIED: local `make ci` stops at the race gate and no CI log artifact is stored in-repo.
+
+**Evidence-hash integrity.** A mechanical check of every 7-hex hash quoted in `TASKS.md` and `ROADMAP.md` found **89 unique hashes: 12 reachable from HEAD, 41 present but unreachable (dangling), 36 absent from the object database**. Examples: `6c8726e` (V21-01) and `02b7270` (V21-47) are dangling; `279f00a` (V21-74) and `dabc1ee` (V21-76) are absent; `b44bec9` (V21-17) and `3958675` (V21-50) are correct. Every V30 dependency on a V21 task must therefore be verified against **source at HEAD**, not against the recorded hash.
+
+**Documentation claims contradicted by HEAD (re-tested, not assumed):** `TASKS.md:1370-1433` route inventory ("60 case arms / 61 path literals", "only two authenticated endpoints") is stale against 75 `/api/` arms and the auth enforced in `export.go`, `arena.go` and `session.go`; `TASKS.md:396` vs `accounts.go:280,299`; `TASKS.md:673` / `docs/COVERAGE.md:25-28` vs `api_coverage_test.go:21-88,120-122`; `ROADMAP.md:74,86,88,90,92,406,483,645-649` contain pre-v2.1 planning statements ("no timeouts", "no Swiss", "one-token logout", "never snapshot", "`ably` default", "claim endpoint NOT APPLICABLE", required ADRs that were never written) that HEAD contradicts. Four ADRs required by `ROADMAP.md:645-649` / `TASKS.md:69,103,392` (`ADR-AUTH-001`, `ADR-REALTIME-001`, `ADR-ENGINE-002`, `ADR-STORE-002`) do not exist; `docs/adr/` contains only `ADR-STORAGE-001.md` and `ADR-TOURNEY-001.md`.
+
+The last 25 commits are all documented V21 tasks (V21-50 through V21-76); **no undocumented source change** was observed in that window.
+
+## 29. Audit methodology
+
+1. **Repository-state first:** `git status`, branch, HEAD, tags, 25-commit log, full `ROADMAP.md` (773 lines) and `TASKS.md` (1479 lines), `README.md`, `Makefile`, `.github/workflows/ci.yml`, `go.mod`, `static_audit_test.go`, `docs/*` and both ADRs read before any conclusion.
+2. **Complete inventory** from `git ls-files`, classified as application source / test / static asset / generated artifact / configuration / documentation / runtime data / binary / deprecated-unused.
+3. **Five parallel read-only subsystem audits:** (a) V21 claim verification against source; (b) `internal/chess/` variants and rules; (c) `internal/ai/` engine, puzzles and harness; (d) `main.go`, `internal/server/`, `internal/realtime/`, `internal/storage/`, ratings, matchmaking and CI; (e) `web/**`, `scripts/*.js`, service worker, DOM/IDB/localization. All agents were instructed not to write files; `git status` was re-checked afterwards.
+4. **Re-verification of line numbers** for high-impact findings immediately before writing this report (spot checks performed on `session.go`, `manager.go`, `ratings.go`, `room_handlers.go`, `match_harness.go`, `makemove.go`, `atomic.go`, `sw.js`).
+5. **Non-destructive diagnostics only** (Section 38), with isolated temp outputs under `/tmp/opencode/`; no server was bound to a non-loopback address and no runtime data directory was touched.
+6. **Evidence honesty:** source inspection yields `SOURCE-VERIFIED`; only findings with an actually executed command demonstrating the failure are `CONFIRMED`; static races are never described as runtime-reproduced; browser-only items are `UNVERIFIED`.
+
+No remote push was attempted and no release tag was created.
+
+## 30. Audit coverage
+
+| Subsystem | Discovered | Fully inspected | Partial | Excluded | Coverage estimate |
+|---|---:|---:|---:|---:|---|
+| `internal/chess/` (15 source + 14 tests) | 29 | 29 | 0 | 0 | ~85% standard movegen/FEN/Zobrist; ~80% Chess960 castling, ~35% other 960; ~70% atomic; ~45% Three-Check; ~40% KOTH; ~55% PGN |
+| `internal/ai/` (13 source + 26 tests) | 39 | 26 (all 13 source + 13 tests) | 13 (test names/grep only) | 0 | ~88.5% statement coverage; bound flags, early-exit values, tuning CLI and fuzz corpus low |
+| `internal/server/` | 111 | ~40 (28 production deep + 12 tests) | 71 (inventoried + grep-checked) | 0 | ~70% of production LOC deep; 222 named tests inventoried; 78.7% statement coverage |
+| `internal/realtime/` | 4 | 4 | 0 | 0 | ~59% statement coverage |
+| `internal/storage/` | 4 | 4 | 0 | 0 | 39.0% statement coverage; crash windows identified |
+| `internal/rating/`, `internal/matchmaking/` | 4 | 4 | 0 | 0 | 75.0% / 87.7% statement coverage |
+| `web/` HTML (9) + JS (26) + CSS (1) | 36 | 9 HTML + 20 JS + 1 CSS | 6 JS (`shared.js` ~55%, `analysis.js` ~35%, 4 modules loaded by no page) | 0 | ~75% of in-scope lines; ~100% structural DOM/asset checks |
+| `scripts/` JS (7) + Go (1) + shell (4) | 12 | 12 | 0 | 0 | 100%; all smoke scripts executed |
+| Root/CI/docs | 16 | 16 | 0 | 0 | 100% of named files |
+| `cmd/match/` | 1 | 1 | 0 | 0 | 100% |
+| Runtime data dir / `satranc` binary internals | 2 | 0 | 0 | 2 | generated/runtime artifacts; not source, excluded from source audit (binary built only to `/tmp/opencode/`) |
+
+No relevant source file was silently skipped; every partial area is identified above and in Section 36.
+
+## 31. Evidence classification and severity rules
+
+- **CONFIRMED** — demonstrated by an executed command, test, benchmark or unambiguous source-level violation with recorded output in Section 38.
+- **SOURCE-VERIFIED** — established by source inspection only; no dynamic reproduction claimed.
+- **SUSPECTED** — plausible defect needing a browser, CI race run or device.
+- **UNVERIFIED** — required evidence could not be obtained; exact reason recorded.
+- **NOT APPLICABLE** — subsystem does not exist (e.g. no external engine, no browser session in this run).
+- Severity: **CRITICAL** (remote exploitation, catastrophic security/data/competitive-integrity failure), **HIGH** (major authz/authn weakness, incorrect game result/rating/standings, reproducible concurrency corruption, major data loss), **MEDIUM** (functional/UX/performance defects, missing validation), **LOW** (cosmetic, minor inconsistency, cleanup), **INFO** (architectural observation). Severity was not inflated to fill the roadmap; no defect was invented. Reproduction steps for the CONFIRMED finding (V30-F-58) are recorded as the exact executed commands in Section 38 and in the `TASKS.md` evidence log; SOURCE-VERIFIED findings have no dynamic reproduction to report (trigger conditions are given in their rows), and browser/CI-race reproductions are explicitly UNVERIFIED in Section 36.
+
+## 32. Architecture map of the verified current system
+
+- **Startup / restore:** `main.go:74-86` configures HTTP + security headers, loads config (`internal/server/config.go`), restores via `internal/server/manager.go:184-190` from snapshots + JSONL (`internal/storage/file.go`), starts janitor, session sweeper and clock ticker, then `http.Server.Shutdown` with a 5 s timeout (`config.go:14`).
+- **HTTP:** `internal/server/web.go:15-23` `assetManifest` (SHA-256 hash over embedded assets), `:44-63` nine page routes plus `.html` aliases; 75 `/api/` arms in `handlers.go` plus dedicated handler files (export, arena, chat, room, lobby, analysis, study, repertoire, tactics, editor); `SecurityHeaders(Metrics().Middleware(mux))`; request-size/rate limits in `request_limits.go` / `rate_limit.go`; `observability.go` structured logging with redaction.
+- **Game lifecycle:** `room.go` (rooms, seats, `Room.mu → Game.mu`), `game.go` (`applyMove`, draw claims at `status.go:19-22`, result bookkeeping), `clock.go:90-117` 1 Hz authority, `evaluator.go` bounded analysis pool, `analysis.go` graph and classification paths, `matchmaking.go` + `internal/matchmaking/queue.go`, `arena.go` + Swiss (`swiss.go`), `personalities.go` bot profiles, `shutdown_test.go` coverage.
+- **Engine:** `internal/ai/search_id.go` iterative deepening with deadline/cancel; `search.go` negamax, SEE, LMR, variant terminals; `tt.go` generation-scoped table; `analysis.go` MultiPV + `pvFromTT`; `puzzles.go` (`VerifyPuzzleUnique`, content-agnostic cache); `eco.go` book (wall-clock-seeded RNG); `match_harness.go` + `cmd/match/main.go` (only `--games`); `difficulty.go` profile registry.
+- **Realtime:** `internal/realtime/realtime.go` hub + Ably mirror with room-scoped capabilities (300 s TTL, `internal` default per `ModeFromEnv`); room/arena SSE with `Last-Event-ID` replay (`sse_eventid_test.go`, `sse_live_test.go`); `GSCore.events` facade exists but has no consumers.
+- **Persistence:** `internal/storage/storage.go` repository interfaces; `file.go` append+fsync, snapshots, compaction, backup/restore script `scripts/backup_verify.sh`; `internal/server/audit_log.go` hash-chained log (no production callers); export via `export.go`.
+- **Frontend:** `web/shared-shell.js` → `core/*` → `board/render.js` → `shared.js` → page-specific modules → `pages/*.js`; `window.GS` facade; `dataset.page` routing; IndexedDB DB `go-satranc-theme` v4 (`settings`, `assets`, `games`, `ecoStats`, `puzzleRush`, `saved_analyses`) with `dbFallback` maps; procedural Web Audio in `shared.js:909-1029`; SW `web/sw.js` manifest-derived cache name.
+- **Coupling risks for Phases 14–19:** new server-authoritative Rush/Survival sessions add a mutable clock/score boundary that must not be placed under `Room.mu → Game.mu`; lesson/badge/leaderboard writes converge on the storage mutex and rating service; tuning must not touch production `ai.Profile` globals; new pages must be added to `web.go` and the SW precache atomically.
+
+## 33. Findings — CONFIRMED
+
+| ID | Sev | Status | Path:lines | Component | Explanation / trigger / impact | Existing coverage | Corrective direction | Dependencies | Regression test |
+|---|---|---|---|---|---|---|---|---|---|
+| V30-F-58 | MEDIUM | CONFIRMED | `scripts/page_smoke.js:22`; new controller `web/pages/export.js` (V21-72) | Page-controller smoke gate | `node scripts/page_smoke.js` exits 1: `AssertionError: page controller set changed`, actual includes `export`, expected list does not. The gate therefore fails at HEAD, and no VM smoke exercises the export controller. Not wired into `make js-check` (which only runs `node --check`), so CI stays green. | `scripts/page_smoke.js` itself; `main_test.go:137` only checks file existence | Add `export` to `expected` and `initNames`, wire all VM smokes into a Makefile/CI target, and assert every `pages/*.js` has a controller entry | none | Re-run `node scripts/page_smoke.js`; assert exit 0 and all 10 controllers invoked |
+
+## 34. Findings — SOURCE-VERIFIED (grouped by subsystem and severity)
+
+### 34.1 HIGH — backend, security, storage
+
+| ID | Sev | Status | Path:lines | Component | Explanation / trigger / impact | Existing coverage | Corrective direction | Dependencies | Regression test |
+|---|---|---|---|---|---|---|---|---|---|
+| V30-F-01 | MEDIUM | SOURCE-VERIFIED | `TASKS.md`, `ROADMAP.md:694-769` | Evidence ledger | 89 unique hashes quoted: 12 reachable, 41 dangling, 36 absent. Audit evidence cannot be reproduced from the recorded commits. | ledger tables | Regenerate hashes from `git log` at HEAD; verify each with `merge-base --is-ancestor` before writing | none | Go/static test parsing both docs and checking commit ancestry |
+| V30-F-02 | HIGH | SOURCE-VERIFIED | `internal/server/accounts.go:280,299`; `accounts_test.go:116`; `TASKS.md:396` | Session issuance | Register/login responses still embed the session token in the JSON body despite V21-22's acceptance criterion; tests assert the contradiction. Impact: token exposure to logs/intermediaries and a false security claim. | `accounts_test.go` | Remove token from bodies (cookie-only) or formally amend the task with a migration path | V21-22 (PARTIAL) | HTTP test asserting no `token` key and a working Secure cookie flow |
+| V30-F-03 | MEDIUM | SOURCE-VERIFIED | `internal/server/api_coverage_test.go:91-123`; `handlers.go` (75 `/api/` arms) | API coverage gate | 21 newer handlers unlisted; gate asserts only `len >= 60`. "Every API case tested" is false. | `api_coverage_test.go` | Generate expected dispatch set from `handlers.go` AST/text and require exact cover | none | Test deriving route set from source and diffing against the table |
+| V30-F-04 | LOW | SOURCE-VERIFIED | `internal/{chess,ai,server}/fuzz_test.go`; `TASKS.md:686-690` | Fuzz coverage | Only four targets; no SAN, state-reconstruction, TT-bound, cancellation or variant corpus; AI target has 2 seeds and asserts only "no panic". | `fuzz_test.go` files | Add corpus + invariant assertions (legality, score bounds, no state mutation) | V21-39 (PARTIAL) | Extend corpus; assert invariants under fixed `-fuzztime` |
+| V30-F-05 | MEDIUM | SOURCE-VERIFIED | `ROADMAP.md:532`; `docs/RACE_AUDIT.md:46-50`; `.github/workflows/ci.yml:76-90` | Concurrency evidence | Three suspected races remain unvalidated; no CI `-race` log in-repo; local cgo build fails. | race harness tests + CI wiring | Publish linked CI race artifacts or refute findings; never mark validated by inspection | V21-41 (PARTIAL) | CI-only gate; locally record exact build failure |
+| V30-F-06 | LOW | SOURCE-VERIFIED | `docs/BENCHMARKS.md:82` | Benchmark baseline | "current v2.1 working tree" is not a reproducible baseline commit; recorded hash absent. | `scripts/bench_gate.sh` | Pin commit, Go version, OS, CPU, `-benchtime` in the baseline file | V21-45 (PARTIAL) | Gate rejects a baseline without commit metadata |
+| V30-F-07 | MEDIUM | SOURCE-VERIFIED | `TASKS.md:1333`; `docs/RELEASE_CHECKLIST.md:13-25`; `Makefile:40` | Release evidence | "All gates green locally/CI" unverified: `make ci` stops at race locally; no CI logs stored. | release checklist | Record gate outputs/artifacts, mark race CI-only | V21-76 (PARTIAL) | Release-gate test that checks for recorded artifacts |
+| V30-F-08 | LOW | SOURCE-VERIFIED | `docs/adr/` vs `ROADMAP.md:645-649`, `TASKS.md:69,103,392` | Architecture decisions | Four required ADRs never written. | ADR-STORAGE-001, ADR-TOURNEY-001 | Write ADRs as documentation tasks (no source changes) | none | Static check that required ADR paths exist |
+| V30-F-09 | LOW | SOURCE-VERIFIED | `ROADMAP.md:74,86,88,90,92,406,483,645-649` | Historical plan accuracy | Pre-v2.1 planning statements contradict HEAD (timeouts, Swiss, one-token logout, snapshot, transport default, claim endpoint, ADR prerequisites). | Section 27 ledger | Annotate historical sections as superseded (do not rewrite history) | none | Review checklist; no runtime test |
+| V30-F-10 | MEDIUM | SOURCE-VERIFIED | `TASKS.md:1370-1433` vs `handlers.go` | Route inventory | Claims 60 arms/61 path literals and only two authenticated endpoints; HEAD has 75 arms and more auth enforcement; rows for reclaim/token-in-body are stale. | Appendix A | Regenerate route inventory from source | V30-F-03 | Diff test between generated inventory and Appendix A |
+| V30-F-32 | HIGH | SOURCE-VERIFIED | `internal/server/session.go:41-43` vs `:117-118` | `SessionManager.Issue` | `sm.epochs[userID]` is read **before** `sm.mu.Lock()`; `RevokeAll` writes the map under that mutex. Concurrent login/register + revoke-all can panic the process or issue a stale-epoch session that `Validate` immediately rejects. Static race only — **not** runtime-reproduced (no `-race` build available). | `TestSessionIssueValidateAndSeatAuthorization`, `TestLogoutRevokesAllUserSessions` (sequential) | Read epoch inside the same critical section that inserts the session | V21-22 (PARTIAL) | CI `-race` harness: N concurrent `Issue` + `RevokeAll`; assert no panic, consistent epoch |
+| V30-F-33 | HIGH | SOURCE-VERIFIED | `internal/server/manager.go:184-190`; `clock.go:90-117`; `game.go:405,415,423` | Restart recovery | Restored live game keeps `clock.LastTick` from before shutdown; first tick charges the whole downtime. A game restored after minutes/hours is flagged or nearly zeroed. `TestRecoveryMidGameRestart` checks pre-tick state only. | `restart_recovery_test.go`, `clock_lifecycle_test.go` | On restore set `LastTick = time.Now()` and preserve `Remaining`; persist paused clock for single-player games | V21-67 (DONE) | Temp-dir test: persist running clock, advance synthetic wall time, restore, assert unchanged remaining time |
+| V30-F-34 | HIGH | SOURCE-VERIFIED | `internal/server/ratings.go:77-103`; `room.go:181,225-229`; `arena.go:471`; `session.go:158-164` | Rated room results | `RecordRoomResult` looks up seat IDs (`host-…`, `guest-…`, `arena-…`) in the users repository; no code assigns a session `UserID` to a seat, so the hook is a no-op for registered users. Ratings never change for room games. | `ratings_test.go` (service-level only) | Carry authenticated user identity as a distinct seat field; use it in the bookkeeping hook | V30-27, V30-30 | End-to-end HTTP test: two registered users finish a rated room; both rating records change |
+| V30-F-35 | HIGH | SOURCE-VERIFIED | `internal/server/room.go:309-320,703-757`; `room_handlers.go:88-93,269-276`; `dto.go:113-147`; `handlers.go:449-457` | Spectator isolation | Viewer is selected from unauthenticated `clientId`; `seatOfLocked` falls back to public seat IDs and `requireSSEViewer` returns true for any viewer on public rooms. Knowing a room ID and a broadcast-exposed seat ID yields legal moves, private evaluation, best move and draw offers. Existing spectator test only checks `legalMoves` for colour 0. | `TestSpectatorIsReadOnlyAndCleanedUp`, `sse_live_test.go` | Require seat token/session binding for player views; treat public-ID viewers as spectators; filter evaluation for all non-player views | V21-04, V21-07, V21-22 | HTTP tests: `/api/room/state` and `/api/eval` with public host ID expose no `legalMoves`/`bestMove`/non-zero eval |
+| V30-F-38 | HIGH | SOURCE-VERIFIED | `internal/server/room_handlers.go:295-309`; `room.go:829-834`; `room_handlers.go:66-73`; `dto.go:106-127` | `/api/room/signal` | `req.Type` and raw `req.Data` are published verbatim; any event named `state` is treated as a `roomBroadcast`. A seated player can spoof authoritative state/legal moves in SSE and Ably with up to 1 MiB cached in the replay ring. | `TestRoomPingSignalStateLeaveEndpoints` (only `reaction`) | Allowlist event names, reject reserved names (`state`), validate/type/bound payload | V30-27 | Test `type=state` → 400 and zero published events |
+| V30-F-40 | HIGH | SOURCE-VERIFIED | `internal/storage/file.go:26-39,72-78,179-183,314-345` | Crash recovery | `compactLocked` writes `LogOffset=0` then truncates the log: a crash in between replays the whole old log, and `event.append` duplicates game events. `Open` silently ignores a corrupt snapshot; if the log was already truncated, all prior state is lost. Snapshot has no schema version/checksum. | `TestSnapshotAtomicInterruption` (uses `Snapshot()`, not compaction), `TestFileStoreFallsBackToEventsWhenSnapshotCorrupt` | Snapshot at real offset; dedupe by event ID; two generations + version + checksum; fail closed on corruption | V21-70, V21-71 | Simulated crash between rename and truncate; corruption after compaction must be non-silent |
+| V30-F-41 | HIGH | SOURCE-VERIFIED | `internal/server/matchmaking.go:83-124`; `internal/matchmaking/queue.go` | Matchmaking poll | `poll` matches using only the caller's identity; any guest can consume two unrelated queued players and cache their match. `delivered` entries expire only when the rightful owner polls/leaves, so they live for the process lifetime. | `TestMatchmakingAPIJoinsAndPairsPlayers`, `TestMatchmakingRejectsInvalidTokenAndDuplicateIdentity` | Only match players present in caller's queue; add TTL expiry for delivered matches | none | Third-party poll must not remove others' entries; stale entries reaped |
+| V30-F-43 | HIGH | SOURCE-VERIFIED | `internal/server/arena.go:944-957`; `arena_handlers.go:91-102,116-121` | Private arena authz | `PublicArenas` filters `IsPublic`, but arena state and SSE handlers check only existence. Knowing a private arena ID exposes leaderboard, pairings, room IDs and password presence. | `arena_test.go` | Enforce `IsPublic` or participant/host credential in both handlers | V21-35 | 403/404 for outsider, 200 for participant |
+| V30-F-50 | HIGH | SOURCE-VERIFIED | `web/account.js:103-117,162-186`; `web/shared.js:523,2615,2645,3357` | Logout data hygiene | `clearClientAuth()` clears four auth keys only; IndexedDB `games`, `saved_analyses`, `puzzleRush`, `assets`, `satranc-puzzle-stats`, seat tokens and `pendingAnalysisGame` survive logout, so the next account on a shared browser sees the previous account's private data. `pagehide` rewrites appearance on navigation. | `scripts/logout_dom_smoke.js` (DOM/events only) | Scope client keys by user ID or clear all account-scoped stores on explicit logout; document device-local appearance retention | V21-22 (PARTIAL) | Extend logout smoke with fake IDB/localStorage; assert no user-derived key survives |
+| V30-F-47 | HIGH | SOURCE-VERIFIED | `web/sw.js:7-13,22,28-32` | Service-worker update | `if(manifestOk||results.some(...))` commits the new cache name even when every precache fetch failed; `activate` then deletes the last good cache. | `scripts/sw_cache_smoke.js` (only manifest-failure branch) | Require all critical assets fulfilled before committing `CACHE`/`PRECACHE` | V21-26 (DONE) | VM test: manifest ok, all asset fetches reject; assert old cache still present after activate |
+| V30-F-48 | HIGH | SOURCE-VERIFIED | `web/sw.js:2`; `internal/server/web.go:15-23`; `web/shared.js:3362` | Offline precache | Fallback list has 21 entries, includes two nonexistent files (`/manifest.json`, `/puzzles.json`), and omits 23 of the 32 manifest assets including `/index.html`, all nine `/pages/*.js` and five `core/*` facades. Puzzle page always hits `toast('Puzzles unavailable offline')`. Content-hashed filenames do not exist despite the manifest hash. | `scripts/sw_cache_smoke.js` | Derive fallback from authoritative manifest; ship a real puzzle dataset or use the API; add Go test comparing lists | V21-26 (DONE), V30-14 | Go test: SW `PRECACHE` ⊆ `assetManifest()` and every path exists; Node smoke: puzzle fetch resolves |
+| V30-F-12 | HIGH | SOURCE-VERIFIED | `internal/chess/makemove.go:54-63`; `atomic.go:32-41` | Atomic en passant | Captured pawn is removed from `capSq = m.To ∓ 16`, but `applyAtomic`/`atomicExplode` centre the blast on `m.To`. Atomic rules centre on the captured pawn's square; the adjacent capturing pawn is immune. Wrong removals, wrong `kingExploded`, wrong legality filtering (`movegen.go:191-199`), potentially wrong result. | none (`atomic_test.go` has no EP case) | Pass `capSq` into `applyAtomic` for EP captures | V21-13/14/15 (DONE) | Legal-move oracle test: EP next to a rook/king; assert explosion centre, surviving pawn and `AtomicWinner` |
+| V30-F-16 | HIGH | SOURCE-VERIFIED | `internal/server/clock.go:108-116` vs `game.go:371`, `ai/search.go:310` | Clock timeout draw | On timeout, bare kings are declared "insufficient material on time" for **every** variant. In KOTH a bare king can still reach the centre, so the game is live; the flag should award a win. `checkGameEnd` and search correctly guard with `IsStandardChess()`. | `variant_terminal_test.go:8-25` (unlimited clock) | Add `IsStandardChess()` guard to the timeout branch | V21-19, V21-67 | Timed KOTH/Three-Check bare-king test; assert flag winner |
+
+### 34.2 MEDIUM — chess rules, engine, backend, frontend
+
+| ID | Sev | Status | Path:lines | Component | Explanation / trigger / impact | Existing coverage | Corrective direction | Dependencies | Regression test |
+|---|---|---|---|---|---|---|---|---|---|
+| V30-F-11 | MEDIUM | SOURCE-VERIFIED | `internal/chess/makemove.go:64-69,150-154` | Chess960 castling | Capture suppression checks only `m.To == rookFrom`. With king already on g1/c1 (fixture `castle960_overlap_test.go:13`), `u.Captured` becomes the king itself and the halfmove clock resets, suppressing a legitimate 50/75-move draw. | roundtrip/hash tests only | Also exempt `m.From == m.To` or same-colour occupant | V21-17 (DONE) | Assert `Captured == Empty` and `Halfmove == 1` after king-on-destination castles, both colours |
+| V30-F-13 | MEDIUM | SOURCE-VERIFIED | `internal/server/analysis.go:325-332,377-383,473-479`; `game.go:115-124`; `ai/analysis.go:79-85,224-230` | Analysis variant reconstruction | Handlers build a variant-specific position then overwrite it with `chess.FromFEN(fen)`, dropping the requested variant; `PrepareAnalysisPosition`/`DeriveChess960Rooks` are never called. Chess960 analysis can expose a phantom a1 rook and illegal queenside castle. | `ai/chess960_analysis_test.go:9-23` (direct helper only) | Reconcile variant after FEN parse, derive rooks, recompute hash via one shared helper | V21-17, V21-28 | Table test over 5 variants: FEN + variant → correct castling/explosion/check-counter behaviour |
+| V30-F-14 | MEDIUM | SOURCE-VERIFIED | `internal/server/editor_handlers.go:21-34`; `chess/fenvalidate.go:73-135` | `/api/editor/validate-fen` | `ValidateFEN` runs only in `FromFEN`'s error branch; any FEN `FromFEN` tolerates is blessed. Bogus EP target example in `fenvalidate_test.go:25` is accepted. | `api_coverage_test.go:215-227` (start position, garbage) | Always call `ValidateFEN` first | V30-07 | Post bogus-EP and rookless-castling FENs; require `OK:false` |
+| V30-F-15 | MEDIUM | SOURCE-VERIFIED | `internal/chess/pgn.go:17-25,85-101`; `notation.go:78-132`; `server/game.go:693-713` | PGN roundtrip | `ParsePGN` ignores the `Variant` tag; export emits a FEN only for Chess960, so Atomic/Three-Check PGNs cannot reconstruct; NAGs/comments/variations are parsed then dropped; escaping handles `"` but not `\`/newlines. Variant games can be lost on import. | `pgn_import_test.go:8-94` (no Variant/escape/Chess960-FEN cases) | Honour `Variant`, export FEN for every variant, symmetric escaping, retain metadata | V21-18 (DONE), V30-28 | Export→import for all four variants and hostile tag values |
+| V30-F-17 | LOW | SOURCE-VERIFIED | `internal/ai/search.go:146-156`; `chess/variant.go:174-186`; `atomic.go:64-67` | Atomic draw in search | `AtomicWinner` returns 0 for `AtomicDraw`; server checks it explicitly (`game.go:333-335`) but search does not, so it scores a kingless position by material. | `atomic_draw_test.go`, `ai/variant_terminal_test.go` | Consult `AtomicDraw` before scoring | V21-15 (DONE) | `variantTerminalScore` on the atomic-draw fixture must be terminal 0 |
+| V30-F-18 | LOW | SOURCE-VERIFIED | `internal/ai/analysis.go:79-85,224-230`; `chess/variant.go:281-300` | Analysis hash | `PrepareAnalysisPosition` mutates `Variant` and rook slots but not `Hash`; only one caller patches it. Latent TT/repetition key corruption for future callers. | `chess960_analysis_test.go` (no hash assertion) | Recompute inside the helper; remove caller patch | V21-17 | Assert `Hash == ComputeHash()` immediately after the call |
+| V30-F-19 | MEDIUM | SOURCE-VERIFIED | `internal/server/game.go:364-370,387-395`; `handlers.go:472-488`; `dto.go:334-337` | Draw claims | Only one claimable-reason slot (threefold overwrites simultaneous 50-move reason); `ClaimRequest` carries no player identity; `ClaimDraw` trusts the cached reason without re-validating the current position. Anyone knowing a game ID may claim. | `draw_rules_test.go:60-106` | Set of claimable reasons; bind claim to side to move and fresh position check | V21-16 (DONE) | Both-reasons position, wrong-player/foreign-token/stale-position claims rejected |
+| V30-F-20 | MEDIUM | SOURCE-VERIFIED | `internal/chess/position.go:203-224,352-359` vs `fenvalidate.go:73-135` | `FromFEN` legality | `FromFEN` omits EP consistency, castling-rook presence, piece limits and "opponent in check" checks; analysis endpoints and PGN import use it alone (`handlers.go:327-332` does validate). | `fenvalidate_test.go`, `FuzzFromFEN` (crash-only) | Move structural checks into `FromFEN` or validate in every consumer | V30-07, V30-08 | Table of illegal FENs rejected by every entry point |
+| V30-F-21 | HIGH | SOURCE-VERIFIED | `internal/ai/match_harness.go:59-65,70-87` | Match WDL | Illegal move increments `Losses` then falls through the terminal switch, counting a second outcome (usually a draw); null move scores as a draw. `W+D+L` can exceed `Games`; `Score` denominator semantics are wrong; no repetition ledger. | `TestMatchHarnessIsDeterministic` (normal game only) | Exactly one terminal outcome per game via helper; forfeit on illegal/null move; track repetition | V21-37 (DONE) | Inject illegal-move search; assert `W+D+L == Games` and loss charged to mover |
+| V30-F-22 | MEDIUM | SOURCE-VERIFIED | `internal/ai/match_harness.go:26-40,58`; `search_id.go:10-15` | Match determinism | Comment promises fixed depths but `RunMatch` passes `time.Now().Add(TimeBudget)`; loaded CI can truncate iterations and change moves. `SetSearchSeed(1)` mutates one global RNG shared by concurrent matches. | same-machine back-to-back test | Node/depth-exact `SearchFixed`; per-match injected RNG | V21-37, V30-42 | Identical results with tiny budget and concurrent second match |
+| V30-F-23 | MEDIUM | SOURCE-VERIFIED | `internal/ai/tt.go:154-186`; `search.go:324-329,417-434` | TT bound values | `TTProbeGen` returns `alpha`/`beta` for LOWER/UPPER cutoffs while negamax is otherwise fail-soft; bound scores propagate into `best` and can select a worse move or misreport mate/cp. | `tt_test.go` (exact entries, generations, sizing; no bound semantics) | Return rebased stored score for usable bounds or make search consistently fail-hard | V21-52/53 (DONE) | Store LOWER 300, probe `beta=250`, assert 300; compare with TT disabled |
+| V30-F-24 | MEDIUM | SOURCE-VERIFIED | `internal/ai/evaluate.go:591-599,640-652`; `chess/attack.go:3-4` | Three-Check leaf eval | After `MakeMove`, `p.STM` is the opponent; code calls `IsSquareAttacked(p, opponentKing, p.STM)` instead of the mover's colour, so the checking-move term is effectively always 0. | `TestThreeCheckEvalBounded` (allocation bound), terminal test | Pass `p.STM.Opponent()` | V21-54 (DONE) | Differential eval: two positions differing only by availability of a checking move |
+| V30-F-25 | MEDIUM | SOURCE-VERIFIED | `internal/ai/analysis.go:41-77`; `tt.go:154-185` | PV extraction | `pvFromTT` follows any same-generation entry, including LOWER/UPPER bound moves, which are cutoff moves rather than PVs. | `TestAnalyzePositionLinesIncludePrincipalVariation` (format only) | Exact-flag probe with depth/loop guard | V30-20, V30-21 | Construct LOWER entry whose move differs from EXACT sibling; assert PV omits it |
+| V30-F-26 | MEDIUM | SOURCE-VERIFIED | `internal/ai/puzzles.go:242-301`; `analysis.go:92-179,214-243` | Puzzle soundness | `VerifyPuzzleUnique` uses a 120 ms wall budget with no completed-depth/node guard; a starved search returns all `-INF`, sorted arbitrarily, making the first legal move look "best". Fixed-node soundness proof is not currently possible through exported APIs. | `TestPuzzleBankHasVerifiedUniqueSolutions` (this machine only) | Node/depth-limited search with explicit `completedDepth`; require depth ≥ N and stable margin | V21-37, V30-06 | Starved budget/stub analyzer must return an error, not a verdict |
+| V30-F-27 | LOW | SOURCE-VERIFIED | `internal/ai/puzzles.go:242-259,303-325` | Puzzle cache | Key is `{id, version, budget}`; changed FEN/solution under the same ID or a knob change without bumping `engineVersion` reuses a stale verdict. `VerifyPuzzleSolution` does not validate supplied `States`. | `TestPuzzleCacheKeysByVersionAndBudget` | Hash FEN|Solution|Theme and profile fingerprint into key; validate states | V30-06 | Same ID with altered solution must re-verify |
+| V30-F-28 | MEDIUM | SOURCE-VERIFIED | `internal/ai/eco.go:348-353,422-451`; `server/game.go:459` | ECO RNG | `ecoRand` is wall-clock seeded; `SetBookSeed`/`SetSearchSeed` do not affect it, so bot openings differ across restarts and confound comparisons. | `TestEcoWeightedVariation`, book tests | Add `SetEcoSeed`/injected RNG; tie to match seed | V30-42 | Fixed seed → identical `OpeningMove` sequences in fresh processes |
+| V30-F-29 | MEDIUM | SOURCE-VERIFIED | `internal/ai/search_id.go:36-38,62-73,97-99,133-153`; `server/evaluator.go:112-125`; `analysis.go:624-626` | Early-exit results | Expired/cancelled searches return `Move: moves[0]` with `Score:0,Nodes:0`, or a static-eval score at Depth 0; server `Analyze` publishes them as real evaluations. | cancellation tests assert promptness but discard results | Add validity flag; discard `Depth==0` results in consumers | V30-23 | Closed cancel/past deadline → documented values; server must not publish |
+| V30-F-30 | LOW | SOURCE-VERIFIED | `cmd/match/main.go:12-25`; `ai/difficulty.go:166-182`; `server/personalities.go:12-65` | Tuning CLI | Only `--games`; no profile/seed/node/SPRT/knob flags despite an existing 10-profile registry and DTO knob display; no gating surface exists. | `match_harness_test.go` | Add flags resolving through `GetProfile`, overrides, seed and gate reporting | V21-37, V30-42/43 | CLI integration test asserting applied profiles/seed |
+| V30-F-36 | MEDIUM | SOURCE-VERIFIED | `internal/server/room.go:368-409`; `game.go:423`; `storage/file.go:249-268`; `handlers.go:353-375` | Lock/I/O coupling | `Room.mu → Game.mu` is held across `PutGame`+`AppendGameEvent` (open/write/sync), `publishMu → Room.mu → Game.mu` across broadcast, and an HTTP body write occurs under `g.mu`. Slow fsync/client blocks all snapshots, SSE and other games. | `race_broadcast_test.go`, `game_persistence_test.go` | Copy state under lock, release, persist on bounded async writer with generation guard; never write HTTP under game lock | V30-23 | Inject slow store; assert snapshot latency independent of fsync |
+| V30-F-37 | MEDIUM | SOURCE-VERIFIED | `internal/server/room_handlers.go:367,378,425,440`; `arena_handlers.go:136-141` | SSE replay | `Subscribe` precedes `Replay`, so a publish in between is delivered twice. Arena live frames never emit `id:`, so `Last-Event-ID` replay can never resume. | `TestSSEEventIDsAndLastEventReplay` (filtering only), `TestSSELiveAllEndpoints` (first frames) | Atomic subscribe+watermark or gap replay; emit `id:` for arena frames | V21-12 | Deterministic publish-between test; arena reconnect test |
+| V30-F-39 | MEDIUM | SOURCE-VERIFIED | `main.go:74-86`; `config.go:14`; `shutdown_test.go:20,51,81,129` | Shutdown drain | `Shutdown` ignores its error and does not cancel active SSE requests; after 5 s the process flushes/compacts while SSE handlers are live. `httptest.Server.Close` masks this in the test. | `TestShutdownSSEDrain` (different server path) | `RegisterOnShutdown`/base-context cancellation; `srv.Close()` on timeout; log timeout | V21-73 (DONE) | Real `http.Server.Shutdown` with open SSE client; assert handler exit in window |
+| V30-F-42 | MEDIUM | SOURCE-VERIFIED | `internal/server/audit_log.go:46-71`; `security_headers_test.go:153`; `README.md:16` | Audit log | `AuditLog.Append`/`Verify` have no production callers; auth/room/host actions use `LogEvent`; the log is in-memory only. The advertised tamper-evident record is empty at runtime. | `security_headers_test.go` | Wire auth, seat revocation, host actions and results to `Append`; persist/export and gate on `Verify()` | V21-75 (PARTIAL) | HTTP actions change `AuditLog.Len()`; `Verify()` clean |
+| V30-F-44 | LOW | SOURCE-VERIFIED | `internal/server/room.go:74,86`; `manager.go:108-128`; `chat_handlers.go:125-156` | Gift cooldown | `giftAt` keyed by `clientID`, never swept; cooldown recorded before seat/active-game validation, so failed gifts burn the window. | `chat_api_test.go:61` | TTL sweep per room; charge cooldown after validation | V21-21 | Failed gift leaves cooldown untouched; stale keys reaped |
+| V30-F-45 | MEDIUM | SOURCE-VERIFIED | `internal/server/rate_limit.go:17,90-98` | Rate limiter | Every request scans all buckets (up to 4096) before checking its key; keys are truncated to 128 chars, merging distinct credentials. | `rate_limit_load_test.go` | Lazy expiry of touched key + periodic sweep; hash long keys | none | Benchmark: flat latency with 4096 buckets; distinct long keys isolated |
+| V30-F-46 | LOW | SOURCE-VERIFIED | `internal/server/room.go:784,790-793`; `docs/RACE_AUDIT.md` | Broadcast seat window (V21-41 residual) | Host/guest IDs are read under `room.mu`, the lock is released, then `snapshotLocked` re-locks; `Leave`/`Join` can interleave. **Static** finding only; not a runtime-reproduced race. | `TestRaceBroadcastSeatInterleaving` (CI log not in repo) | One critical section for ID read + snapshot | V21-41 (PARTIAL) | Existing harness + linked CI `-race` log |
+| V30-F-49 | MEDIUM | SOURCE-VERIFIED | `web/shared.js:523-534,561-564,1442-1445`; `web/core/storage.js:17-19,35-36` | IndexedDB keys | `dbSet` ignores the key when the store has `keyPath`. `recordEcoStat` writes under `code` but reads `'eco:'+code`; `repertoire.cachedShared` and `study.cachedShared` write under object IDs but read namespaced keys — all three read paths always miss. `dbFallback` keys by the passed key, so behaviour differs when IDB is unavailable. | none | Make key === `value[keyPath]` or use keyless stores; validate in `dbSet` | V30-04, V30-32 | VM fake IDB: counters accumulate and caches return their writes |
+| V30-F-51 | MEDIUM | SOURCE-VERIFIED | `static_audit_test.go:12-19,84-87`; `web/shared.js:2776-2798,2993,3016` | Static-audit blind spots | 16 allowlisted IDs hide 7 stale entries with no producer; regex misses `on('editorRoomBtn')` and `on('lobbyRefreshBtn')`; `refreshLobby()` would dereference a null element. Post-game analysis chart/summary, lobby UI and editor-room entry are inert. | `TestStaticAudit` passes | Remove stale allowlist entries; extend regex to `on(`/`el(`; add or delete dead chains | none | Go test: every allowlisted ID has a producer; JS smoke: no `on()` ID missing from HTML |
+| V30-F-55 | MEDIUM | SOURCE-VERIFIED | `web/shared.js:2621-2654,2630-2635,2747-2751` | Puzzle Rush authority | `started`, `score`, `strikes`, `streak` and the high score are entirely client-side; server validates only individual `/api/puzzle/move` calls. Any client can forge a run. | none | Move run state to server session token echoed by `/api/puzzle/move`; client clock display only | V30-01..04 | VM test: client cannot raise score without server-signed run ID |
+| V30-F-57 | MEDIUM | SOURCE-VERIFIED | `web/archive.html:15-20`; `web/editor.html:22-37`; `web/index.html:17,27-83,90-106,136-234`; `web/settings.html:10-58`; `web/tournaments.html:17-53`; `web/shared.js:1294,1490,2278-2296,2641` | Turkish-first UI | The denylist covers only 10 literals while pervasive English UI copy remains (time controls, editor labels, tournament headings, "Copy Invite Link", "No games recorded yet", etc.). `formatSanTR` and PGN SAN separation are correct. | `scripts/tr_strings_test.go:13-17` (10 literals) | Expand denylist to all new UI copy; translate with Ş/V/K/F/A; keep PGN SAN English | V30-10, V30-24, V30-31, V30-41 | Denylist extended to every touched page; no English UI literal in new journeys |
+
+### 34.3 LOW / SUSPECTED — frontend and remaining residuals
+
+| ID | Sev | Status | Path:lines | Component | Explanation / trigger / impact | Existing coverage | Corrective direction | Dependencies | Regression test |
+|---|---|---|---|---|---|---|---|---|---|
+| V30-F-52 | LOW | SOURCE-VERIFIED | `web/core/events.js:4-8`; `core/api.js:3-9`; `core/notifier.js:3-6`; `web/{repertoire,study,tactics}.js` | Dead facade modules | `GSCore.events/on/off/emit`, `api` and `notify` have zero consumers; auth changes use raw `CustomEvent`; three module files are loaded by no HTML page and absent from the manifest. Misleading architecture and dead bytes, no runtime crash. | `scripts/page_smoke.js` (controllers only) | Wire modules through the bus or remove dead scripts from HTML/manifest | V30-31, V30-32 | Static test: every shipped JS file referenced by a page or manifest |
+| V30-F-53 | LOW | SUSPECTED | `web/shared.js:247-254` | `floatEvent` guard | If a reaction/chat event arrives while `$('floatLayer')` is absent, `appendChild` throws and the transport's try/catch silently swallows later handlers. Reachability requires a stale transport surviving SPA view swaps — no browser run performed. | none | Guard `if(!layer) return;` and clear transport on view change | V30-33 | VM test with missing `floatLayer`; assert no throw |
+| V30-F-54 | LOW | SOURCE-VERIFIED | `web/shared.js:510,551-577,618-640,818-824` | IDB fallback | Six `Map`s have no eviction or size cap; quota failures are indistinguishable from transient errors; blob URLs are not revoked on `pagehide`. | none | Cap entries, surface `QuotaExceededError`, revoke URLs on pagehide | V30-39 | Fake IDB quota rejection; bounded map and user-visible message |
+| V30-F-31 | LOW | SOURCE-VERIFIED | `scripts/bench_gate.sh:15-53`; `.github/workflows/ci.yml:44-66` | Benchmark gate scope | CI's threshold gate checks only `BenchmarkTTProbeStore` and `BenchmarkFromFEN` with a factor-20 allowance; the other ten benchmarks (including the dominant `BenchmarkIterativeDeepeningTT`) can regress undetected. | bench gate executed here: both checked benchmarks PASS | Extend gate to all benchmarks with pinned, documented baselines | V30-42, V30-49 | Gate test asserting every benchmark in `go test -bench` output has a threshold record |
+
+## 35. Findings — SUSPECTED (explicitly not upgraded)
+
+- **V30-F-53** above is the only SUSPECTED code finding; its browser-only reachability was not reproduced.
+- **Mobile/touch ergonomics** (touch targets, drag/scroll conflicts, long-press, orientation, keyboard overlap, safe-area, multi-touch) and **all visual/a11y runtime behaviour** remain UNVERIFIED — no browser session, device or automation was run. The exact manual matrix is in Section 50.
+- **Ably pending-publish drain at exit**, `Evaluator.Stop` with uncancelled in-flight jobs, and storage flush mid-move under slow disk were not reproduced; they are recorded as test-matrix gaps, not confirmed defects.
+- **Browser-only checks** of V21-42 remain UNVERIFIED by design.
+
+## 36. Findings — UNVERIFIED and NOT APPLICABLE
+
+| Area | Status | Reason / exact action needed |
+|---|---|---|
+| Browser initial load, console errors, navigation, mobile layout, board/analysis/puzzle interaction, offline fallback and SW updates | UNVERIFIED | No browser session or automation available. Manual matrix in Section 50. |
+| CI `-race` results for the three SUSPECTED races (V21-41) | UNVERIFIED | Local `CGO_ENABLED=1 go test -race ./...` fails to build: `stdlib.h`, `errno.h`, `pthread.h`, `stdint.h` missing; no CI artifact in repo. |
+| Remote push state | UNVERIFIED | Cannot be determined from a local repository; no push was attempted. |
+| External Stockfish/UCI engine delegation, external Go modules, cgo headers, permanent JS runtime dependency | NOT APPLICABLE | Explicitly prohibited and absent: `go.mod` has no `require`; `cmd/match` is an in-process harness; Node is build/test-only. |
+| Reachable XSS via chat, PGN tags, puzzle codes, theme names or lesson annotations | NOT APPLICABLE (no finding) | Traced sinks: chat uses `escapeHTML` (`shared.js:262-270`), other payloads use `textContent`; no reachable injection identified. Residual `appearance.bgColor` into `body.style.background` (`shared.js:761-767`) requires prior same-origin IDB tampering — defence-in-depth only, not a finding. |
+| Network fetch from Web Audio | NOT APPLICABLE | `shared.js:909-1029` uses only `OscillatorNode`/`AudioBuffer`; no `fetch`. CSP allows `media-src 'self' blob:` (`security.go:11-23`). |
+| Runtime data dir and existing `./satranc` binary internals | NOT APPLICABLE (excluded) | Deliberately untouched; audit build written to `/tmp/opencode/satranc-v3-audit`. |
+
+## 37. Security threat model for v3.0
+
+| # | Asset / trust boundary | Threat actor | Existing protection (verified) | Residual risk / finding | Mitigation | Regression test |
+|---|---|---|---|---|---|---|
+| 1 | Session/seat token (browser→API→manager) | Malicious participant | Epoch model, revoke-all, Secure cookie, viewer-snapshot filtering | V30-F-02 (token in body), V30-F-32 (unlocked epoch read), V30-F-35 (public seat ID as viewer) | Cookie-only issuance; lock epoch read; token-bound player views | HTTP + CI race tests |
+| 2 | Private room/SSE (API→SSE/Ably) | Authenticated non-participant | `IsPublic` on some endpoints, room-scoped Ably capabilities | V30-F-35, V30-F-37, V30-F-43 | Enforce authorization on every stream/state handler; atomic replay watermark; `id:` on arena frames | Cross-room injection + spectator payload tests |
+| 3 | `/api/room/signal` (user→hub) | Seated player | Rate limits, request limits | V30-F-38 (event-name spoofing) | Allowlist, reserved-name rejection, typed bounded payload | `type=state` rejection test |
+| 4 | Rating/badge/leaderboard (game end→rating) | Rating farmer / replay attacker | Glicko2 per variant, audit log type | V30-F-34 (room results never applied), V30-F-21 (forfeit lost), V30-F-42 (log unused) | Bind user identity to seats; single-outcome bookkeeping; wire audit log | E2E rated game + audit verification |
+| 5 | Custom puzzle code / challenge link (share→decode→DOM/engine) | Malicious share recipient | `escapeHTML`, `textContent`, CSP | Future: version+checksum+HMAC+expiry codecs must be added (V30-08, V30-26); FEN validation gaps V30-F-14/F-20 | Validate before DOM/engine; no token in URL; reject tampered codes | Codec tamper/expiry/replay suite |
+| 6 | Backup archive → restore | Malicious archive / operator error | `scripts/backup_verify.sh`, CI smoke | V30-F-40 (snapshot/log crash windows, no checksum/schema) | Version+checksum, isolated `--target`, no secrets in archive | Crash-injection + restore-to-fresh-dir tests |
+| 7 | Tuning harness → `ai.Profile` | Rogue config / unreproducible result | In-process harness, profile registry | V30-F-22 (global RNG, wall-clock), V30-F-28 (ECO RNG), V30-F-30 (no gating surface) | Explicit knob registry, injected seed, fixed-node + SPRT gate, no production mutation | Determinism + gating tests |
+| 8 | IndexedDB → shared browser profile | Next account on device | Logout DOM/events smoke | V30-F-50 (private data survives logout), V30-F-49 (IDB key misses), V30-F-54 (fallback growth) | Per-user keys or full clear on logout; bounded fallback | Extended logout smoke with fake IDB |
+| 9 | Client-supplied puzzle scores / badges | Score forger | Per-move server validation only | V30-F-55 (client-authoritative Rush) | Server-authoritative session, deterministic scoring, server-validated badge predicates | Forgery smoke tests |
+| 10 | Keyboard SAN/UCI entry → legal move | Ambiguity attacker | `GSBoard.enableKeyboard` (phase-18 work) | Not yet implemented; ambiguity must resolve deterministically | Use same legal-move path; announce via live region | VM ambiguity tests |
+
+## 38. Baseline diagnostic results (actually executed)
+
+All commands run from the repository root at HEAD `9a53bc3`, 2026-11-29, Go `go1.26.8 linux/arm64`, Node `v22.22.1`, `CGO_ENABLED=0`, `GOMAXPROCS=4` effective.
+
+| Command | Exit | Observed result |
+|---|---:|---|
+| `CGO_ENABLED=0 go test ./... -count=1` | 0 | all 9 packages ok: root 2.423s, ai 15.093s, chess 4.480s, matchmaking .096s, rating .202s, realtime .216s, server 39.823s, storage 3.806s, scripts .135s |
+| `go vet ./...` | 0 | no output |
+| `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1` | 0 | `ok go-satranc 0.519s` (see V30-F-51 for blind spots) |
+| `bash scripts/cover_gate.sh` | 0 | PASS; root 53.7% (floor 53), ai 88.5% (87), chess 87.1% (86), matchmaking 87.7% (87), rating 75.0% (75), realtime 59.0% (58), server 78.7% (78), storage 39.0% (38) |
+| `CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/opencode/satranc-v3-audit .` | 0 | binary produced outside the repo |
+| `CGO_ENABLED=1 go test -race ./...` | 1 | build failure: `stdlib.h`, `errno.h`, `stdint.h` missing (cgo headers unavailable); race gate is CI-only |
+| `CGO_ENABLED=0 go test ./internal/ai -run TestMatchHarness -count=1 -v` | 0 | `TestMatchHarnessIsDeterministic`: games=2 W=0 D=2 L=0 score=0.500 plies=165; PASS |
+| `CGO_ENABLED=0 go run ./cmd/match --help` | 0 | `usage: match [--games N]` (confirms V30-F-30) |
+| `find web scripts -name '*.js' -print0 \| xargs -0 -n1 node --check` | 0 | 33 JS files, no syntax errors |
+| `node scripts/{logout_dom,board_keyboard,chess960_premove,analysis_state,sw_cache,pgn_roundtrip}_smoke.js` | 0 | each printed `PASS` |
+| `node scripts/page_smoke.js` | 1 | `AssertionError: page controller set changed` — actual includes `export` (V30-F-58) |
+| `CGO_ENABLED=0 go test ./internal/chess -run '^$' -fuzz '^FuzzFromFEN$' -fuzztime=3s` | 0 | PASS, 89,858 execs, new interesting 24 |
+| `… -fuzz '^FuzzParsePGN$' -fuzztime=3s` | 0 | PASS, 51,991 execs, new interesting 69 |
+| `… -fuzz '^FuzzEvaluateFEN$' -fuzztime=3s` | 0 | PASS, 84,223 execs, new interesting 11 |
+| `… -fuzz '^FuzzDecodeGamePayload$' -fuzztime=3s` | 0 | PASS, 6,993 execs, new interesting 30 |
+| `git status --porcelain -uall` (post-audit) | 0 | only `?? promt1.txt`, `?? promt2.txt` — no source modified |
+
+Temporary outputs were written under `/tmp/opencode/` only. No HTTP/live-server smoke was run: binding a diagnostic server would have required building and running a second binary; per the prompt's evidence rules no runtime HTTP/SSE/browser observation is claimed here.
+
+## 39. Performance baseline and profiling plan
+
+Measured with `CGO_ENABLED=0 go test -run '^$' -bench=. -benchmem -benchtime=100x ./...` (exit 0; AI package 203.736s wall) and `bash scripts/bench_gate.sh /tmp/opencode/v30_bench.out` (PASS):
+
+| Benchmark | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `BenchmarkIterativeDeepeningTT-4` | 2,011,828,012 | 164,759,364 | 246,017 |
+| `BenchmarkEvaluatePosition-4` | 15,358 | 256 | 3 |
+| `BenchmarkTTProbeStore-4` | 360.4 | 0 | 0 |
+| `BenchmarkOrderMoves-4` | 84,904 | 3,624 | 7 |
+| `BenchmarkGenerateLegalMoves-4` | 28,107 | 2,688 | 2 |
+| `BenchmarkFromFEN-4` | 23,934 | 195 | 13 |
+| `BenchmarkComputeHash-4` | 3,047 | 0 | 0 |
+| `BenchmarkHubPublishFanout-4` | 12,426 | 219 | 0 |
+| `BenchmarkGameStateJSON-4` | 32,140 | 1,634 | 2 |
+| `BenchmarkAPIHandlerConfig-4` | 15,169 | 6,421 | 25 |
+| `BenchmarkLegalMoveScan-4` | 6,394 | 2,016 | 2 |
+| `BenchmarkRateLimiterConcurrent-4` | 5,405 | 62 | 2 |
+
+Gate: `BenchmarkTTProbeStore = 360.4 ns/op (baseline 195, limit 3900) OK`; `BenchmarkFromFEN = 23934 ns/op (baseline 3825, limit 76500) OK`. **These are single-run observations on one arm64 machine, not statistically significant comparisons.** `BenchmarkIterativeDeepeningTT` dominates wall time and allocates ~165 MB per 100 ops — the first profiling target for Phase 19.
+
+Planned reproducible profiling conditions for V30-49: pin commit/Go/OS/CPU, `-benchtime=2s -count=5`, `runtime/pprof` CPU+heap on the harness and search, `GODEBUG=gctrace=1`, loopback-only `net/http/pprof` behind a diagnostic flag, and explicit before/after match output with confidence intervals for any strength-affecting change. No optimization is proposed on intuition.
+
+## 40. Phase 14 — Puzzle Rush, Survival Mode & Custom Visual Puzzle Studio (`/puzzles`, `/editor`)
+
+Ground truth: client-side Rush lives at `web/shared.js:2621-2654` (180 s window, 3 strikes, `10 + min(streak,10)*2`), timer at `:250 ms GSTimers`, high score in IDB `puzzleRush{id:'best'}` (`shared.js:523-534,561-564`). Server validates only individual `/api/puzzle/move` calls. `ai.VerifyPuzzleUnique` is time-budgeted with no completed-depth guard (V30-F-26). **Extend, do not duplicate.** Preserve `/api/puzzles/random`, `/api/puzzle/move`, `/api/puzzle/hint` and the existing `puzzleRush` store.
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-01 | Authoritative Rush session contract | High | verified V21 state | Written start/finish/score/strikes contract; clock-skew, reconnect and restart behaviour defined; explicit non-duplication note for V21-64 puzzle progression |
+| V30-02 | 3- and 5-minute server-timed Rush | High | V30-01 | Both durations selectable; client drift cannot extend a run; background tab defined |
+| V30-03 | Deterministic combo scoring + anti-forgery | High | V30-02 | Pure scoring fixtures (normal/boundary/failure); client score ignored (fixes V30-F-55) |
+| V30-04 | Personal high scores + IDB conflict policy | Medium | V30-03 | Offline/duplicate scores deduplicated; `puzzleRush` v4→v5 migration safe; fixes V30-F-49 for this store |
+| V30-05 | 3-strike Survival mode | High | V30-01, verified V21-46 suite | Escalating verified puzzles; third strike terminal; Turkish UI; no illegal transition |
+| V30-06 | Engine-backed soundness verifier | High | verified V21-37 | Requires `VerifyPuzzleUnique`/`VerifyPuzzleSolution` + fixed-node `completedDepth`; ambiguous puzzles rejected with Turkish reason (fixes V30-F-26) |
+| V30-07 | Visual Custom Puzzle Creator | Medium | V30-06 | `GSBoard.renderSquares` + FEN parsing; invalid FEN never reaches server; fixes V30-F-14/F-20 on this path |
+| V30-08 | Versioned checksummed puzzle-code codec | High | V30-07 | Tampered code rejected; untrusted decode before any DOM/engine call; no executable payload |
+| V30-09 | Custom puzzle catalog + access control | Medium | V30-07, V30-44 | Owner-only edit; public read-only; canonical duplicate detection |
+| V30-10 | Rush/Survival/Studio regression + localization | Medium | V30-02..09 | VM tests; denylist covers all new strings; Ş/V/K/F/A in UI, English SAN in PGN |
+
+**Detail:** (1) move score/strike/timer authority to the server session token echoed by `/api/puzzle/move`, never trust client values; (2) support exactly 180 s and 300 s, with defined tab-backgrounding, system-clock change, reconnect and server-restart behaviour; (3) Survival draws only from verified puzzles and states rating effects explicitly; (4) scoring is a pure function of verified events with fixed fixtures; (5) migrate `puzzleRush` high scores with a documented conflict policy while keeping offline history readable; (6) soundness requires a single-solution proof from fixed-node Go search, not a 120 ms wall budget; (7) visual creator validates FEN before any server call; (8) puzzle code = version byte + canonical FEN/solution + checksum, treated as untrusted input; (9) dedupe by canonical position plus solution; (10) all new copy Turkish with proper characters; PGN remains standard English SAN.
+
+## 41. Phase 15 — Interactive Chess Lessons & Opening Explorer (`/lessons`, `/explorer`)
+
+Ground truth: neither page exists. `web.go:44-63` serves nine pages; `internal/ai/eco.go` (`EcoLines`, `LookupOpening`) and `internal/server/opening_explorer.go` exist; `GSBoard.drawArrows` exists. New routes must be added to `pageRoutes`, `webAssetFiles` and the SW precache atomically.
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-11 | Lesson schema + embedded versioned loader | Medium | verified V21 state | `internal/server/lessons.go` (NEW), `web/pages/lessons.js` (NEW); schema-validated, source-attributed, all Turkish |
+| V30-12 | Step-by-step lesson engine | High | V30-11 | Every step validated with `chess.GenerateLegalMoves` in exact lesson position; deterministic advance/hint |
+| V30-13 | Hint arrows + completion badges | Medium | V30-12, V30-29 | Reuse `GSBoard.drawArrows`; badge unlock server-validated only |
+| V30-14 | `/lessons` page registration | Medium | V30-11 | `web.go` routes + manifest + SW precache + `.html` alias; 200 with correct MIME; offline fallback |
+| V30-15 | Explorer W/D/L aggregation | High | verified V21-34, V30-44 | Percentages from fixed corpus; sample sizes shown; no fabricated ECO stats |
+| V30-16 | Continuation drill-down + ECO metadata | Medium | V30-15 | Stable navigation; ECO codes only from `LookupOpening`; no invented continuation |
+| V30-17 | Cache invalidation + bounded memory | Medium | V30-15 | Invalidate on game write; response time bounded under archive growth |
+| V30-18 | Lessons/Explorer integrity suite | High | V30-11..17 | Every solution verified by Go engine; every statistic traceable to a game record |
+
+**Detail:** (1) embedded, versioned, schema-validated, source-attributed content with no fetch; (2) cover mating patterns and verified Turkish motifs Çatal, Açmaz, Şiş, Ara şah, Boğmaca matı, Koridor matı, Fedalı mat, plus opposition/passed pawns/rook endgames; (3) `GenerateLegalMoves` in exact position including variant context; (4) hints never reveal the full solution before an attempt; (5) server-validated badge progress (guards V30-F-42-style forged events); (6) atomic route+manifest+SW changes; (7) W/D/L and continuation counts with explicit sample size; (8) ECO metadata only from `internal/ai/eco.go`; (9) cache tied to game writes; (10) Turkish prose/labels/hints/badges, English SAN in PGN.
+
+## 42. Phase 16 — Live Match Coach & Advanced Analysis Tools (`/analysis`)
+
+Ground truth: `internal/server/analysis.go:412` `handleAnalysisGraph`, classification via V21-28, bounded analysis path via V21-08/V21-29, but analysis endpoints drop a requested variant when a FEN is supplied (V30-F-13) and PVs follow bound TT moves (V30-F-25).
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-19 | Threat-arrow endpoint + UI | High | verified V21-28 | Variant-aware engine threats; only legal target squares via `GSBoard.drawArrows`; Turkish "Rakibin Tehdidini Göster"; no CPU blowup |
+| V30-20 | Refutation-line comparison | High | verified V21-20, V21-37 | `ai.CandidateLine` PVs; played vs best legal line; deterministic; fixes V30-F-25 on displayed PVs |
+| V30-21 | Win Probability curve | Medium | V30-20 | Documented centipawn/mate mapping; labelled estimate; graph consistent with evaluations |
+| V30-22 | Turning-point explanations | Medium | V30-20 | Deterministic thresholds over eval swings; explicit estimate wording; no objective-skill claim |
+| V30-23 | Session state, cancellation, CPU budget | High | verified V21-08, V21-29 | No O(N) per-ply storm; cancellation prompt; discard `Depth==0` results (V30-F-29); no lock across fsync (V30-F-36) |
+| V30-24 | Coach UI, Turkish + a11y | Medium | V30-19..22 | Keyboard reachable; Turkish aria labels; no English literals |
+| V30-25 | Coach regression + performance suite | High | V30-19..24 | Bounded latency; no SEC-05 regression; all new text Turkish |
+
+**Detail:** (1) threat arrows computed from the authoritative position with correct variant reconstruction (V30-F-13); (2) refutations use legal candidate PVs and no fabricated centipawn values; (3) win probability explicitly an estimate; (4) turning points deterministic and labelled estimates; (5) all requests pass the bounded evaluator path; (6) cancellation leaves no detached search; (7) single classification source consistent with V21-28; (8) fixed pre-verified position set from the harness.
+
+## 43. Phase 17 — Social Challenge Links, Head-to-Head, Badges & Leaderboards (`/play`, `/account`, `/leaderboard`)
+
+Ground truth: session model exists but V21-22 is **PARTIAL** (token still in login/register bodies — V30-F-02). Therefore V30-26, V30-27 and V30-47 are **BLOCKED** until V21-22 is corrected and re-verified; they must not be planned as depending on an unverified task. Seat IDs are not bound to `UserID` (V30-F-34) and `/api/room/signal` has no allowlist (V30-F-38).
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-26 | HMAC-signed expiring challenge codec | Critical | **BLOCKED**: V21-22 PARTIAL (V30-F-02) | Versioned signed payload; tampered/expired rejected; no token/room id in URL |
+| V30-27 | Challenge acceptance bound to auth flow | Critical | V30-26, verified V21-04, V30-34 fix | No host escalation; private room respected; fixes V30-F-35/F-38 on this path |
+| V30-28 | Head-to-head from archive | Medium | V30-44 | Deterministic dedupe; results match source games (fixes V30-F-15 for archive PGNs) |
+| V30-29 | Badge engine with server validation | High | V30-04, V30-28 | Documented predicates; replayed/forged events cannot unlock; wire audit log (V30-F-42) |
+| V30-30 | Per-variant rating leaderboards | High | V30-29, verified glicko2.go | Ratings match store; provisional/small-sample flags; fixes V30-F-34 |
+| V30-31 | `/leaderboard` + `/account` badge/H2H UI | Medium | V30-28..30 | Routes in `web.go`/SW; Turkish; responsive; no cross-account leakage (V30-F-50) |
+| V30-32 | Social persistence + IDB policy | Medium | V30-04, V30-31 | No stale public profile after account switch; bounded fallback (V30-F-49/F-50) |
+| V30-33 | Social security/privacy suite | Critical | V30-26..32 | Forged/expired/replayed challenge cannot join/read private stream/alter rating |
+
+**Detail:** (1) URL carries only version + HMAC + expiry + time control/variant/colour; (2) acceptance binds to authenticated session and existing room/seat flow, never grants host or private-room access; (3) H2D deduped from archived records; (4) badges server-evaluated from verified events; (5) per-variant Glicko2 with flags; (6) register `/leaderboard` in `web.go` and SW; (7) server-side persistence with IDB read cache and conflict policy; (8) prove forged links cannot bypass authorization.
+
+## 44. Phase 18 — Theme Studio, Web Audio & Full Keyboard Move Entry (`/settings` + global board)
+
+Ground truth: procedural synth already exists at `web/shared.js:909-1029` with move/capture/check/castle/promote/end/notify/start/explode/tick branches and **no network fetch**; upload path uses blob URLs and IndexedDB `assets`. `appearance` stale-object bug fixed in V21-27; `GSBoard.enableKeyboard` shipped in V21-25. **Extend and harden; do not duplicate.** English UI copy is pervasive (V30-F-57); reduced-motion/safe-area/dialog semantics missing (V30-F-56).
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-34 | Synth audit + zero-asset sound spec | Medium | verified V21-27 | Six event kinds specified (move, capture, check, castle, end, low-time tick); no external file dependency |
+| V30-35 | Harden Web Audio engine | High | V30-34 | No fetch; CSP clean; upload isolated behind opt-in or removed; settings backward compatible |
+| V30-36 | Board colour theme editor | Medium | verified V21-27 | CSS variables + `appearance`; persistence; no stale-object regression; valid contrast |
+| V30-37 | Embedded SVG piece sets | Medium | V30-36 | Only embedded assets; CSP `img-src`/`style-src`; no dynamic script/style injection |
+| V30-38 | Algebraic keyboard move entry | High | V30-36, verified `GSBoard.enableKeyboard` | Turkish SAN (`Af3`, `Şe2`, `Ve4`, `Kd1`, `Fg5`) and UCI (`g1f3`); deterministic disambiguation; live-region announcement |
+| V30-39 | Settings persistence + cross-tab policy | Medium | V30-35..38 | `GSCore.events`/storage fallback; bounded IDB fallback (V30-F-54); no desync |
+| V30-40 | Mobile ergonomics | Medium | V30-36..39 | Android Chrome/Termux matrix executed or UNVERIFIED with exact manual steps |
+| V30-41 | Studio/keyboard regression + a11y | High | V30-34..40 | `node:vm` only; all controls keyboard reachable; reduced-motion/safe-area/dialog ARIA (V30-F-56) |
+
+**Detail:** (1) audit before changing; six kinds procedural only; (2) default zero-asset and CSP-clean; (3) CSS variables and existing `appearance` state; (4) embedded SVG only; (5) both SAN and UCI parse into the same legal-move path; (6) Tab/Enter/Escape + live region + reduced motion; (7) cross-tab events with storage fallback; (8) real-device matrix or honest UNVERIFIED record.
+
+## 45. Phase 19 — Deterministic Engine Self-Tuning, Full Backup/Restore & v3.0.0 Gate
+
+Ground truth: `internal/ai/match_harness.go` + `cmd/match/main.go` exist with only `--games`; 10 profiles in `difficulty.go`; no SPRT/node gating; harness has a WDL double-count (V30-F-21) and wall-clock determinism (V30-F-22). Backup script exists (`scripts/backup_verify.sh`) but storage has crash windows (V30-F-40).
+
+| ID | Title | Pri | Deps | Acceptance summary |
+|---|---|---|---|---|
+| V30-42 | Parameter sweep runner | High | verified V21-37, V30-44 | Build on `RunMatch`/`MatchResult`; deterministic seed; fixed-node then SPRT gate; record seed/config/commit/hardware/N/WDL/CI/termination |
+| V30-43 | Tunable-surface registry + guard rails | High | V30-42 | Explicit approved `ai.Profile` knobs only; illegal/timeout games discarded; no production profile mutation |
+| V30-44 | Reproducible archive corpus + fixtures | High | verified V21-46 | Fixed corpus version; no fabricated positions/game records; usable by V30-09/15/28 |
+| V30-45 | Full user-data backup archive | High | verified V21-71, V30-09, V30-11 | Atomic, checksummed, versioned, stdlib-only; covers games, repertoires, custom puzzles, lesson progress, settings, badges, challenge metadata, analyses; no session tokens |
+| V30-46 | Restore into isolated directory | High | V30-45 | Verify checksum; migrate schema; production dir never overwritten in tests; fixes V30-F-40 |
+| V30-47 | Backup/restore API | High | V30-45, **BLOCKED**: V21-22 PARTIAL | Only own data; authz + rate limits; no session token in archive; redacted logs |
+| V30-48 | Documentation + ADR updates | Medium | V30-01..47 | README, docs/*, ADRs accurate; write the four missing ADRs (V30-F-08); no unexecuted gate claim |
+| V30-49 | Full v3.0 release gate suite | Critical | all above | Every gate executed and recorded; failures not hidden; `page_smoke.js` green (V30-F-58); race CI logs linked |
+| V30-50 | Release checklist + **planned** annotated `v3.0.0` tag | High | V30-49 | Rollback tag before release; annotated tag created only during release execution, never in this planning run; no push |
+
+**Detail:** (1) no second engine/external tuning library; (2) SPSA or coordinate perturbation over a declarative knob registry with fixed-node screening then SPRT; (3) full run metadata recorded; (4) reject below pre-declared sample size, never publish ELO from tiny samples; (5) stdlib JSON/JSONL with version + checksum; (6) restore into explicitly provided empty/verified directory with migration; (7) auth restricted to own records; (8) gates: `CGO_ENABLED=0 go test ./...`, `go vet ./...`, coverage floors, all-JS `node --check` **plus VM smokes**, Go stdlib static audit, `CGO_ENABLED=0 go build -ldflags="-s -w"`, CI `-race`, deterministic harness, benchmarks, live HTTP/SSE smoke, security suite, browser checks if available; rollback tag first, annotated tag only in release execution, no push.
+
+## 46. Dependency graph for V30 tasks
+
+```
+V21-37(OK) ─┬─> V30-06 ─> V30-07 ─> V30-08 ─> V30-09 ──> V30-45 ─> V30-46 ─> V30-47(BLOCKED)
+            ├─> V30-20 ─┬─> V30-21 ─┐
+            └─> V30-42 ─> V30-43    ├─> V30-24 ─> V30-25
+V21-46(OK) ─> V30-44 ─┬─> V30-05     │
+                      ├─> V30-09     └─> V30-22 ─┘
+                      ├─> V30-15 ─> V30-16 ─> V30-17 ─> V30-18
+                      └─> V30-28 ─> V30-29 ─> V30-30 ─> V30-31 ─> V30-32 ─┐
+V30-01 ─> V30-02 ─> V30-03 ─> V30-04 ─┬─> V30-05               │        │
+                                      └─> V30-29                │        │
+V30-11 ─> V30-12 ─> V30-13 ─> V30-14  ;  V30-11 ─> V30-45      │        │
+V21-28(OK) ─> V30-19 ──> V30-24       ;  V21-20(OK) ─> V30-20   │        │
+V21-08,V21-29(OK) ─> V30-23 ─> V30-25 │                          │        │
+V21-22(PARTIAL: V30-F-02) ──BLOCKS──> V30-26 ─> V30-27 ─────────┤        │
+V30-26..32 ─> V30-33 ◄──────────────────────────────────────────┘        │
+V30-34 ─> V30-35 ─┬─> V30-39 ─> V30-40 ─> V30-41                         │
+V30-36 ─> V30-37 ─┤                                                       │
+        └─> V30-38 ─┘                                                     │
+V30-42 ─> V30-49 ; V30-45 ─> V30-49 ; V30-33 ─> V30-49 ; V30-41 ─> V30-49
+V30-49 ─> V30-50 ─> V30-48 (docs finalized after gates) ─> V30-49 re-run (documentation-only gate)
+```
+
+**Numeric ID order is not execution order.** Six dependencies intentionally point to a higher-numbered task because the prerequisite is a shared corpus or a later-phase guard: V30-09/15/28/42 depend on V30-44 (reproducible corpus), V30-13 on V30-29 (badge validation), V30-27 on V30-34 (public-seat viewer fix). These are acyclic and are executed in dependency order (corpus and guards first), not by numeric ID; the recommended order in Section 52 reflects this.
+
+**Verified V21 prerequisites used:** V21-04, V21-08, V21-20, V21-25, V21-27, V21-28, V21-29, V21-34, V21-37, V21-46, V21-64, V21-71 are confirmed present in source at HEAD. **Not used as prerequisites:** V21-22 (PARTIAL — token in body), V21-38, V21-39, V21-41, V21-45, V21-76 (all PARTIAL). No V30 task depends on an unverified V21 task; V30-26, V30-27 and V30-47 are explicitly BLOCKED and name V21-22 in their risk field. No dependency cycle exists (the documentation re-run of V30-49 is a gate repeated after V30-48, not a task dependency cycle).
+
+## 47. Parallelization opportunities and sequential chains
+
+- **Parallel after V30-01/11/34 (research/contracts):** (a) V30-02/03/04/05 Rush chain; (b) V30-06/07/08/09 studio chain; (c) V30-12/13/14 lessons chain; (d) V30-15/16/17 explorer chain; (e) V30-19/20/21/22 coach chain; (f) V30-36/37/38 theme/keyboard chain; (g) V30-44 corpus. These touch mostly disjoint files, but all UI tasks must coordinate on `web.go`/SW edits (V30-14, V30-31) and on the localization denylist.
+- **Sequential hard chains:** puzzle studio → corpus → backup (V30-07→09→45→46→47); challenge codec → acceptance → social suite (V30-26→27→33); tuning runner → registry → gates (V30-42→43→49); everything → V30-49 → V30-50.
+- **Do not parallelize:** V30-42 tuning with any change to `ai.Profile`, `TT`, `search` or `puzzles.go` (V30-06/20/23); V30-45/46 backup with storage compaction work; V30-31 route registration with V30-14 route registration (merge conflicts in `web.go` and `sw.js`).
+- **BLOCKED lane:** V30-26/27/47 cannot start until V21-22 is corrected by a separate, independently reviewed change (token removed from register/login bodies with a documented migration path).
+
+## 48. Testing strategy
+
+1. **Regression-first:** for every bug-fix task (V30-02/03/06/13/14/19/20/23/27/29/30/35/38/42/43/45/46), write the failing test first and record its output before implementation. Fix findings V30-F-11…F-58 with a named test each.
+2. **Go gates:** `CGO_ENABLED=0 go test ./... -count=1`, `go vet ./...`, `bash scripts/cover_gate.sh` (no floor regression), `CGO_ENABLED=0 go build -ldflags="-s -w"`, targeted fuzz `-fuzztime=3s` with new invariant assertions, `go test -race` **in CI only** for all concurrency/security tasks (V30-01/23/26/27/29/30/33/42/47).
+3. **Frontend gates:** `node --check` on all JS **plus** every VM smoke script (fix V30-F-58 first), static audit, new VM tests for Rush sessions, lesson steps, H2H/badge/H2D parsing, keyboard SAN/UCI ambiguity, SW partial-precache failure, IDB keyPath consistency and logout storage hygiene. `node:vm`, `node:assert`, fake DOM/IDB/localStorage/BroadcastChannel only — no new dependency.
+4. **Fuzzing:** extend four existing targets with variant/boundary corpora and invariant assertions (legal move, `-INF<score<INF`, no state mutation, depth monotonicity); add TT-bound and SAN-generation targets.
+5. **E2E isolation:** loopback-only diagnostic server, isolated `GO_SATRANC_DATA_DIR`, temp data dirs, no production binary/data, no destructive actions; browser checks only if a browser session actually exists, otherwise record the manual matrix as UNVERIFIED.
+6. **Evidence log:** record command, exit status, duration and observed output for every executed gate; never claim an unexecuted gate passed; restore `page_smoke.js` to green before release.
+
+## 49. Release strategy with v3.0.0 gates and rollback tag
+
+1. Create an annotated **rollback tag** at the last v2.1.0-known-good commit before the first V30 implementation commit.
+2. Gate sequence (all executed and recorded): tests, vet, coverage floors, `node --check` on all JS, all VM smokes, Go stdlib static audit, `CGO_ENABLED=0 go build -ldflags="-s -w"`, CI `-race` (full suite + `TestRace*`/`TestConcurrentTT`), deterministic harness with before/after match output and confidence intervals, benchmarks with pinned baseline, live HTTP smoke with **actual SSE frame receipt**, security regression suite (challenge tamper, badge forgery, backup authz, signal allowlist, spectator isolation), browser checks if available.
+3. Any failed gate blocks release; no gate result may be hidden or inferred from documentation.
+4. V30-50 creates the annotated `v3.0.0` tag **only during release execution**, after V30-49 is green, with `v2.1.0` and the rollback tag as fallback points. This planning run created no tag and performed no push.
+
+## 50. Known limitations
+
+- **No browser/device session:** all visual, touch, offline-in-browser, SW-update and screen-reader behaviour is UNVERIFIED. Manual matrix: (1) Android Chrome 360×640 load `/`, `/analysis`, `/puzzles` — no horizontal overflow, ≥44 px board targets; (2) notched iOS Safari 390×844 header/theme modal safe-area; (3) tablet 767→768 px layout swap without duplicate controls; (4) landscape 844×390 board/dock fit; (5) touch drag/tap-tap/long-press with premove FIFO ≤3 and `pointercancel` cleanup; (6) promotion modal focus/aria-pressed; (7) cross-tab logout badge swap; (8) offline navigate all nine (+ new three) pages; (9) SW update after partial precache failure; (10) storage pressure via 4 MB uploads; (11) `AudioContext.resume()` on first gesture; (12) screen-reader dialog announcement; (13) reduced-motion toggle; (14) Puzzle Rush timer cleanup after 3 strikes; (15) `?room=` cold deep link and seat reclaim.
+- **No live HTTP/SSE run:** no runtime status codes or frames were observed in this run; `docs/RELEASE_CHECKLIST.md` claims are historical, not re-executed here.
+- **No CI artifact access:** race results for V21-41 remain SUSPECTED; local race build fails on missing libc headers.
+- **Concurrency findings are static:** V30-F-01, F-32, F-36, F-46 etc. are SOURCE-VERIFIED, not runtime-reproduced.
+- **Single-machine benchmarks:** one arm64 run; deltas are not statistically significant and no optimization is claimed.
+- **Partial frontend inspection:** `shared.js` ~55%, `analysis.js` ~35%; four unshipped modules were inventoried but not fully read; 13 test files in `internal/ai` were indexed by name only.
+- **Puzzle/lesson/statistic content:** no new content may be fabricated; all corpus entries must come from verified archives or engine-verified positions.
+- **Recording leakage:** no remote push state is observable from the local repository.
+
+## 51. Unresolved architecture decisions and required ADRs
+
+| ADR | Decision needed | Blocks | Status |
+|---|---|---|---|
+| ADR-AUTH-001 | Cookie-only token issuance vs body token compatibility; how legacy clients migrate | V30-26, V30-27, V30-47 (BLOCKED) | MISSING (required since V21-22) |
+| ADR-REALTIME-001 | Seat-token-bound player views vs public seat IDs; spectator classification and replay watermark | V30-27, V30-33 | MISSING (required since V21-05) |
+| ADR-ENGINE-002 | Fail-hard vs fail-soft TT contract; fixed-node search API; tuning knob registry and SPRT thresholds | V30-06, V30-20, V30-21, V30-42, V30-43 | MISSING (required since V21-47) |
+| ADR-STORE-002 | Snapshot/log ordering, schema versioning, checksums, backup envelope and restore target guard | V30-45, V30-46, V30-47 | MISSING (required since V21-70) |
+| ADR-PUZZLE-001 (NEW) | Server-authoritative Rush/Survival session model and conflict policy for `puzzleRush` | V30-01..05 | TO BE WRITTEN by V30-48 (decide in V30-01) |
+| ADR-LESSON-001 (NEW) | Lesson schema, source attribution and badge predicate ownership | V30-11..13 | TO BE WRITTEN by V30-48 (decide in V30-11) |
+| ADR-SOCIAL-001 (NEW) | Challenge-link payload, HMAC key rotation and H2H dedupe rule | V30-26..30 | TO BE WRITTEN by V30-48 (decide in V30-26) |
+| ADR-AUDIO-001 (NEW) | Zero-asset Web Audio default and opt-in upload isolation | V30-34/35 | TO BE WRITTEN by V30-48 (decide in V30-34) |
+
+## 52. Recommended execution order
+
+1. **Repair evidence gates first (no feature work):** fix `scripts/page_smoke.js` inclusion of `export` and wire VM smokes into CI (V30-F-58); regenerate the V21 commit ledger (V30-F-01); pin the benchmark baseline (V30-F-06).
+2. **Unblock security lane:** correct V21-22 token-in-body (separate task outside V30 scope) and re-verify; then start V30-26/27/47.
+3. **Contracts and corpora:** V30-01, V30-11, V30-34, V30-44 (four independent research/contract tasks, safe to parallelize).
+4. **Engine correctness before strength:** V30-06 (soundness), V30-20/23 (PV/cancellation), then V30-42/43 (tuning) — never tune an engine whose harness double-counts aborted games (V30-F-21).
+5. **Feature build-out:** Phase 14 studio → Phase 15 pages → Phase 16 coach → Phase 18 studio/keyboard → Phase 17 social (after step 2).
+6. **Persistence last:** V30-45/46/47 after V30-09/11/31 and the ADR-STORE-002 decision.
+7. **Release:** V30-48 documentation → V30-49 all gates → V30-50 planned annotated tag; no push.
+
+The safest and highest-value first implementation task is **V30-01** (authoritative Rush session contract): it is research/design-only, touches no source, fixes the client-authoritative scoring gap (V30-F-55) at its root, and unblocks V30-02..05 without depending on any PARTIAL V21 task.
+
+## 53. Preserved v2.1 execution ledger and historical material
+
+Sections 1–27 and Appendices A–C above, including the complete V21-01…V21-76 execution ledger and the v2.1 release note, are retained verbatim and are **not** rewritten by this append. Where a historical statement contradicts HEAD, Section 28 records the correction instead of altering history. `TASKS.md` keeps all P0–P7 and V21 records visibly distinct from the V30 register appended below.

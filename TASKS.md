@@ -1477,3 +1477,860 @@ The committed pre-v2.1 tracker marks P0-01 through P7-06 `DONE`: CI/race harness
 ## Appendix E — Audit honesty statement
 
 This file began as a planning audit and became the execution ledger: every v2.1 task is now `DONE` with an evidence status and commit hash. No finding was invented to fill the roadmap. No race is called runtime-confirmed without linked CI output (see `docs/RACE_AUDIT.md`); no browser-only check is called passed without a browser session. Temporary diagnostic files were created under `/tmp/opencode/` and removed. No remote push occurred; the annotated `v2.1.0` tag was created locally in the V21-76 release task, with `v2.1.0-rollback` as its predecessor.
+
+---
+
+# PART II — V30 TASK REGISTER, PRIORITY QUEUE & EVIDENCE LOG (Phases 14–19)
+
+> Appended by the post-v2.1 planning run. All historical P0–P7 and V21 records above remain verbatim and visibly distinct. No V30 task is marked `DONE`: every status is `NOT STARTED` unless the task is explicitly `BLOCKED` by an unverified V21 prerequisite. Every field required by the specification's Part 11.1 is present for every task. The eight-step checkpoint protocol in the historical section applies unchanged to every V30 task.
+
+### V30-01
+- Phase / Title: 14 — Authoritative Rush session contract
+- Priority / Complexity: High / Medium
+- Dependencies: verified V21 state (`V21-64` DONE at HEAD)
+- Target files: `internal/server/puzzle_handlers.go`, `internal/storage/storage.go` (new `RushSession` record), `web/shared.js:2621-2654`
+- Audit findings: V30-F-55 (client-authoritative score), V30-F-49 (IDB key semantics)
+- Regression tests first: `internal/server/rush_contract_test.go` (NEW) — assert a forged client score/strikes/timestamp cannot affect the server verdict; initial failure recorded before implementation
+- Acceptance criteria: written start/finish/score/strikes contract with clock-skew, background-tab, reconnect and restart semantics; explicit statement that V21-64 puzzle progression is not duplicated
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestRushContract -count=1 -v`, `go vet ./...`, `node scripts/rush_studio_smoke.js` (once created)
+- Risks: session clock authority vs display clock; migration of existing local high scores
+- Compatibility: preserve `/api/puzzles/random`, `/api/puzzle/move`, `/api/puzzle/hint` and the `puzzleRush` IDB store; additive session fields only
+- Rollback: revert contract commit; keep regression test and mark it skipped with recorded reason
+- Deliverable: reviewed contract document plus failing-then-passing contract test
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-02
+- Phase / Title: 14 — 3-minute and 5-minute server-timed Rush
+- Priority / Complexity: High / Medium
+- Dependencies: V30-01
+- Target files: `internal/server/puzzle_handlers.go`, `internal/server/config.go`, `web/shared.js`
+- Audit findings: V30-F-55
+- Regression tests first: `internal/server/rush_timing_test.go` (NEW) — fake clock advances client by 10 minutes; server still ends at 180/300 s
+- Acceptance criteria: both durations selectable; client clock drift cannot extend a run; defined behaviour for tab backgrounding and server restart mid-run
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestRushTiming -count=1`, `CGO_ENABLED=0 go test ./...`, `node scripts/rush_studio_smoke.js`
+- Risks: monotonic-clock assumptions; SSE reconnect causing duplicate start
+- Compatibility: existing 180 s client experience preserved visually; API additions only
+- Rollback: revert handler changes; regression test retained
+- Deliverable: server-authoritative timed mode
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-03
+- Phase / Title: 14 — Deterministic combo-streak scoring and anti-forgery
+- Priority / Complexity: High / Medium
+- Dependencies: V30-02
+- Target files: `internal/server/rush_scoring.go` (NEW), `internal/server/rush_scoring_test.go` (NEW), `web/shared.js`
+- Audit findings: V30-F-55
+- Regression tests first: `TestRushScoreFixtures` — normal, boundary (streak cap) and failure fixtures; client-supplied score ignored
+- Acceptance criteria: scoring is a pure function of verified events; fixed fixtures pass; no client field reaches the score calculation
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestRushScoreFixtures -count=1 -v`, `go vet ./...`
+- Risks: changing streak semantics breaks historical high-score comparability
+- Compatibility: formula `10 + min(streak,10)*2` retained; document any deliberate change
+- Rollback: revert scoring file; tests stay as specification
+- Deliverable: documented pure scoring function with fixtures
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-04
+- Phase / Title: 14 — Personal high scores with server persistence and IDB conflict resolution
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-03
+- Target files: `internal/storage/storage.go`, `internal/storage/file.go`, `web/shared.js:523-640`, `web/core/storage.js`
+- Audit findings: V30-F-49, V30-F-55
+- Regression tests first: `internal/storage/rush_score_test.go` (NEW) — duplicate/offline scores deduplicated; VM test for keyPath-consistent writes
+- Acceptance criteria: server persists personal bests; offline queue dedupes; `puzzleRush` v4→v5 migration keeps local history readable
+- Validation commands: `CGO_ENABLED=0 go test ./internal/storage -run TestRushScore -count=1`, `node scripts/rush_studio_smoke.js`, `bash scripts/cover_gate.sh`
+- Risks: quota exhaustion, failed upgrade transaction, `dbFallback` inconsistency
+- Compatibility: old `puzzleRush{id:'best'}` remains readable
+- Rollback: revert storage migration behind a version guard; no data deletion
+- Deliverable: conflict policy + migration + tests
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-05
+- Phase / Title: 14 — 3-strike Survival mode with escalating puzzle selection
+- Priority / Complexity: High / Large
+- Dependencies: V30-01, verified `V21-46` (source-present suite)
+- Target files: `internal/server/puzzle_handlers.go`, `internal/ai/puzzles.go`, `web/shared.js`
+- Audit findings: V30-F-26 (unverified soundness)
+- Regression tests first: `internal/server/survival_test.go` (NEW) — third strike terminal; no transition after terminal; Turkish labels present
+- Acceptance criteria: escalating difficulty drawn only from single-solution verified puzzles; terminal rules and rating effects explicitly defined; Turkish UI
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestSurvival -count=1 -v`, `CGO_ENABLED=0 go test ./internal/ai -run TestPuzzleBankHasVerifiedUniqueSolutions -count=1`
+- Risks: ambiguous puzzle admitted by time-starved verifier; rating effects disputed
+- Compatibility: reuses existing puzzle endpoints
+- Rollback: disable mode via config flag, keep tests
+- Deliverable: Survival mode
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-06
+- Phase / Title: 14 — Engine-backed puzzle soundness verifier
+- Priority / Complexity: High / Large
+- Dependencies: verified `V21-37` (harness at HEAD)
+- Target files: `internal/ai/puzzles.go:242-301`, `internal/ai/analysis.go:92-179`, `internal/ai/search_id.go`
+- Audit findings: V30-F-26, V30-F-21, V30-F-22, V30-F-27
+- Regression tests first: `internal/ai/puzzle_soundness_test.go` (NEW) — starved budget must return error, not a verdict; ambiguous solution rejected with reason
+- Acceptance criteria: fixed-node/depth search with explicit `completedDepth`; single-solution proof required; cache key includes content hash and profile fingerprint
+- Validation commands: `CGO_ENABLED=0 go test ./internal/ai -run 'TestPuzzleSoundness|TestVerifyPuzzleUnique' -count=1 -v`, `CGO_ENABLED=0 go test ./internal/ai -run TestMatchHarness -count=1`
+- Risks: engine changes invalidate cached verdicts; deeper proofs cost CPU
+- Compatibility: existing verified puzzle bank remains valid until re-proof
+- Rollback: keep old verifier behind flag; tests for new contract retained
+- Deliverable: reproducible soundness proof API
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-07
+- Phase / Title: 14 — Visual Custom Puzzle Creator on `/editor`
+- Priority / Complexity: Medium / Large
+- Dependencies: V30-06
+- Target files: `web/pages/editor.js`, `web/board/render.js`, `internal/server/editor_handlers.go:21-34`, `internal/chess/fenvalidate.go`
+- Audit findings: V30-F-14, V30-F-20, V30-F-51
+- Regression tests first: `internal/server/editor_validate_test.go` (NEW) — bogus EP/rookless-castling FENs rejected; VM test for creator DOM flow
+- Acceptance criteria: position setup via `GSBoard.renderSquares`; solution entry; validation feedback; FEN round trip; invalid FEN never reaches server
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestEditorValidate -count=1`, `node --check web/pages/editor.js`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: stale DOM IDs hidden by allowlist; variant FEN ambiguity
+- Compatibility: existing editor position-loading preserved
+- Rollback: hide creator UI via flag; keep validation tests
+- Deliverable: visual creator
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-08
+- Phase / Title: 14 — Versioned checksummed shareable puzzle-code codec
+- Priority / Complexity: High / Medium
+- Dependencies: V30-07
+- Target files: `internal/server/puzzle_codes.go` (NEW), `internal/server/puzzle_codes_test.go` (NEW), `web/pages/editor.js`
+- Audit findings: V30-F-14, V30-F-20 (untrusted FEN before DOM/engine)
+- Regression tests first: `TestPuzzleCodeTamper` — flipped byte, wrong version, oversized payload all rejected
+- Acceptance criteria: version byte + canonical FEN/solution + checksum; decode validated before DOM insertion or engine call; no executable payload
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestPuzzleCode -count=1 -v`, `node --check web/pages/editor.js`
+- Risks: canonicalization differences across clients; URL-safe encoding errors
+- Compatibility: no existing codes to migrate
+- Rollback: remove codec route; keep tests
+- Deliverable: codec + tests
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-09
+- Phase / Title: 14 — Custom puzzle catalog persistence, access control and duplicate detection
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-07, V30-44
+- Target files: `internal/storage/storage.go`, `internal/storage/file.go`, `internal/server/puzzle_handlers.go`
+- Audit findings: V30-F-40 (storage atomicity), V30-F-27 (cache key)
+- Regression tests first: `internal/server/puzzle_catalog_test.go` (NEW) — non-owner edit rejected; public puzzle read-only; canonical duplicate rejected
+- Acceptance criteria: owner-only edit; public read-only; dedupe by canonical position plus solution; persistence atomic
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestPuzzleCatalog -count=1`, `CGO_ENABLED=0 go test ./internal/storage -count=1`
+- Risks: catalog growth; owner identity when V21-22 is still PARTIAL
+- Compatibility: existing public puzzles unaffected
+- Rollback: revert catalog records behind version guard
+- Deliverable: catalog API + tests
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-10
+- Phase / Title: 14 — Rush/Survival/Studio regression suite and full Turkish localization
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-02, V30-03, V30-04, V30-05, V30-06, V30-07, V30-08, V30-09
+- Target files: `scripts/rush_studio_smoke.js` (NEW), `scripts/tr_strings_test.go`, `static_audit_test.go`
+- Audit findings: V30-F-57, V30-F-58, V30-F-51
+- Regression tests first: VM smoke + denylist entries for every new string; initial failure recorded
+- Acceptance criteria: all new journeys keyboard/touch reachable; Ş/V/K/F/A in UI; PGN export remains English SAN; no untranslated literal
+- Validation commands: `node scripts/rush_studio_smoke.js`, `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings -count=1`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: denylist false positives from technical identifiers
+- Compatibility: existing SAN display path unchanged
+- Rollback: revert denylist additions only if a verified false positive is documented
+- Deliverable: regression suite + localization
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-11
+- Phase / Title: 15 — Lesson content schema and embedded versioned loader
+- Priority / Complexity: Medium / Medium
+- Dependencies: verified V21 state (no PARTIAL V21 prerequisite)
+- Target files: `internal/server/lessons.go` (NEW), `web/pages/lessons.js` (NEW), `web/lessons.html` (NEW)
+- Audit findings: V30-F-08 (ADR-LESSON-001 missing), V30-F-57
+- Regression tests first: `internal/server/lessons_test.go` (NEW) — schema rejects unknown field, missing attribution and non-Turkish prose marker
+- Acceptance criteria: embedded, versioned, schema-validated, source-attributed content; no external fetch; all Turkish
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestLessonSchema -count=1 -v`, `node --check web/pages/lessons.js`
+- Risks: content drift; fabricated solutions
+- Compatibility: additive files only
+- Rollback: remove lesson files; tests retained
+- Deliverable: loader + schema + tests
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-12
+- Phase / Title: 15 — Step-by-step lesson engine with legal-move validation
+- Priority / Complexity: High / Large
+- Dependencies: V30-11
+- Target files: `internal/server/lessons.go`, `web/pages/lessons.js`
+- Audit findings: V30-F-20 (FEN legality), V30-F-13 (variant reconstruction)
+- Regression tests first: `TestLessonStepLegality` — wrong move rejected in exact lesson position; correct move advances deterministically
+- Acceptance criteria: every step validated with `chess.GenerateLegalMoves` in the exact position including variant context
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestLessonStepLegality -count=1 -v`, `node scripts/lesson_smoke.js` (NEW, via V30-18)
+- Risks: variant-specific lesson FENs; hint leakage
+- Compatibility: no existing lesson data
+- Rollback: disable lesson route; keep tests
+- Deliverable: lesson engine
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-13
+- Phase / Title: 15 — Hint arrows and completion badges
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-12, V30-29
+- Target files: `web/board/render.js`, `internal/server/badges.go` (NEW), `web/pages/lessons.js`
+- Audit findings: V30-F-42 (audit log unused), V30-F-57
+- Regression tests first: VM test asserting arrow targets are legal and no full solution before an attempt; server test asserting forged progress cannot unlock
+- Acceptance criteria: reuse `GSBoard.drawArrows`; badge unlock server-validated from verified events
+- Validation commands: `node scripts/lesson_smoke.js`, `CGO_ENABLED=0 go test ./internal/server -run TestLessonBadge -count=1`
+- Risks: client-only progress replay
+- Compatibility: badge model additive
+- Rollback: hide badge UI; keep server predicate tests
+- Deliverable: hints + badges
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-14
+- Phase / Title: 15 — `/lessons` and `/explorer` page registration
+- Priority / Complexity: Medium / Small
+- Dependencies: V30-11
+- Target files: `internal/server/web.go:15-23,44-63`, `web/sw.js:2`, `web/lessons.html` (NEW), `web/explorer.html` (NEW), `web/pages/explorer.js` (NEW)
+- Audit findings: V30-F-47, V30-F-48 (SW precache safety), V30-F-58 (broken smoke gate)
+- Regression tests first: `internal/server/web_routes_test.go` additions for both routes/MIME/`.html` aliases; VM test of SW precache list
+- Acceptance criteria: 200 with correct MIME; offline fallback; `.html` alias; manifest and SW updated atomically
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestWebRoutes -count=1`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`, `node scripts/sw_cache_smoke.js`
+- Risks: stale hashed cache after deploy; route merge conflicts with V30-31
+- Compatibility: existing nine routes unchanged
+- Rollback: remove new route entries and SW assets in the same commit
+- Deliverable: registered pages
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-15
+- Phase / Title: 15 — Opening Explorer W/D/L aggregation from archives
+- Priority / Complexity: High / Large
+- Dependencies: verified `V21-34` (source present), V30-44
+- Target files: `internal/server/opening_explorer.go`, `internal/ai/eco.go`
+- Audit findings: V30-F-49 (ECO stat key miss), V30-F-03 (coverage gate), V30-F-15 (archive PGN variant metadata)
+- Regression tests first: `internal/server/opening_stats_test.go` (NEW) — percentages match fixed corpus; sample size shown; no invented ECO code
+- Acceptance criteria: statistics computed only from verified archived games; explicit sample sizes; ECO metadata only from `LookupOpening`
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestOpeningStats -count=1 -v`, `CGO_ENABLED=0 go test ./internal/ai -run TestEco -count=1`
+- Risks: corpus changes altering published stats; variant games mislabelled
+- Compatibility: existing explorer endpoint extended, not replaced
+- Rollback: revert aggregation; keep fixtures
+- Deliverable: W/D/L aggregation
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-16
+- Phase / Title: 15 — Continuation drill-down and move-by-move statistics
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-15
+- Target files: `internal/server/opening_explorer.go`, `web/pages/explorer.js`
+- Audit findings: V30-F-57 (English UI copy)
+- Regression tests first: `TestExplorerContinuations` — every continuation traceable to a game record; unknown position returns no ECO code
+- Acceptance criteria: stable navigation; no fabricated continuation; Turkish labels
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestExplorerContinuations -count=1`, `node --check web/pages/explorer.js`
+- Risks: deep continuation memory growth
+- Compatibility: additive response fields
+- Rollback: hide drill-down UI; keep tests
+- Deliverable: drill-down
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-17
+- Phase / Title: 15 — Explorer cache invalidation and bounded memory
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-15
+- Target files: `internal/server/opening_explorer.go`, `internal/server/manager.go`
+- Audit findings: V30-F-45 (O(N) scans), V30-F-54 (unbounded client cache)
+- Regression tests first: `TestExplorerCacheInvalidation` — new archived game invalidates affected line within one write
+- Acceptance criteria: response time bounded under archive growth; cache consistent after new games
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestExplorerCache -count=1 -bench BenchmarkExplorerCache -benchtime=100x`, `bash scripts/bench_gate.sh`
+- Risks: over-invalidation causing recompute storms
+- Compatibility: no API change
+- Rollback: revert cache policy; tests retained
+- Deliverable: bounded cache
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-18
+- Phase / Title: 15 — Lessons/Explorer integrity and regression suite
+- Priority / Complexity: High / Medium
+- Dependencies: V30-11, V30-12, V30-13, V30-14, V30-15, V30-16, V30-17
+- Target files: `internal/server/lessons_test.go` (NEW), `internal/server/opening_explorer_test.go`, `scripts/lesson_smoke.js` (NEW)
+- Audit findings: V30-F-57, V30-F-58
+- Regression tests first: every lesson solution verified with `chess.GenerateLegalMoves`; every statistic traced to a game record
+- Acceptance criteria: zero unverified solutions; zero untraceable statistics; all VM smokes green
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestLesson|TestOpeningStats' -count=1 -v`, `node scripts/lesson_smoke.js`, `node scripts/page_smoke.js`
+- Risks: content additions outpacing verification
+- Compatibility: tests only
+- Rollback: revert test additions only when a fixture is proven wrong
+- Deliverable: integrity suite
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-19
+- Phase / Title: 16 — Threat-arrow endpoint and UI
+- Priority / Complexity: High / Medium
+- Dependencies: verified `V21-28` (source present)
+- Target files: `internal/server/analysis.go`, `web/analysis.js`, `web/board/render.js`
+- Audit findings: V30-F-13 (variant dropped with FEN), V30-F-57
+- Regression tests first: `internal/server/threat_arrow_test.go` (NEW) — every arrow target legal in atomic/3-check/Chess960; Turkish label present
+- Acceptance criteria: variant-aware engine threats from authoritative position; only legal squares rendered; bounded CPU
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestThreatArrow -count=1`, `node --check web/analysis.js`, `node scripts/analysis_state_smoke.js`
+- Risks: CPU blowup on deep positions; stale variant state
+- Compatibility: additive endpoint
+- Rollback: disable button; keep tests
+- Deliverable: threat-arrow feature
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-20
+- Phase / Title: 16 — Refutation-line comparison
+- Priority / Complexity: High / Large
+- Dependencies: verified `V21-20`, verified `V21-37`
+- Target files: `internal/ai/analysis.go:41-77`, `internal/server/analysis.go`, `web/pages/analysis.js`
+- Audit findings: V30-F-25 (PV follows bound entries), V30-F-23 (bound score semantics), V30-F-15
+- Regression tests first: `TestRefutationLine` — played vs best legal line deterministic for fixed position; PV contains only exact-flag moves
+- Acceptance criteria: legal lines; deterministic; no fabricated centipawn values
+- Validation commands: `CGO_ENABLED=0 go test ./internal/ai -run 'TestRefutation|TestAnalyzePosition' -count=1 -v`, `CGO_ENABLED=0 go test ./internal/server -run TestAnalysis -count=1`
+- Risks: search non-determinism under load (V30-F-22)
+- Compatibility: analysis response additive fields
+- Rollback: remove refutation panel; keep tests
+- Deliverable: refutation comparison
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-21
+- Phase / Title: 16 — Win Probability curve mapped from centipawn/mate scores
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-20
+- Target files: `internal/server/analysis.go`, `web/analysis.js`, `web/shared.css`
+- Audit findings: V30-F-29 (early-exit scores published)
+- Regression tests first: `TestWinProbabilityMapping` — mate scores handled; monotone mapping; `Depth==0` never plotted
+- Acceptance criteria: documented mapping labelled estimate; graph consistent with evaluations; no objective-strength claim
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestWinProbability -count=1`, `node scripts/analysis_state_smoke.js`
+- Risks: misleading users if estimate label removed
+- Compatibility: additive graph data
+- Rollback: hide curve; keep mapping test
+- Deliverable: probability curve
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-22
+- Phase / Title: 16 — Automated turning-point explanations with estimate wording
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-20
+- Target files: `internal/server/analysis.go`, `web/pages/analysis.js`, `web/analysis.js`
+- Audit findings: V30-F-57
+- Regression tests first: `TestTurningPointThresholds` — deterministic thresholds over eval swings; fixed corpus expectations
+- Acceptance criteria: explicit estimate wording; no objective skill claim; Turkish prose
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestTurningPoint -count=1`, `node --check web/analysis.js`
+- Risks: threshold arbitrariness documented as estimate
+- Compatibility: additive explanation field
+- Rollback: hide explanations; keep tests
+- Deliverable: turning-point feature
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-23
+- Phase / Title: 16 — Analysis session state, cancellation and bounded CPU budget
+- Priority / Complexity: High / Medium
+- Dependencies: verified `V21-08`, verified `V21-29`
+- Target files: `internal/server/evaluator.go:112-125`, `internal/server/analysis.go`, `internal/ai/search_id.go`
+- Audit findings: V30-F-29, V30-F-36, V30-F-05
+- Regression tests first: `TestCoachCancellation` — disconnect returns promptly; no detached search; no lock held across fsync
+- Acceptance criteria: no O(N) request storm; cancellation prompt; `Depth==0` results discarded
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestCoachCancellation|TestCancellation' -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestCoach -count=1` (CI only)
+- Risks: lock-order regression under cancellation
+- Compatibility: no external API change
+- Rollback: revert budget path; keep tests
+- Deliverable: bounded coach session
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-24
+- Phase / Title: 16 — Coach UI with Turkish labels and accessible controls
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-19, V30-20, V30-21, V30-22
+- Target files: `web/analysis.html`, `web/pages/analysis.js`, `web/shared.css`
+- Audit findings: V30-F-56, V30-F-57
+- Regression tests first: VM test for keyboard reachability and aria labels; denylist additions
+- Acceptance criteria: no English UI literals; Tab/Enter/Escape reachable; focus visible; reduced motion respected
+- Validation commands: `node scripts/coach_dom_smoke.js` (NEW via V30-25), `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings -count=1`
+- Risks: DOM ID duplication hidden by allowlist (V30-F-51)
+- Compatibility: existing analysis controls unchanged
+- Rollback: hide new controls; keep tests
+- Deliverable: accessible coach UI
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-25
+- Phase / Title: 16 — Coach regression and performance suite
+- Priority / Complexity: High / Medium
+- Dependencies: V30-19, V30-20, V30-21, V30-22, V30-23, V30-24
+- Target files: `internal/server/coach_test.go` (NEW), `scripts/coach_dom_smoke.js` (NEW)
+- Audit findings: V30-F-58, V30-F-57, V30-F-13
+- Regression tests first: fixed position set with pre-verified threat/best/turning point from harness
+- Acceptance criteria: bounded latency; no SEC-05 regression; all new text Turkish; all smokes green
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestCoach -count=1 -v`, `node scripts/coach_dom_smoke.js`, `node scripts/page_smoke.js`, `bash scripts/bench_gate.sh`
+- Risks: fixture drift after engine changes
+- Compatibility: tests only
+- Rollback: revert fixtures with documented reason
+- Deliverable: coach suite
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-26
+- Phase / Title: 17 — Versioned HMAC-signed expiring challenge-link codec
+- Priority / Complexity: Critical / Large
+- Dependencies: **BLOCKED** — requires correction and re-verification of V21-22 (`V30-F-02`: token still in register/login bodies). No unverified V21 task may be a dependency.
+- Target files: `internal/server/challenge.go` (NEW), `internal/server/challenge_test.go` (NEW), `internal/server/session.go`
+- Audit findings: V30-F-02, V30-F-08 (ADR-SOCIAL-001 missing), V30-F-43
+- Regression tests first: `TestChallengeTamper` — flipped payload, expired timestamp, replayed link and wrong-room token all rejected
+- Acceptance criteria: version + HMAC + expiry + time control/variant/colour only; no token, seat token, password or private room id in URL
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestChallenge -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestChallenge -count=1` (CI only)
+- Risks: **BLOCKED** on V21-22; HMAC key rotation undefined until ADR-SOCIAL-001
+- Compatibility: new `/play?challenge=` parameter only
+- Rollback: disable challenge route; keep tests
+- Deliverable: signed codec
+- Commit scope: exactly one task per commit
+- Status: BLOCKED
+
+### V30-27
+- Phase / Title: 17 — Challenge acceptance bound to authenticated room/seat flow
+- Priority / Complexity: Critical / Large
+- Dependencies: V30-26, verified `V21-04`, V30-34 (fix public-seat viewer path)
+- Target files: `internal/server/room_handlers.go:88-93,295-309`, `internal/server/room.go:309-320,829-834`, `web/pages/play.js`
+- Audit findings: V30-F-35, V30-F-38, V30-F-43, V30-F-34
+- Regression tests first: `TestChallengeAuthorization` — forged/expired link cannot join private room or gain host rights; `type=state` signal rejected
+- Acceptance criteria: binds to authenticated session and existing room/seat flow; no privilege escalation; private rooms respected
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestChallengeAuthorization|TestRoomPingSignal' -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestChallengeAuthorization -count=1` (CI only)
+- Risks: **BLOCKED** transitively via V30-26; seat identity must be separated from public seat IDs (V30-F-34)
+- Compatibility: `/?room=` invite pattern preserved; any `/play` route explicitly designed
+- Rollback: disable acceptance endpoint; keep tests
+- Deliverable: authorized challenge flow
+- Commit scope: exactly one task per commit
+- Status: BLOCKED
+
+### V30-28
+- Phase / Title: 17 — Head-to-head history and scorecards from archive
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-44
+- Target files: `internal/server/h2h.go` (NEW), `internal/storage/storage.go`, `internal/chess/pgn.go`
+- Audit findings: V30-F-15, V30-F-10
+- Regression tests first: `TestHeadToHeadDedupe` — duplicated/replayed archives do not inflate scorecard
+- Acceptance criteria: results match source game records; deterministic dedupe rule; no variant misclassification
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestHeadToHead -count=1 -v`, `CGO_ENABLED=0 go test ./internal/chess -run TestPGN -count=1`
+- Risks: PGN roundtrip metadata loss (V30-F-15)
+- Compatibility: additive endpoint
+- Rollback: hide scorecard; keep tests
+- Deliverable: H2H records
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-29
+- Phase / Title: 17 — Deterministic badge engine with server-side unlock validation
+- Priority / Complexity: High / Large
+- Dependencies: V30-04, V30-28
+- Target files: `internal/server/badges.go` (NEW), `internal/server/audit_log.go:46-71`
+- Audit findings: V30-F-42, V30-F-23 (forfeit loss), V30-F-57
+- Regression tests first: `TestBadgeForgery` — replayed event, forged timestamp and client progress cannot unlock
+- Acceptance criteria: documented predicates evaluated server-side from verified events; audit log `Append` actually called
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestBadge -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestBadge -count=1` (CI only)
+- Risks: predicate drift; audit log in-memory only
+- Compatibility: badge model additive
+- Rollback: disable unlock writes; keep predicate tests
+- Deliverable: badge engine
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-30
+- Phase / Title: 17 — Per-variant rating leaderboards with provisional flags
+- Priority / Complexity: High / Large
+- Dependencies: V30-29, verified `internal/rating/glicko2.go`
+- Target files: `internal/server/ratings.go:77-103`, `web/pages/leaderboard.js` (NEW)
+- Audit findings: V30-F-34 (room results never applied), V30-F-21 (forfeit double-count)
+- Regression tests first: `TestLeaderboardRatings` — two registered users' rated room game changes both records; small samples flagged
+- Acceptance criteria: ratings match store; per variant; provisional/small-sample flags explicit
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestLeaderboard|TestRating' -count=1 -v`, `bash scripts/cover_gate.sh`
+- Risks: historical ratings unaffected by V30-F-34 fix; migration of stored records
+- Compatibility: existing `/api/ratings` preserved
+- Rollback: hide leaderboard; keep tests
+- Deliverable: leaderboard data API
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-31
+- Phase / Title: 17 — `/leaderboard` page and `/account` badge/H2H UI, fully Turkish
+- Priority / Complexity: Medium / Large
+- Dependencies: V30-28, V30-29, V30-30
+- Target files: `internal/server/web.go:44-63`, `web/sw.js:2`, `web/leaderboard.html` (NEW), `web/pages/leaderboard.js` (NEW), `web/pages/account.js`
+- Audit findings: V30-F-50, V30-F-57, V30-F-48
+- Regression tests first: route/MIME/SW test; VM test for account switch clearing stale private profile
+- Acceptance criteria: routes registered; denylist clean; responsive; no other user's private data
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run TestWebRoutes -count=1`, `node scripts/page_smoke.js`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: route merge conflict with V30-14; cross-account leakage
+- Compatibility: existing `/account` route unchanged
+- Rollback: remove route and UI in one commit; keep tests
+- Deliverable: social UI
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-32
+- Phase / Title: 17 — Social data persistence and IndexedDB conflict policy
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-04, V30-31
+- Target files: `web/core/storage.js:15-37`, `web/shared.js:510-640`, `web/account.js:103-117`
+- Audit findings: V30-F-49, V30-F-50, V30-F-54
+- Regression tests first: VM fake-IDB test — switch account in tab A, assert no cached private profile in tab B
+- Acceptance criteria: server-side persistence with IDB read cache; documented conflict policy; bounded fallback; full clear on logout
+- Validation commands: `node scripts/logout_dom_smoke.js`, `node scripts/social_cache_smoke.js` (NEW via V30-33), `CGO_ENABLED=0 go test ./internal/server -run TestLogout -count=1`
+- Risks: device-local appearance intentionally retained; define explicitly
+- Compatibility: existing DB v4 upgraded with new stores
+- Rollback: revert cache policy behind version guard
+- Deliverable: persistence + conflict policy
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-33
+- Phase / Title: 17 — Social security/privacy regression suite
+- Priority / Complexity: Critical / Large
+- Dependencies: V30-26, V30-27, V30-28, V30-29, V30-30, V30-31, V30-32
+- Target files: `internal/server/security_regression_test.go`, `scripts/social_security_smoke.js` (NEW)
+- Audit findings: V30-F-02, V30-F-35, V30-F-38, V30-F-43, V30-F-50
+- Regression tests first: forged/expired/replayed/cross-user challenge cannot join, read private stream or alter rating
+- Acceptance criteria: zero private data via challenge link, badge API or leaderboard API; all security tests green
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestSecurity|TestChallenge|TestBadge' -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestSecurity -count=1` (CI only), `node scripts/social_security_smoke.js`
+- Risks: **BLOCKED** transitively via V30-26
+- Compatibility: tests only
+- Rollback: revert test additions only with documented false-positive reason
+- Deliverable: security suite
+- Commit scope: exactly one task per commit
+- Status: BLOCKED
+
+### V30-34
+- Phase / Title: 18 — Audit existing synth and define zero-asset sound spec
+- Priority / Complexity: Medium / Small
+- Dependencies: verified `V21-27`
+- Target files: `web/shared.js:909-1029`, `scripts/audio_smoke.js` (NEW)
+- Audit findings: V30-F-57, V30-F-56
+- Regression tests first: `TestZeroAssetSounds` — six event kinds synthesized, zero `fetch` calls in audio code
+- Acceptance criteria: six kinds specified (move, capture, check, castle, end, low-time tick); no external file dependency
+- Validation commands: `node scripts/audio_smoke.js`, `node --check web/shared.js`
+- Risks: existing promote/start/explode/notify kinds must be preserved
+- Compatibility: current sound pack config unchanged
+- Rollback: revert spec doc/test; no source change in this research task
+- Deliverable: sound specification
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-35
+- Phase / Title: 18 — Harden/extend procedural Web Audio engine
+- Priority / Complexity: High / Medium
+- Dependencies: V30-34
+- Target files: `web/shared.js:909-1029`, `web/settings.html`, `internal/server/security.go:11-23`
+- Audit findings: V30-F-54 (unbounded assets), V30-F-57
+- Regression tests first: VM test — no network fetch for any of the six kinds; upload path disabled by default; settings still load
+- Acceptance criteria: no fetch; CSP clean; upload isolated behind explicit opt-in or removed; settings backward compatible
+- Validation commands: `node scripts/audio_smoke.js`, `CGO_ENABLED=0 go test ./internal/server -run TestSecurityHeaders -count=1`, `node --check web/shared.js`
+- Risks: removing upload breaks existing custom sounds — require documented migration
+- Compatibility: default zero-asset; legacy assets read-only
+- Rollback: restore previous synth behind flag; keep tests
+- Deliverable: hardened audio engine
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-36
+- Phase / Title: 18 — Board colour theme editor using CSS variables
+- Priority / Complexity: Medium / Medium
+- Dependencies: verified `V21-27`
+- Target files: `web/shared.js:141-147,506,761-767`, `web/shared.css`, `web/core/storage.js`
+- Audit findings: V30-F-50 (cross-account appearance rewrite), V30-F-57
+- Regression tests first: VM test — rapid theme changes never leave stale `appearance` object; valid contrast assertions
+- Acceptance criteria: CSS variables; persistence through existing `appearance`; no V21-27 regression; valid contrast
+- Validation commands: `node scripts/analysis_state_smoke.js`, `node scripts/theme_smoke.js` (NEW via V30-41), `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: `appearance.bgColor` into `body.style.background` without validation (defence in depth)
+- Compatibility: stored appearance v4 values still load
+- Rollback: revert editor UI; keep persistence tests
+- Deliverable: theme editor
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-37
+- Phase / Title: 18 — Embedded SVG piece-set customization
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-36
+- Target files: `web/shared.js:654,669,820`, `web/board/render.js`, `web/shared.css`
+- Audit findings: V30-F-48 (manifest/piece asset list), V30-F-57
+- Regression tests first: static test — every piece-set URL is an embedded `web/` asset; no external URL in CSS/JS
+- Acceptance criteria: embedded assets only; CSP `img-src`/`style-src` respected; no dynamic script/style injection
+- Validation commands: `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`, `node scripts/theme_smoke.js`, `node scripts/sw_cache_smoke.js`
+- Risks: SVG asset growth; cache manifest synchronization
+- Compatibility: existing embedded piece sets retained
+- Rollback: hide piece-set picker; keep static test
+- Deliverable: SVG customization
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-38
+- Phase / Title: 18 — Algebraic keyboard move entry (Turkish SAN and UCI)
+- Priority / Complexity: High / Large
+- Dependencies: V30-36, verified `GSBoard.enableKeyboard` (`V21-25` DONE)
+- Target files: `web/board/render.js:77-100`, `web/core/dom.js:3`, `web/shared.js`, `internal/chess/notation.go` (SAN parity reference)
+- Audit findings: V30-F-57, V30-F-56, V30-F-51 (dead lobby refs)
+- Regression tests first: VM test — `Af3`, `Şe2`, `Ve4`, `Kd1`, `Fg5` and `g1f3` all resolve; ambiguous SAN rejected deterministically; live region announces
+- Acceptance criteria: legal move generated through same path as touch; disambiguation deterministic; Tab/Enter/Escape; live region
+- Validation commands: `node scripts/board_keyboard_smoke.js`, `CGO_ENABLED=0 go test ./internal/chess -run TestSAN -count=1`, `node --check web/board/render.js`
+- Risks: Turkish `Ş` vs ASCII `S` fallback; ambiguity parsing
+- Compatibility: existing keyboard board navigation preserved
+- Rollback: hide input box; keep tests
+- Deliverable: keyboard move entry
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-39
+- Phase / Title: 18 — Theme/sound/keyboard settings persistence and cross-tab policy
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-35, V30-36, V30-37, V30-38
+- Target files: `web/core/storage.js:15-37`, `web/core/events.js:4-8`, `web/shared.js:510-640`
+- Audit findings: V30-F-52 (unused events facade), V30-F-54, V30-F-50
+- Regression tests first: VM test with two fake tabs — setting change in A propagates via `GSCore.events` and storage fallback; bounded fallback maps
+- Acceptance criteria: no desync; `dbFallback` bounded; conflict policy documented
+- Validation commands: `node scripts/logout_dom_smoke.js`, `node scripts/theme_smoke.js`, `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings -count=1`
+- Risks: BroadcastChannel absence fallback; quota errors
+- Compatibility: existing settings keys continue to load
+- Rollback: revert event wiring; keep tests
+- Deliverable: settings sync policy
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-40
+- Phase / Title: 18 — Mobile ergonomics for studio and keyboard entry
+- Priority / Complexity: Medium / Medium
+- Dependencies: V30-36, V30-37, V30-38, V30-39
+- Target files: `web/shared.css:243-261`, `web/settings.html`, `scripts/studio_mobile_smoke.js` (NEW)
+- Audit findings: V30-F-56, V30-F-57
+- Regression tests first: static/CSS assertions for safe-area and touch-target sizes; manual matrix recorded
+- Acceptance criteria: Android Chrome/Termux matrix executed, or every item explicitly UNVERIFIED with exact steps
+- Validation commands: `node scripts/studio_mobile_smoke.js`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: no device/browser available in CI — honesty required
+- Compatibility: desktop layout unchanged
+- Rollback: revert CSS adjustments; keep recorded matrix
+- Deliverable: mobile checklist with honest evidence status
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-41
+- Phase / Title: 18 — Studio/keyboard regression suite with a11y checklist
+- Priority / Complexity: High / Medium
+- Dependencies: V30-34, V30-35, V30-36, V30-37, V30-38, V30-39, V30-40
+- Target files: `scripts/keyboard_studio_smoke.js` (NEW), `scripts/theme_smoke.js` (NEW), `static_audit_test.go`, `scripts/tr_strings_test.go`
+- Audit findings: V30-F-56, V30-F-57, V30-F-58
+- Regression tests first: all controls keyboard reachable; reduced-motion, safe-area and dialog ARIA asserted; no new JS dependency
+- Acceptance criteria: `node:vm`/`node:assert` only; all controls reachable; Turkish labels; smokes green
+- Validation commands: `node scripts/keyboard_studio_smoke.js`, `node scripts/theme_smoke.js`, `node scripts/page_smoke.js`, `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings -count=1`
+- Risks: denylist false positives
+- Compatibility: tests only
+- Rollback: revert test additions with documented reason
+- Deliverable: studio/keyboard suite
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-42
+- Phase / Title: 19 — Parameter sweep runner over `ai.Profile` knobs
+- Priority / Complexity: High / Very Large
+- Dependencies: verified `V21-37`, V30-44
+- Target files: `internal/ai/match_harness.go:26-88`, `internal/ai/tuning.go` (NEW), `cmd/match/main.go`
+- Audit findings: V30-F-21, V30-F-22, V30-F-28, V30-F-30
+- Regression tests first: `internal/ai/tuning_test.go` (NEW) — identical seed and fixed nodes produce identical `MatchResult`; aborted games counted exactly once
+- Acceptance criteria: built on `RunMatch`/`MatchResult`; deterministic seed; fixed-node then SPRT gate; record seed/config/engine version/commit/hardware/N/score/CI/WDL/timeouts/illegal moves/termination
+- Validation commands: `CGO_ENABLED=0 go test ./internal/ai -run 'TestTuning|TestMatchHarness' -count=1 -v`, `CGO_ENABLED=0 go run ./cmd/match --help`, `bash scripts/bench_gate.sh`
+- Risks: wall-clock determinism and global RNG (V30-F-22) must be fixed first; no ELO claim from small samples
+- Compatibility: harness API additive
+- Rollback: disable tuning flags; keep determinism tests
+- Deliverable: deterministic tuning runner
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-43
+- Phase / Title: 19 — Explicit tunable-surface registry and guard rails
+- Priority / Complexity: High / Medium
+- Dependencies: V30-42
+- Target files: `internal/ai/tuning.go`, `internal/ai/difficulty.go:166-182`
+- Audit findings: V30-F-30, V30-F-08 (ADR-ENGINE-002 missing)
+- Regression tests first: `TestTuningRegistry` — unapproved knob rejected; illegal-move and timeout games discarded before scoring
+- Acceptance criteria: only approved knobs mutable; no arbitrary weight changes; no production profile mutation
+- Validation commands: `CGO_ENABLED=0 go test ./internal/ai -run TestTuningRegistry -count=1 -v`, `go vet ./...`
+- Risks: registry drift vs `ai.Profile`; strength changes need CI comparisons
+- Compatibility: existing profile values unchanged by default
+- Rollback: revert registry; keep tests
+- Deliverable: guarded knob registry
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-44
+- Phase / Title: 19 — Reproducible archive corpus and fixture set
+- Priority / Complexity: High / Large
+- Dependencies: verified `V21-46`
+- Target files: `internal/ai/corpus.go` (NEW), `internal/ai/corpus_test.go` (NEW), `internal/ai/tactics_suite_test.go`
+- Audit findings: V30-F-11 (fuzz/corpus gaps), V30-F-06 (baseline pinning)
+- Regression tests first: corpus hash/version test; every position verified by legal-move generator and engine
+- Acceptance criteria: fixed corpus version; no fabricated position or game record; usable by V30-09/15/28/42
+- Validation commands: `CGO_ENABLED=0 go test ./internal/ai -run 'TestCorpus|TestTacticsSuite|TestEndgameSuite' -count=1 -v`, `git rev-parse HEAD`
+- Risks: corpus licensing/provenance must be documented
+- Compatibility: additive fixtures
+- Rollback: revert corpus version; keep verification test
+- Deliverable: versioned corpus
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-45
+- Phase / Title: 19 — Full user-data backup archive
+- Priority / Complexity: High / Large
+- Dependencies: verified `V21-71`, V30-09, V30-11
+- Target files: `internal/storage/file.go:26-39,314-345`, `internal/storage/storage.go`, `internal/server/export.go`
+- Audit findings: V30-F-40, V30-F-42, V30-F-08 (ADR-STORE-002 missing)
+- Regression tests first: `internal/storage/backup_archive_test.go` (NEW) — archive covers all record types, has version + checksum, contains no session token
+- Acceptance criteria: atomic, checksummed, versioned, stdlib-only JSON/JSONL; covers games, repertoires, custom puzzles, lesson progress, settings, badges, challenge metadata, analyses
+- Validation commands: `CGO_ENABLED=0 go test ./internal/storage -run TestBackupArchive -count=1 -v`, `bash scripts/backup_verify.sh create/verify/restore` in temp dirs
+- Risks: storage crash windows; partial archive on interruption
+- Compatibility: existing `scripts/backup_verify.sh` format extended with version
+- Rollback: revert archive version; keep tests
+- Deliverable: backup archive format + tests
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-46
+- Phase / Title: 19 — Restore into isolated directory with verification and migration
+- Priority / Complexity: High / Large
+- Dependencies: V30-45
+- Target files: `internal/storage/file.go`, `internal/server/export.go`, `scripts/backup_verify.sh`
+- Audit findings: V30-F-40, V30-F-09
+- Regression tests first: `TestRestoreIsolation` — restore over non-empty target rejected with `--target` guard; corrupt checksum rejected; record-by-record hash equality
+- Acceptance criteria: restored state equals source; schema migration; production dir never overwritten in tests
+- Validation commands: `CGO_ENABLED=0 go test ./internal/storage -run TestRestore -count=1 -v`, `bash scripts/backup_verify.sh verify/restore` with fresh dirs
+- Risks: interrupted snapshot recovery after compaction (V30-F-40)
+- Compatibility: old archives migrate via version field
+- Rollback: disable restore endpoint; keep tests
+- Deliverable: safe restore path
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-47
+- Phase / Title: 19 — Backup/restore API with authorization, rate limits and secret redaction
+- Priority / Complexity: High / Medium
+- Dependencies: V30-45, **BLOCKED** — V21-22 PARTIAL (`V30-F-02`)
+- Target files: `internal/server/export.go`, `internal/server/rate_limit.go`, `internal/server/session.go`
+- Audit findings: V30-F-02, V30-F-35, V30-F-42
+- Regression tests first: `TestBackupAuthorization` — cross-user export/import rejected; archive contains no session token; logs redacted
+- Acceptance criteria: only own records; authz + rate limits; no secret in archive or logs
+- Validation commands: `CGO_ENABLED=0 go test ./internal/server -run 'TestBackup|TestExport' -count=1 -v`, `CGO_ENABLED=1 go test -race ./internal/server -run TestBackup -count=1` (CI only)
+- Risks: **BLOCKED** on V21-22 correction; bearer token exposure in body
+- Compatibility: existing `/api/export` preserved with auth added
+- Rollback: disable backup API; keep tests
+- Deliverable: authorized backup API
+- Commit scope: exactly one task per commit
+- Status: BLOCKED
+
+### V30-48
+- Phase / Title: 19 — Documentation and ADR updates for all new v3.0 subsystems
+- Priority / Complexity: Medium / Large
+- Dependencies: V30-01, V30-02, V30-03, V30-04, V30-05, V30-06, V30-07, V30-08, V30-09, V30-10, V30-11, V30-12, V30-13, V30-14, V30-15, V30-16, V30-17, V30-18, V30-19, V30-20, V30-21, V30-22, V30-23, V30-24, V30-25, V30-26, V30-27, V30-28, V30-29, V30-30, V30-31, V30-32, V30-33, V30-34, V30-35, V30-36, V30-37, V30-38, V30-39, V30-40, V30-41, V30-42, V30-43, V30-44, V30-45, V30-46, V30-47
+- Target files: `README.md`, `docs/BENCHMARKS.md`, `docs/COVERAGE.md`, `docs/RACE_AUDIT.md`, `docs/RELEASE_CHECKLIST.md`, `docs/adr/ADR-AUTH-001.md` (NEW), `docs/adr/ADR-REALTIME-001.md` (NEW), `docs/adr/ADR-ENGINE-002.md` (NEW), `docs/adr/ADR-STORE-002.md` (NEW), `docs/adr/ADR-PUZZLE-001.md` (NEW), `docs/adr/ADR-LESSON-001.md` (NEW), `docs/adr/ADR-SOCIAL-001.md` (NEW), `docs/adr/ADR-AUDIO-001.md` (NEW), `ROADMAP.md`, `TASKS.md`
+- Audit findings: V30-F-01, V30-F-06, V30-F-07, V30-F-08, V30-F-09, V30-F-10
+- Regression tests first: documentation-consistency test asserting every referenced route/ADR/file exists and every gate claim has a recorded output
+- Acceptance criteria: README, docs/* and ADRs accurate; stale V21 ledger hashes regenerated; no gate claimed unexecuted
+- Validation commands: `git diff --check`, `CGO_ENABLED=0 go test ./... -count=1`, `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1`
+- Risks: documentation drift after later release fixes
+- Compatibility: docs only
+- Rollback: revert documentation commit; keep consistency test
+- Deliverable: accurate docs + eight ADRs
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-49
+- Phase / Title: 19 — Full v3.0 release gate suite
+- Priority / Complexity: Critical / Large
+- Dependencies: V30-10, V30-18, V30-25, V30-33, V30-41, V30-42, V30-43, V30-44, V30-45, V30-46, V30-47, V30-48
+- Target files: `Makefile`, `.github/workflows/ci.yml`, `scripts/cover_gate.sh`, `scripts/bench_gate.sh`, `scripts/backup_verify.sh`, all `scripts/*.js`
+- Audit findings: V30-F-04, V30-F-05, V30-F-06, V30-F-07, V30-F-58
+- Regression tests first: gate-integrity test — every required gate present in `Makefile`/`ci.yml`; `page_smoke.js` green
+- Acceptance criteria: each gate executed and recorded: tests, vet, coverage floors, all-JS `node --check` **and VM smokes**, static audit, build, CI `-race`, deterministic harness, benchmarks, live HTTP with SSE frame receipt, security suite, browser if available; failures not hidden
+- Validation commands: `CGO_ENABLED=0 go test ./... -count=1`, `go vet ./...`, `bash scripts/cover_gate.sh`, `make js-check`, all VM smokes, `make static-audit`, `CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/... .`, `make race` (CI), `go run ./cmd/match --help`, `make bench`, `bash scripts/bench_gate.sh`, `make sse-live`, `make observability`
+- Risks: local race build unavailable; browser checks may be UNVERIFIED; hidden failures
+- Compatibility: gate additions only
+- Rollback: revert gate config; keep recorded outputs
+- Deliverable: complete gate report
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+### V30-50
+- Phase / Title: 19 — Release checklist and **planned** annotated `v3.0.0` tag
+- Priority / Complexity: High / Small
+- Dependencies: V30-49
+- Target files: `docs/RELEASE_CHECKLIST.md`, `ROADMAP.md`, `TASKS.md` (status fields only)
+- Audit findings: V30-F-07, V30-F-01
+- Regression tests first: checklist consistency test — no `DONE` V30 task without recorded gate output and commit hash
+- Acceptance criteria: rollback tag created before release; annotated `v3.0.0` created only during release execution, never during planning; no push; status fields updated honestly
+- Validation commands: `git tag -l`, `git show-ref --tags`, `git status --porcelain -uall`, `git log -n 3`
+- Risks: premature tagging; accidental push
+- Compatibility: tags only
+- Rollback: delete local tag only with explicit owner confirmation; never `git clean`/`reset`
+- Deliverable: release checklist + planned tag record
+- Commit scope: exactly one task per commit
+- Status: NOT STARTED
+
+## V30 priority queue (first ten)
+
+1. V30-01 Rush contract (safest first: research only, no source change, unblocks Phase 14).
+2. Gate repair for V30-F-58 (`page_smoke.js`) — prerequisite to V30-10/18/25/41/49, tracked as part of those tasks' regression-first step.
+3. V30-44 reproducible corpus (unblocks studio/explorer/h2h/tuning).
+4. V30-34 zero-asset sound spec (research only, unblocks Phase 18).
+5. V30-11 lesson schema (research/contract only).
+6. V30-06 soundness verifier (correctness before strength).
+7. V30-02/03 server-timed Rush + scoring.
+8. V30-23 analysis cancellation/budget (bounded CPU before coach UI).
+9. V30-45/46 backup + isolated restore (data integrity).
+10. V30-26…27 social lane **once V21-22 is corrected**.
+
+## V30 parallel / sequential notes
+
+- Parallel-safe after contracts: V30-02..09, V30-12..17, V30-19..24, V30-35..40, V30-44 — disjoint files, but `web.go`/`sw.js`/localization denylist are shared merge points.
+- Hard sequences: `V30-01→02→03→04→05`; `V30-06→07→08→09→45→46→47`; `V30-11→12→13→14`; `V30-15→16→17`; `V30-19→20→21→22→24`; `V30-34→35`, `V30-36→37→38→39→40`; `V30-42→43`; `all→49→50`.
+- Numeric ID order is not execution order: V30-09/15/28/42 depend on V30-44 (corpus), V30-13 on V30-29 (badge validation), V30-27 on V30-34 (viewer fix). These are acyclic; run prerequisites first as listed in the ROADMAP recommended order.
+- Never parallelize tuning (V30-42/43) with engine changes (V30-06/20/23) or backup/restore (V30-45/46) with storage writes.
+- BLOCKED lane: V30-26, V30-27, V30-33, V30-47 depend on correction of V21-22 (`V30-F-02`); do not start them before that separate, reviewed change.
+
+## V30 evidence log (commands actually executed in this planning run)
+
+| Finding | Reproduction actually executed | Result observed | Status |
+|---|---|---|---|
+| V30-F-58 | `node scripts/page_smoke.js` (twice, incl. post-audit recheck) | exit 1, `AssertionError: page controller set changed`, actual includes `export` | CONFIRMED |
+| V30-F-01 | hash sweep of both docs + `git cat-file -e`/`git merge-base --is-ancestor` | 89 unique hashes: 12 reachable, 41 dangling, 36 absent | SOURCE-VERIFIED (mechanically checked at HEAD) |
+| V30-F-30 | `CGO_ENABLED=0 go run ./cmd/match --help` | `usage: match [--games N]` | SOURCE-VERIFIED |
+| V30-F-21 | source inspection of `match_harness.go:59-87` | illegal move counted as loss then again in terminal switch | SOURCE-VERIFIED (no injected-fault test executed) |
+| V30-F-12/F-11/F-32/F-33/F-34/F-35/F-38/F-40/F-41/F-43/F-47/F-48/F-50 | source inspection with rechecked line numbers (spot-checked `session.go`, `manager.go`, `ratings.go`, `room_handlers.go`, `makemove.go`, `atomic.go`, `sw.js`) | defects present at HEAD | SOURCE-VERIFIED |
+| V30-F-04/F-05 | four 3-second fuzz runs; `CGO_ENABLED=1 go test -race ./...` | fuzz PASS; race build fails on missing libc headers | SOURCE-VERIFIED / UNVERIFIED for CI race |
+| V30-F-31 | `bash scripts/bench_gate.sh /tmp/opencode/v30_bench.out`; inspection of `ci.yml:44-66` | gate PASS on two benchmarks only; ten others unguarded | SOURCE-VERIFIED |
+| Baseline | `CGO_ENABLED=0 go test ./...`, `go vet ./...`, cover gate, static audit, build, 33 `node --check`, six VM smokes, benches, bench gate | all PASS except `page_smoke.js`; see ROADMAP Section 38 | recorded honestly |
+
+No browser session, live HTTP server, CI log artifact or device was used; no finding from those categories is marked CONFIRMED.
+
+## V30 coverage ledger and honesty statement
+
+| Subsystem | Discovered | Fully inspected | Partial | Excluded |
+|---|---:|---:|---:|---:|
+| `internal/chess/` | 29 | 29 | 0 | 0 |
+| `internal/ai/` | 39 | 26 | 13 | 0 |
+| `internal/server/` | 111 | ~40 | 71 | 0 |
+| `internal/realtime/`, `internal/storage/`, `internal/rating/`, `internal/matchmaking/` | 12 | 12 | 0 | 0 |
+| `web/` HTML/JS/CSS | 36 | 30 | 6 | 0 |
+| `scripts/` | 12 | 12 | 0 | 0 |
+| Root/CI/docs/`cmd/match` | 17 | 17 | 0 | 0 |
+| Runtime data / binary internals | 2 | 0 | 0 | 2 |
+
+Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed. All diagnostics were executed with non-destructive commands and recorded exactly. Temporary outputs live only under `/tmp/opencode/`. No application source, test, asset, configuration, data, dependency or binary was modified; no remote push occurred; no release tag was created; only `ROADMAP.md` and `TASKS.md` are modified by this run.
