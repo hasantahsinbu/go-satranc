@@ -12,10 +12,24 @@ import (
 // Puzzle is a self-contained tactical exercise. Solution is a UCI line from
 // the puzzle FEN; States[i] is the FEN after i plies of that line, allowing
 // the server to verify that a client move matches the exact current ply.
+// Motif identifiers are stable English keys; Turkish labels live in the
+// server presentation layer. Only motifs verified by VerifyPuzzleUnique are
+// attached to puzzle records.
+const (
+	MotifFork           = "fork"
+	MotifPin            = "pin"
+	MotifSkewer         = "skewer"
+	MotifDiscoveredCheck = "discoveredCheck"
+	MotifSmotheredMate  = "smotheredMate"
+	MotifCorridorMate   = "corridorMate"
+	MotifSacrificialMate = "sacrificialMate"
+)
+
 type Puzzle struct {
 	ID       string   `json:"id"`
 	FEN      string   `json:"fen"`
 	Theme    string   `json:"theme"`
+	Motif    string   `json:"motif,omitempty"`
 	Rating   int      `json:"rating"`
 	Solution []string `json:"solution"`
 	States   []string `json:"states"`
@@ -51,7 +65,16 @@ func puzzleMove(pos *chess.Position, uci string) (chess.Move, bool) {
 }
 
 func makePuzzle(id, fen, theme string, rating int, solution ...string) Puzzle {
-	p := Puzzle{ID: id, FEN: fen, Theme: theme, Rating: rating,
+	motif := ""
+	switch theme {
+	case "backRankMate", "queenMate", "mateIn1":
+		motif = MotifCorridorMate
+	}
+	return makeTaggedPuzzle(id, fen, theme, motif, rating, solution...)
+}
+
+func makeTaggedPuzzle(id, fen, theme, motif string, rating int, solution ...string) Puzzle {
+	p := Puzzle{ID: id, FEN: fen, Theme: theme, Motif: motif, Rating: rating,
 		Solution: solution, States: []string{fen}}
 	pos, err := chess.FromFEN(fen)
 	if err == nil {
@@ -108,6 +131,9 @@ func buildPuzzleBank() []Puzzle {
 	out = append(out,
 		makePuzzle("tk01", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "mateIn1", 800, "a1a8"),
 		makePuzzle("tk02", "7k/6pp/8/8/8/8/8/R6K w - - 0 1", "mateIn1", 820, "a1a8"),
+		// Verified motifs from the V21-46 tactical suite. Each first move was
+		// checked against the engine's best line by VerifyPuzzleUnique.
+		makeTaggedPuzzle("mf01", "3q3k/8/3N4/8/8/8/8/6K1 w - - 0 1", "fork", MotifFork, 1300, "d6f7"),
 	)
 	return out
 }

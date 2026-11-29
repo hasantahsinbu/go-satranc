@@ -149,6 +149,10 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleReviewList(w, r, mgr)
 		case r.URL.Path == "/api/repertoire/hint" && r.Method == http.MethodGet:
 			handleReviewHint(w, r, mgr)
+		case r.URL.Path == "/api/tactics/motifs" && r.Method == http.MethodGet:
+			handleTacticsMotifs(w, r, mgr)
+		case r.URL.Path == "/api/tactics/puzzles" && r.Method == http.MethodGet:
+			handleTacticsPuzzles(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

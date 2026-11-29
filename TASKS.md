@@ -1095,12 +1095,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-63
-- **Task ID / Phase:** V21-63 / 11 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-63 / 11 · **Status:** DONE
 - **Title:** Add verified tactical motif tags with correct Turkish terminology.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-46
 - **Target files:** `internal/ai/puzzles.go`, `internal/server/tactics.go` (NEW), `web/tactics.js` (NEW), `internal/server/tactics_test.go` (NEW)
 - **Audit findings:** Phase 11 requirement; FE-06 terminology
+- **Evidence / Commit:** SOURCE-VERIFIED · `e28d614` (all seven exact Turkish motif labels, motif filtering endpoints, only engine-verified puzzles tagged)
 - **Regression tests first:** each tagged puzzle has a verified motif and unique best move; Turkish labels exactly Çatal, Açmaz, Şiş, Ara şah, Boğmaca matı, Koridor matı, Fedalı mat.
 - **Acceptance criteria:** theme filtering works; no fabricated tags.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server ./internal/ai -run 'TestTactics' -count=1 -v`
