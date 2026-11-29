@@ -696,12 +696,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-40
-- **Task ID / Phase:** V21-40 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-40 / 9 · **Status:** DONE
 - **Title:** Add reference perft and chess edge-case suites.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** none
 - **Target files:** `internal/chess/chess_test.go`, `internal/chess/perft_test.go` (NEW), `internal/chess/castle960_overlap_test.go`
 - **Audit findings:** RULE-04 (CONFIRMED), existing perft only start position
+- **Evidence / Commit:** CONFIRMED · `1d781d9`
 - **Regression tests first:** Kiwipete-style perft position and promotion/EP traps fail if counts are wrong; assert expected castle counts for all 960 starts.
 - **Acceptance criteria:** reference perft counts green; only verified positions used; no fabricated expectations.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestPerft|TestEdgeCases' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

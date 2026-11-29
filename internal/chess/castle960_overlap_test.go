@@ -113,6 +113,86 @@ func TestChess960CastleOverlapMakeUnmake(t *testing.T) {
 
 // Every Chess960 starting position must allow at least the make/unmake cycle
 // of any generated castling move without corrupting the board.
+// castle960ExpectedCount derives the number of castling moves available from a
+// Chess960 start position directly from the published rules, independent of
+// addCastles960. With only the king and its two rooks on the back rank and a
+// bare enemy king, a side castle is legal unless the *other* rook occupies the
+// king's destination (g1/c1) or the rook's destination (f1/d1).
+func castle960ExpectedCount(id int) int {
+	back := Chess960BackRank(id)
+	kingFile, rooks := -1, []int{}
+	for f, pc := range back {
+		if pc == WK {
+			kingFile = f
+		}
+		if pieceType(pc) == Rook && pieceColor(pc) == White {
+			rooks = append(rooks, f)
+		}
+	}
+	right, left := -1, -1
+	for _, r := range rooks {
+		if r > kingFile && (right == -1 || r < right) {
+			right = r
+		}
+		if r < kingFile && (left == -1 || r > left) {
+			left = r
+		}
+	}
+	count := 0
+	if right != -1 && 6 != left && 5 != left {
+		count++
+	}
+	if left != -1 && 2 != right && 3 != right {
+		count++
+	}
+	return count
+}
+
+// TestChess960CastleCountsAllStarts upgrades the integrity walk above into a
+// real count assertion: every one of the 960 starts must generate exactly the
+// number of castling moves the rules allow, and the aggregate distribution
+// must be 90 starts with one castle and 870 with two.
+func TestChess960CastleCountsAllStarts(t *testing.T) {
+	histogram := map[int]int{}
+	for id := 0; id < 960; id++ {
+		p := Chess960StartPosition(id)
+		for sq := Square(0); sq < 128; sq++ {
+			if sq&0x88 != 0 {
+				continue
+			}
+			if pc := p.Board[sq]; pc == WK || pc == WR {
+				continue
+			}
+			p.Board[sq] = Empty
+		}
+		for sq := Square(0); sq < 128; sq++ {
+			if sq&0x88 != 0 {
+				continue
+			}
+			if pieceColor(p.Board[sq]) == Black {
+				p.Board[sq] = Empty
+			}
+		}
+		p.Board[squareAt(7, 7)] = BK
+		p.KingSq[colorIndex(Black)] = squareAt(7, 7)
+		p.Hash = p.ComputeHash()
+
+		got := 0
+		for _, m := range GenerateLegalMoves(&p) {
+			if m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ) {
+				got++
+			}
+		}
+		if want := castle960ExpectedCount(id); got != want {
+			t.Fatalf("SP-ID %d: got %d castling moves, want %d", id, got, want)
+		}
+		histogram[got]++
+	}
+	if histogram[1] != 90 || histogram[2] != 870 {
+		t.Fatalf("unexpected castle-count distribution: %v", histogram)
+	}
+}
+
 func TestChess960AllStartsCastleIntegrity(t *testing.T) {
 	for id := 0; id < 960; id++ {
 		p := Chess960StartPosition(id)
