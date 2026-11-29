@@ -1256,12 +1256,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-72
-- **Task ID / Phase:** V21-72 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-72 / 13 · **Status:** DONE
 - **Title:** Add user data export for PGN, repertoire and analyses.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-61
 - **Target files:** `internal/server/export.go` (NEW), `internal/server/handlers.go`, `web/pages/export.js` (NEW), `internal/server/export_test.go` (NEW)
 - **Audit findings:** Phase 13 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `8499ddf` (authenticated JSON/PGN export, owner-scoped records, whitelisted fields with explicit redaction list, PGN round trip)
 - **Regression tests first:** exported PGN round trips; export contains no session tokens or private credentials; authorization required.
 - **Acceptance criteria:** JSON/PGN exports deterministic; user can only export own data.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestExport -count=1 -v`
