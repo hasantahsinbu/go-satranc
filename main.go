@@ -76,6 +76,9 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 	stopBackground()
 	<-backgroundDone
+	// Cancel engine work before draining the evaluator: a search that finishes
+	// during shutdown must not apply a late move or write to a closed store.
+	mgr.CancelAISearches()
 	server.ShutdownEvaluator()
 	log.Printf("shutdown: flushing durable state")
 	if err := mgr.Flush(); err != nil {

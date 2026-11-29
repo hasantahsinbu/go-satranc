@@ -292,6 +292,32 @@ func (m *Manager) Arenas() *ArenaManager { return m.arenas }
 
 // Flush writes every live game and arena to the durable store. It is called
 // during graceful shutdown so no in-memory state is lost on exit.
+// CancelAISearches stops in-flight engine and evaluation work for every game
+// before shutdown. The generation check in the callbacks already suppresses
+// stale results; cancelling also releases the goroutines promptly.
+func (m *Manager) CancelAISearches() {
+	m.mu.RLock()
+	games := make([]*Game, 0, len(m.games))
+	for _, g := range m.games {
+		games = append(games, g)
+	}
+	m.mu.RUnlock()
+	for _, g := range games {
+		g.mu.Lock()
+		if g.aiCancel != nil {
+			g.aiCancel()
+			g.aiCancel = nil
+		}
+		if g.evalCancel != nil {
+			g.evalCancel()
+			g.evalCancel = nil
+		}
+		g.evalPending = false
+		g.gen++
+		g.mu.Unlock()
+	}
+}
+
 func (m *Manager) Flush() error {
 	m.mu.RLock()
 	games := make([]*Game, 0, len(m.games))

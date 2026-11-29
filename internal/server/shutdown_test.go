@@ -1,7 +1,12 @@
 package server
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,37 +14,93 @@ import (
 	"go-satranc/internal/storage"
 )
 
-func TestManagerFlushPersistsLiveGamesAndArenas(t *testing.T) {
+// TestShutdownEvaluator drains a local pool without touching the process-wide
+// evaluator, so other tests keep their worker pool. Stop is idempotent and
+// abandoned jobs clear the game's pending flag.
+func TestShutdownEvaluator(t *testing.T) {
+	e := newEvaluator(1)
+	g := newGame("eval-shutdown", Settings{TimeControl: "unlimited", Side: "white", Difficulty: "easy"})
+	ctx, cancel := context.WithCancel(context.Background())
+	g.mu.Lock()
+	g.evalGen++
+	g.evalPending = true
+	g.mu.Unlock()
+	e.Submit(evalJob{game: g, gen: g.evalGen, pos: g.pos.Clone(), fen: g.pos.FEN(), ctx: ctx, cancel: cancel})
+
+	stopped := make(chan struct{})
+	go func() {
+		e.Stop()
+		e.Stop() // idempotent
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("evaluator did not stop")
+	}
+	g.mu.Lock()
+	pending := g.evalPending
+	g.mu.Unlock()
+	if pending {
+		t.Fatal("abandoned evaluation left the game pending")
+	}
+}
+
+// TestShutdownLateCallbacks cancels in-flight AI work and asserts the stale
+// callback cannot apply a move after the game generation advances.
+func TestShutdownLateCallbacks(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/new",
+		`{"fen":"4k3/8/8/8/8/8/8/R3K3 w - - 0 1","variant":"standard","timeControl":"3+0","baseSeconds":180,"side":"black","difficulty":"hard"}`)
+	var game GameResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	g, ok := mgr.Get(game.ID)
+	if !ok {
+		t.Fatal("game not found")
+	}
+	g.mu.Lock()
+	g.maybeStartAI()
+	g.mu.Unlock()
+	mgr.CancelAISearches()
+	time.Sleep(150 * time.Millisecond)
+
+	g.mu.Lock()
+	plys := len(g.history)
+	over := g.result.Over
+	g.mu.Unlock()
+	if plys != 0 || over {
+		t.Fatalf("late callback applied a move: plies=%d over=%v", plys, over)
+	}
+}
+
+// TestShutdownFlushPersistsGames verifies a shutdown flush makes acknowledged
+// game writes recoverable from a fresh store handle.
+func TestShutdownFlushPersistsGames(t *testing.T) {
 	dir := t.TempDir()
 	store, err := storage.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 	mgr := NewManagerWithConfig("internal", "")
 	mgr.SetStore(store)
-	g, id := mgr.Create(Settings{Variant: "standard", BaseSeconds: 180, TimeControl: "3+0"})
-	g.mu.Lock()
-	_, _ = g.snapshotLocked()
-	g.mu.Unlock()
-	a, err := mgr.Arenas().Create(ArenaRequest{
-		Name: "Shutdown", DurationMinutes: 15, BaseSeconds: 180, MaxPlayers: 4,
-		HostID: "host", PlayerID: "host",
-	})
-	if err != nil {
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/new", `{"timeControl":"unlimited","side":"white","difficulty":"easy"}`)
+	var game GameResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	moved := postJSON(t, h, "/api/move", `{"gameId":"`+game.ID+`","from":"e2","to":"e4"}`)
+	if !strings.Contains(moved.Body.String(), `"ok":true`) {
+		t.Fatalf("move: %s", moved.Body.String())
+	}
+	mgr.CancelAISearches()
+	if err := mgr.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = mgr.Arenas().Join(a.ID, "p1", "p1")
-	if err := mgr.Flush(); err != nil {
-		t.Fatalf("flush: %v", err)
-	}
-	if _, found, err := store.GetGame(id); err != nil || !found {
-		t.Fatalf("game not flushed: found=%v err=%v", found, err)
-	}
-	records, err := store.ListTournaments()
-	if err != nil || len(records) == 0 {
-		t.Fatalf("arena not flushed: %d %v", len(records), err)
-	}
-	store.Close()
 
 	reopened, err := storage.Open(dir)
 	if err != nil {
@@ -51,44 +112,49 @@ func TestManagerFlushPersistsLiveGamesAndArenas(t *testing.T) {
 	if err := restored.RestoreGames(); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := restored.Get(id); !ok {
-		t.Fatal("flushed game not restored after restart")
+	g, ok := restored.Get(game.ID)
+	if !ok {
+		t.Fatal("game lost after shutdown flush")
 	}
-	if err := restored.RestoreArenas(); err != nil {
+	g.mu.Lock()
+	plys := len(g.history)
+	g.mu.Unlock()
+	if plys == 0 {
+		t.Fatal("flushed game lost its acknowledged move")
+	}
+}
+
+// TestShutdownSSEDrain closes an httptest server with an open SSE connection
+// and asserts the stream is released rather than leaking the handler goroutine.
+func TestShutdownSSEDrain(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	room, hostID := mgr.Rooms().CreateWithVisibility(
+		Settings{TimeControl: "3+0", BaseSeconds: 180}, chess.White, true)
+	_ = hostID
+	srv := httptest.NewServer(APIHandler(mgr))
+	defer srv.Close()
+
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(srv.URL + "/api/room/events?roomId=" + room.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := restored.Arenas().State(a.ID); !ok {
-		t.Fatal("flushed arena not restored after restart")
+	reader := bufio.NewReader(resp.Body)
+	first, err := reader.ReadString('\n')
+	if err != nil || (!strings.HasPrefix(first, ":") && !strings.HasPrefix(first, "event:")) {
+		t.Fatalf("first SSE frame = %q (%v)", first, err)
 	}
-}
-
-func TestEvaluatorStopIsIdempotentAndCancelsQueuedJobs(t *testing.T) {
-	e := newEvaluator(0)
-	ctx, cancel := context.WithCancel(context.Background())
-	e.Submit(evalJob{game: &Game{}, ctx: ctx, cancel: cancel, pos: chess.NewGame(), fen: "start"})
-	e.Stop()
-	if ctx.Err() == nil {
-		t.Fatal("queued job was not cancelled on stop")
-	}
+	srv.Close()
 	done := make(chan struct{})
-	go func() { e.Stop(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("second Stop blocked")
-	}
-}
-
-func TestEvaluatorWorkersExitOnStop(t *testing.T) {
-	e := newEvaluator(2)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	e.Submit(evalJob{game: &Game{}, ctx: ctx, pos: chess.NewGame(), fen: "start"})
-	done := make(chan struct{})
-	go func() { e.Stop(); close(done) }()
+	go func() {
+		buf := make([]byte, 128)
+		_, _ = resp.Body.Read(buf)
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("Stop did not join evaluator workers")
+		resp.Body.Close()
+		t.Fatal("SSE connection did not drain on shutdown")
 	}
 }

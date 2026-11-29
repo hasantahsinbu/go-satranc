@@ -1273,12 +1273,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-73
-- **Task ID / Phase:** V21-73 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-73 / 13 · **Status:** DONE
 - **Title:** Harden graceful shutdown for SSE, evaluator, timers and pending writes.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-01, V21-70
 - **Target files:** `main.go`, `internal/server/evaluator.go`, `internal/server/manager.go`, `internal/server/shutdown_test.go`
 - **Audit findings:** Phase 13 requirement; BE-20
+- **Evidence / Commit:** SOURCE-VERIFIED · `601d568` (AI searches cancelled before evaluator drain, idempotent pool stop, SSE drain on server close, flush/restart test, no late callback moves)
 - **Regression tests first:** SIGTERM with active SSE/evaluator/games drains without goroutine leaks or dropped writes.
 - **Acceptance criteria:** all background workers stop; store flushed; no panics on late callbacks.
 - **Validation commands:** `CGO_ENABLED=0 go test . ./internal/server -run 'TestShutdown' -count=1 -v`
