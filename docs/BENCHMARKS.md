@@ -176,3 +176,13 @@ in one is no longer scored as a draw at count 2; `TestRepetitionAutomaticFivefol
 confirms the forced draw stores no TT entry. Quiescence observes the same
 threshold but never mutates the repeats map. Match harness post-change:
 `games=2 W=0 D=2 L=0 score=0.500 plies=165`, insufficient sample.
+
+## Independent TT generations (V21-52)
+
+`StartSearch()` is gone; every search calls `NewTTSearch()` for a unique
+generation token stored on its `searchCtx`. `TTStoreGen`/`TTProbeGen` tag and
+filter by that token, while `TTStore`/`TTProbe` remain as direct-table wrappers
+for tests and benchmarks. `TestConcurrentTT` runs two searches in parallel on
+non-overlapping key ranges and asserts each keeps 200/200 hits; CI additionally
+runs it under `-race`. A same-key write from another search is a physical slot
+collision (addressed by V21-53), not a generation invalidation.

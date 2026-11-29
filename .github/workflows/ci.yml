@@ -61,9 +61,14 @@ jobs:
         run: make race 2>&1 | tee race-full.log
       - name: Race harness (SUSPECTED concurrency findings)
         run: CGO_ENABLED=1 go test -race ./internal/server -run 'TestRace' -count=1 -v 2>&1 | tee race-harness.log
+      - name: Race harness (concurrent TT generations)
+        run: CGO_ENABLED=1 go test -race ./internal/ai -run 'TestConcurrentTT' -count=1 -v 2>&1 | tee race-tt.log
       - name: Upload race logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: race-logs
-          path: race-*.log
+          path: |
+            race-full.log
+            race-harness.log
+            race-tt.log

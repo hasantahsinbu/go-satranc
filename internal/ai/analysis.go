@@ -42,7 +42,7 @@ func moveUCI(m chess.Move) string {
 // variation. It must be called before the next search bumps the generation.
 // The starting position has already had one move made from the search root,
 // so its repetition count matches the one used when the search stored it.
-func pvFromTT(p *chess.Position, plies int) []string {
+func pvFromTT(p *chess.Position, plies int, gen uint32) []string {
 	out := make([]string, 0, plies)
 	pos := p.Clone()
 	repeats := map[uint64]int{pos.Hash: 1}
@@ -50,7 +50,7 @@ func pvFromTT(p *chess.Position, plies int) []string {
 		if chess.VariantWinner(&pos) != 0 {
 			break
 		}
-		mv, _, _, found := TTProbe(RuleAwareKey(pos.Hash, pos.Halfmove, repeats[pos.Hash]), 0, -INF, INF, 0)
+		mv, _, _, found := TTProbeGen(RuleAwareKey(pos.Hash, pos.Halfmove, repeats[pos.Hash]), 0, -INF, INF, 0, gen)
 		if !found || mv == (chess.Move{}) {
 			break
 		}
@@ -91,8 +91,7 @@ type rootCandidate struct {
 
 // searchMultiPV runs one iterative deepening search and scores every root move
 // at each completed depth, so all returned lines are directly comparable.
-func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int) []rootCandidate {
-	StartSearch()
+func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32) []rootCandidate {
 	root := p.Clone()
 	moves := chess.GenerateLegalMoves(&root)
 	if len(moves) == 0 {
@@ -103,7 +102,7 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 		candidates[i] = rootCandidate{move: m, score: -INF}
 	}
 	repeats := map[uint64]int{root.Hash: 1}
-	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats}
+	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats, gen: gen}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
 	}
@@ -196,7 +195,8 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 		default:
 		}
 	}
-	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV)
+	gen := NewTTSearch()
+	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV, gen)
 	lines := make([]CandidateLine, 0, len(candidates))
 	for _, c := range candidates {
 		if cancel != nil {
@@ -212,7 +212,7 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 			ScoreCp: ev.Centipawns, MateIn: ev.Mate, PV: []string{},
 		}
 		u := chess.MakeMove(&p, c.move)
-		line.PV = pvFromTT(&p, 4)
+		line.PV = pvFromTT(&p, 4, gen)
 		chess.UnmakeMove(&p, c.move, u)
 		lines = append(lines, line)
 	}

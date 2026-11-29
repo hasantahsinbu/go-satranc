@@ -24,7 +24,7 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 // iterativeDeepening is the shared implementation. excluded root moves are
 // skipped so multi-PV analysis can request distinct candidate lines.
 func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int) SearchResult {
-	StartSearch()
+	gen := NewTTSearch()
 	root := pos.Clone()
 	all := chess.GenerateLegalMoves(&root)
 	moves := make([]chess.Move, 0, len(all))
@@ -56,7 +56,7 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	// The root counts as one occurrence. Rule-aware draw thresholds live in
 	// repetitionDraw: a single prior occurrence is not a draw.
 	repeats[root.Hash]++
-	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats}
+	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats, gen: gen}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
 	}
@@ -118,7 +118,7 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 				break
 			}
 		}
-		ttMove, _, _, _ := TTProbe(RuleAwareKey(root.Hash, root.Halfmove, repeats[root.Hash]), depth, -INF, INF, 0)
+		ttMove, _, _, _ := TTProbeGen(RuleAwareKey(root.Hash, root.Halfmove, repeats[root.Hash]), depth, -INF, INF, 0, gen)
 		orderMoves(s, &root, ordered[1:], 0, ttMove)
 
 		alpha, beta := -INF, INF

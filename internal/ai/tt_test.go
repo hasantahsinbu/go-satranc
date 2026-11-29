@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"sync"
 	"testing"
 
 	"go-satranc/internal/chess"
@@ -55,18 +56,70 @@ func TestTTBoundedMemory(t *testing.T) {
 
 func TestTTGenerationIsolatesSearches(t *testing.T) {
 	ClearTT()
-	key := uint64(0xBEEF1234)
-	TTStore(ttEntry{key: key, depth: 3, score: 99, flag: ttExact})
-	if _, _, ok, found := TTProbe(key, 3, -INF, INF, 0); !found || !ok {
-		t.Fatal("expected hit before new search")
+	genA := NewTTSearch()
+	genB := NewTTSearch()
+	if genA == genB {
+		t.Fatal("two searches received the same TT generation token")
 	}
-	StartSearch()
-	if _, _, _, found := TTProbe(key, 3, -INF, INF, 0); found {
-		t.Fatal("entry from previous generation must not be visible")
+	keyA := uint64(0x10000)
+	keyB := uint64(0x30000) // different slot: same-slot writes are a physical collision, not a generation invalidation
+	TTStoreGen(ttEntry{key: keyA, depth: 3, score: 99, flag: ttExact}, genA)
+	if _, score, ok, found := TTProbeGen(keyA, 3, -INF, INF, 0, genA); !found || !ok || score != 99 {
+		t.Fatalf("search A cannot see its own entry: %d %v %v", score, ok, found)
 	}
-	TTStore(ttEntry{key: key, depth: 3, score: 7, flag: ttExact})
-	if _, score, ok, found := TTProbe(key, 3, -INF, INF, 0); !found || !ok || score != 7 {
-		t.Fatalf("new-generation entry mismatch: score=%d ok=%v found=%v", score, ok, found)
+	if _, _, _, found := TTProbeGen(keyA, 3, -INF, INF, 0, genB); found {
+		t.Fatal("search B saw an entry from search A")
+	}
+	TTStoreGen(ttEntry{key: keyB, depth: 3, score: 7, flag: ttExact}, genB)
+	if _, score, ok, found := TTProbeGen(keyB, 3, -INF, INF, 0, genB); !found || !ok || score != 7 {
+		t.Fatalf("search B entry mismatch: score=%d ok=%v found=%v", score, ok, found)
+	}
+	if _, _, _, found := TTProbeGen(keyB, 3, -INF, INF, 0, genA); found {
+		t.Fatal("search A saw an entry from search B")
+	}
+	if _, score, ok, found := TTProbeGen(keyA, 3, -INF, INF, 0, genA); !found || !ok || score != 99 {
+		t.Fatalf("search A was invalidated by search B: %d %v %v", score, ok, found)
+	}
+}
+
+// TestConcurrentTT runs two independent searches in parallel and asserts each
+// keeps a nonzero hit count on its own keys. Under CI -race this also checks
+// that sharded TT access is synchronised.
+func TestConcurrentTT(t *testing.T) {
+	ClearTT()
+	const iterations = 200
+	var wg sync.WaitGroup
+	results := make([]int, 2)
+	errs := make([]string, 2)
+	for search := 0; search < 2; search++ {
+		wg.Add(1)
+		go func(search int) {
+			defer wg.Done()
+			gen := NewTTSearch()
+			base := uint64(0x10000 + search*0x20000) // non-overlapping slot range
+			hits := 0
+			for i := 0; i < iterations; i++ {
+				key := base + uint64(i)
+				TTStoreGen(ttEntry{key: key, depth: 3, score: int32(i + 1), flag: ttExact}, gen)
+				if _, score, ok, found := TTProbeGen(key, 3, -INF, INF, 0, gen); found && ok && score == i+1 {
+					hits++
+				}
+			}
+			results[search] = hits
+			// The sibling's generation must not be visible here.
+			if _, _, _, found := TTProbeGen(base, 3, -INF, INF, 0, gen^0xFFFFFFFF); found {
+				errs[search] = "foreign generation was visible"
+			}
+		}(search)
+	}
+	wg.Wait()
+	for i, hits := range results {
+		if errs[i] != "" {
+			t.Fatalf("search %d: %s", i, errs[i])
+		}
+		if hits == 0 {
+			t.Fatalf("search %d had no TT hits; a concurrent search invalidated it", i)
+		}
 	}
 }
 

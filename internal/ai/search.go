@@ -24,6 +24,7 @@ type searchCtx struct {
 	history  [2][128][128]int32
 	counter  [2][128]chess.Move
 	repeats  map[uint64]int
+	gen      uint32 // this search's TT generation token
 }
 
 func (s *searchCtx) timeUp() bool {
@@ -321,7 +322,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 	}
 
 	key := RuleAwareKey(p.Hash, p.Halfmove, s.repeats[p.Hash])
-	ttMove, ttScore, usable, _ := TTProbe(key, depth, alpha, beta, ply)
+	ttMove, ttScore, usable, _ := TTProbeGen(key, depth, alpha, beta, ply, s.gen)
 	if usable {
 		s.ttHits++
 		return ttScore
@@ -358,7 +359,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 				} else if toStore <= -mateThreshold {
 					toStore -= ply
 				}
-				TTStore(ttEntry{key: key, depth: int8(depth), score: int32(toStore), flag: ttLower, move: chess.Move{}})
+				TTStoreGen(ttEntry{key: key, depth: int8(depth), score: int32(toStore), flag: ttLower, move: chess.Move{}}, s.gen)
 				return beta
 			}
 			// Verification failed: do not trust the null cutoff. Fall through
@@ -429,7 +430,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 	if depthToStore > 127 {
 		depthToStore = 127
 	}
-	TTStore(ttEntry{key: key, depth: int8(depthToStore), score: int32(toStore), flag: uint8(flag), move: bestMove})
+	TTStoreGen(ttEntry{key: key, depth: int8(depthToStore), score: int32(toStore), flag: uint8(flag), move: bestMove}, s.gen)
 	return best
 }
 

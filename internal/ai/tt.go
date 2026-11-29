@@ -68,24 +68,26 @@ func ClearTT() {
 	atomic.StoreUint64(&ttTotalFill, 0)
 }
 
-// StartSearch advances the global TT generation so entries from a prior
-// search are rejected on probe, giving profiles independent caches even when
-// the table is not physically cleared.
-func StartSearch() {
-	incrementGen()
+// NewTTSearch allocates a generation token for one search. Each search keeps
+// its own token, so a concurrent search cannot invalidate its entries: only
+// entries tagged with the same token are visible to a probe. Tokens are cheap
+// integers, so no per-search table is allocated.
+func NewTTSearch() uint32 {
+	return atomic.AddUint32(&ttGen, 1)
 }
 
-func TTStore(entry ttEntry) {
+// TTStoreGen tags an entry with an explicit search generation.
+func TTStoreGen(entry ttEntry, gen uint32) {
 	shard := shardFor(entry.key)
 	shard.mu.Lock()
 	idx := entry.key & ttShardMask
-	entry.gen = atomic.LoadUint32(&ttGen)
+	entry.gen = gen
 	old := shard.entries[idx]
-	if old.key == entry.key && int(old.depth) > int(entry.depth) && old.flag == ttExact && old.gen == entry.gen {
+	if old.key == entry.key && int(old.depth) > int(entry.depth) && old.flag == ttExact && old.gen == gen {
 		shard.mu.Unlock()
 		return
 	}
-	if old.key != entry.key || old.gen != entry.gen {
+	if old.key != entry.key || old.gen != gen {
 		atomic.AddUint64(&shard.fill, 1)
 		atomic.AddUint64(&ttTotalFill, 1)
 	}
@@ -93,13 +95,14 @@ func TTStore(entry ttEntry) {
 	shard.mu.Unlock()
 }
 
-func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool, bool) {
+// TTProbeGen reads only entries belonging to the given search generation.
+func TTProbeGen(key uint64, depth int, alpha, beta, ply int, gen uint32) (chess.Move, int, bool, bool) {
 	shard := shardFor(key)
 	shard.mu.Lock()
 	e := shard.entries[key&ttShardMask]
 	shard.mu.Unlock()
 
-	if e.key != key || e.gen != atomic.LoadUint32(&ttGen) {
+	if e.key != key || e.gen != gen {
 		return chess.Move{}, 0, false, false
 	}
 	move := e.move
@@ -125,6 +128,14 @@ func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool
 		}
 	}
 	return move, 0, false, true
+}
+
+// TTStore and TTProbe are convenience wrappers for direct table users (tests
+// and benchmarks) that have no search token; searches use the Gen variants.
+func TTStore(entry ttEntry) { TTStoreGen(entry, atomic.LoadUint32(&ttGen)) }
+
+func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool, bool) {
+	return TTProbeGen(key, depth, alpha, beta, ply, atomic.LoadUint32(&ttGen))
 }
 
 // TTFill reports the number of occupied slots (one per distinct live key)

@@ -904,12 +904,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-52
-- **Task ID / Phase:** V21-52 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-52 / 10 · **Status:** DONE
 - **Title:** Give each search an independent TT generation.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-41
 - **Target files:** `internal/ai/tt.go`, `internal/ai/search_id.go`, `internal/ai/analysis.go`, `internal/ai/tt_test.go`
 - **Audit findings:** AI-TT-01 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `ebfcd5f` (global StartSearch removed; per-search tokens via NewTTSearch; concurrent test green locally and wired into CI `-race`)
 - **Regression tests first:** two concurrent searches retain nonzero hit counts under CI `-race`.
 - **Acceptance criteria:** no search invalidates another's entries; global `StartSearch` removed or scoped.
 - **Validation commands:** CI `CGO_ENABLED=1 go test -race ./internal/ai -run TestConcurrentTT`; local `CGO_ENABLED=0 go test ./...`

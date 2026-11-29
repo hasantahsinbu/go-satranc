@@ -744,3 +744,4 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 | V21-49 | DONE | SOURCE-VERIFIED | `eda8e48` |
 | V21-50 | DONE | SOURCE-VERIFIED | `75eca5c` |
 | V21-51 | DONE | SOURCE-VERIFIED | `33181ad` |
+| V21-52 | DONE | SOURCE-VERIFIED | `ebfcd5f` |
