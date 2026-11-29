@@ -186,3 +186,16 @@ for tests and benchmarks. `TestConcurrentTT` runs two searches in parallel on
 non-overlapping key ranges and asserts each keeps 200/200 hits; CI additionally
 runs it under `-race`. A same-key write from another search is a physical slot
 collision (addressed by V21-53), not a generation invalidation.
+
+## TT replacement and sizing (V21-53)
+
+`TTStoreGen` now uses depth-preferred replacement: a shallower entry never
+evicts a deeper one in the same generation. Entries carry an explicit
+`occupied` bit so `TTFill`/`TTTotalFill` count real filled slots rather than
+every write. `ConfigureTT(shards, bits)` resizes the table (power-of-two shards
+1–64, 8–22 bits per shard) when no search is running; `TTConfig` and
+`TTMemoryBytes` report the resulting shape and exact byte count. The default
+16×2^18 layout is unchanged, so no profile-dependent correctness change is
+introduced. `TestTTDepthPreferredReplacement`, `TestTTOccupancyAccounting` and
+`TestTTConfigurableSize` cover the policy; match harness stayed
+`games=2 W=0 D=2 L=0 score=0.500 plies=165` (insufficient sample).

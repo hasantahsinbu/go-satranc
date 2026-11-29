@@ -1,8 +1,10 @@
 package ai
 
 import (
+	"fmt"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"go-satranc/internal/chess"
 )
@@ -19,25 +21,74 @@ const (
 )
 
 type ttEntry struct {
-	key   uint64
-	depth int8
-	score int32
-	flag  uint8
-	gen   uint32
-	move  chess.Move
+	key      uint64
+	depth    int8
+	score    int32
+	flag     uint8
+	gen      uint32
+	occupied bool
+	move     chess.Move
 }
 
 type ttShard struct {
 	mu      sync.Mutex
-	entries [ttShardSize]ttEntry
+	entries []ttEntry
 	fill    uint64
 }
 
 var (
-	tt          [ttShards]ttShard
+	ttStore     []ttShard
+	ttBits      = ttShardBits
+	ttEntryMask = uint64(ttShardMask)
 	ttGen       uint32
 	ttTotalFill uint64
+	ttConfigMu  sync.RWMutex
 )
+
+func init() {
+	ttStore = make([]ttShard, ttShards)
+	for i := range ttStore {
+		ttStore[i].entries = make([]ttEntry, ttShardSize)
+	}
+}
+
+// ConfigureTT resizes the shared table. It must be called while no searches
+// are running. Maximum bits are capped so a misconfiguration cannot exhaust
+// memory; the returned byte count is available through TTMemoryBytes.
+func ConfigureTT(shards, bits int) error {
+	if shards < 1 || shards > 64 || shards&(shards-1) != 0 {
+		return fmt.Errorf("tt shards must be a power of two in [1,64], got %d", shards)
+	}
+	if bits < 8 || bits > 22 {
+		return fmt.Errorf("tt bits must be in [8,22], got %d", bits)
+	}
+	ttConfigMu.Lock()
+	defer ttConfigMu.Unlock()
+	store := make([]ttShard, shards)
+	for i := range store {
+		store[i].entries = make([]ttEntry, 1<<bits)
+	}
+	ttStore = store
+	ttBits = bits
+	ttEntryMask = uint64(1<<bits - 1)
+	atomic.AddUint32(&ttGen, 1)
+	atomic.StoreUint64(&ttTotalFill, 0)
+	return nil
+}
+
+// TTConfig reports the current shard count and bits per shard.
+func TTConfig() (int, int) {
+	ttConfigMu.RLock()
+	defer ttConfigMu.RUnlock()
+	return len(ttStore), ttBits
+}
+
+// TTMemoryBytes reports the exact allocated size of the table entries.
+func TTMemoryBytes() uint64 {
+	ttConfigMu.RLock()
+	defer ttConfigMu.RUnlock()
+	return uint64(len(ttStore)) * (1 << ttBits) * uint64(unsafe.Sizeof(ttEntry{}))
+}
 
 // RuleAwareKey mixes position hash with halfmove clock and repetition count so
 // draw scores from a different rule context cannot be reused.
@@ -48,7 +99,7 @@ func RuleAwareKey(hash uint64, halfmove, repetitions int) uint64 {
 }
 
 func shardFor(key uint64) *ttShard {
-	return &tt[key&(ttShards-1)]
+	return &ttStore[key&uint64(len(ttStore)-1)]
 }
 
 func incrementGen() {
@@ -57,13 +108,13 @@ func incrementGen() {
 
 func ClearTT() {
 	incrementGen()
-	for i := range tt {
-		tt[i].mu.Lock()
-		for j := range tt[i].entries {
-			tt[i].entries[j] = ttEntry{}
+	for i := range ttStore {
+		ttStore[i].mu.Lock()
+		for j := range ttStore[i].entries {
+			ttStore[i].entries[j] = ttEntry{}
 		}
-		atomic.StoreUint64(&tt[i].fill, 0)
-		tt[i].mu.Unlock()
+		atomic.StoreUint64(&ttStore[i].fill, 0)
+		ttStore[i].mu.Unlock()
 	}
 	atomic.StoreUint64(&ttTotalFill, 0)
 }
@@ -76,18 +127,22 @@ func NewTTSearch() uint32 {
 	return atomic.AddUint32(&ttGen, 1)
 }
 
-// TTStoreGen tags an entry with an explicit search generation.
+// TTStoreGen tags an entry with an explicit search generation. Replacement is
+// depth-preferred: a shallower entry never evicts a deeper one in the same
+// generation. Occupancy counts real filled slots, so replacing a slot does not
+// inflate the fill counters.
 func TTStoreGen(entry ttEntry, gen uint32) {
 	shard := shardFor(entry.key)
 	shard.mu.Lock()
-	idx := entry.key & ttShardMask
+	idx := entry.key & ttEntryMask
 	entry.gen = gen
+	entry.occupied = true
 	old := shard.entries[idx]
-	if old.key == entry.key && int(old.depth) > int(entry.depth) && old.flag == ttExact && old.gen == gen {
+	if old.occupied && old.gen == gen && int(old.depth) > int(entry.depth) {
 		shard.mu.Unlock()
 		return
 	}
-	if old.key != entry.key || old.gen != gen {
+	if !old.occupied {
 		atomic.AddUint64(&shard.fill, 1)
 		atomic.AddUint64(&ttTotalFill, 1)
 	}
@@ -99,10 +154,10 @@ func TTStoreGen(entry ttEntry, gen uint32) {
 func TTProbeGen(key uint64, depth int, alpha, beta, ply int, gen uint32) (chess.Move, int, bool, bool) {
 	shard := shardFor(key)
 	shard.mu.Lock()
-	e := shard.entries[key&ttShardMask]
+	e := shard.entries[key&ttEntryMask]
 	shard.mu.Unlock()
 
-	if e.key != key || e.gen != gen {
+	if !e.occupied || e.key != key || e.gen != gen {
 		return chess.Move{}, 0, false, false
 	}
 	move := e.move
@@ -138,16 +193,17 @@ func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool
 	return TTProbeGen(key, depth, alpha, beta, ply, atomic.LoadUint32(&ttGen))
 }
 
-// TTFill reports the number of occupied slots (one per distinct live key)
-// across all shards.
+// TTFill reports the number of occupied slots across all shards.
 func TTFill() uint64 {
 	total := uint64(0)
-	for i := range tt {
-		total += atomic.LoadUint64(&tt[i].fill)
+	for i := range ttStore {
+		total += atomic.LoadUint64(&ttStore[i].fill)
 	}
 	return total
 }
 
-func TTGeneration() uint32 {
-	return atomic.LoadUint32(&ttGen)
-}
+// TTTotalFill mirrors TTFill but is maintained incrementally so callers can
+// check accounting consistency without walking every shard.
+func TTTotalFill() uint64 { return atomic.LoadUint64(&ttTotalFill) }
+
+func TTGeneration() uint32 { return atomic.LoadUint32(&ttGen) }

@@ -921,12 +921,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-53
-- **Task ID / Phase:** V21-53 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-53 / 10 · **Status:** DONE
 - **Title:** Improve TT replacement, occupancy accounting and sizing policy.
 - **Priority / Complexity:** Low / Medium
 - **Dependencies:** V21-52
 - **Target files:** `internal/ai/tt.go`, `internal/ai/tt_test.go`
 - **Audit findings:** AI-TT-02, AI-TT-03, AI-TT-04 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `e8524a5` (depth-preferred replacement, real occupancy counters, bounded configurable sizing with measured byte count)
 - **Regression tests first:** deep entry not evicted by a shallow one; occupancy reflects real fills; size configurable.
 - **Acceptance criteria:** memory measured; no profile-dependent correctness change.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestTT' -count=1 -v`; harness

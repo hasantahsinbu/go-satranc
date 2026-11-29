@@ -3,6 +3,7 @@ package ai
 import (
 	"sync"
 	"testing"
+	"unsafe"
 
 	"go-satranc/internal/chess"
 )
@@ -120,6 +121,79 @@ func TestConcurrentTT(t *testing.T) {
 		if hits == 0 {
 			t.Fatalf("search %d had no TT hits; a concurrent search invalidated it", i)
 		}
+	}
+}
+
+// TestTTDepthPreferredReplacement verifies a shallow entry cannot evict a deep
+// one in the same generation, even at the same slot.
+func TestTTDepthPreferredReplacement(t *testing.T) {
+	ClearTT()
+	gen := NewTTSearch()
+	key := uint64(0xDA7A)
+	TTStoreGen(ttEntry{key: key, depth: 6, score: 99, flag: ttExact}, gen)
+	TTStoreGen(ttEntry{key: key, depth: 1, score: 7, flag: ttExact}, gen)
+	if _, score, ok, found := TTProbeGen(key, 6, -INF, INF, 0, gen); !found || !ok || score != 99 {
+		t.Fatalf("deep entry was evicted by a shallow one: %d %v %v", score, ok, found)
+	}
+	// A deeper entry may replace a shallower one.
+	TTStoreGen(ttEntry{key: key, depth: 8, score: 123, flag: ttExact}, gen)
+	if _, score, ok, found := TTProbeGen(key, 8, -INF, INF, 0, gen); !found || !ok || score != 123 {
+		t.Fatalf("deeper entry did not replace shallow one: %d %v %v", score, ok, found)
+	}
+}
+
+// TestTTOccupancyAccounting checks that replacing an occupied slot does not
+// inflate fill counts and that the incremental and walked counters agree.
+func TestTTOccupancyAccounting(t *testing.T) {
+	ClearTT()
+	gen := NewTTSearch()
+	if TTFill() != 0 || TTTotalFill() != 0 {
+		t.Fatalf("TT not empty after clear: %d / %d", TTFill(), TTTotalFill())
+	}
+	TTStoreGen(ttEntry{key: 11, depth: 1, score: 1, flag: ttExact}, gen)
+	if TTFill() != 1 {
+		t.Fatalf("fill after one store = %d, want 1", TTFill())
+	}
+	TTStoreGen(ttEntry{key: 11, depth: 4, score: 2, flag: ttExact}, gen)
+	if TTFill() != 1 {
+		t.Fatalf("replacement inflated occupancy: %d, want 1", TTFill())
+	}
+	TTStoreGen(ttEntry{key: 12, depth: 1, score: 3, flag: ttExact}, gen)
+	if TTFill() != 2 || TTTotalFill() != 2 {
+		t.Fatalf("occupancy mismatch: walked=%d incremental=%d, want 2", TTFill(), TTTotalFill())
+	}
+}
+
+// TestTTConfigurableSize verifies the sizing policy: the table can be resized
+// with a bounded number of bits, the byte count is reported exactly, and
+// store/probe still work after resizing.
+func TestTTConfigurableSize(t *testing.T) {
+	defer func() {
+		if err := ConfigureTT(ttShards, ttShardBits); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	if err := ConfigureTT(4, 12); err != nil {
+		t.Fatal(err)
+	}
+	shards, bits := TTConfig()
+	if shards != 4 || bits != 12 {
+		t.Fatalf("config = %d/%d, want 4/12", shards, bits)
+	}
+	wantBytes := uint64(4) * 4096 * uint64(unsafe.Sizeof(ttEntry{}))
+	if got := TTMemoryBytes(); got != wantBytes {
+		t.Fatalf("memory = %d, want %d", got, wantBytes)
+	}
+	gen := NewTTSearch()
+	TTStoreGen(ttEntry{key: 0x77, depth: 3, score: 55, flag: ttExact}, gen)
+	if _, score, ok, found := TTProbeGen(0x77, 3, -INF, INF, 0, gen); !found || !ok || score != 55 {
+		t.Fatalf("store/probe after resize: %d %v %v", score, ok, found)
+	}
+	if err := ConfigureTT(3, 12); err == nil {
+		t.Fatal("non-power-of-two shard count was accepted")
+	}
+	if err := ConfigureTT(4, 32); err == nil {
+		t.Fatal("out-of-range bit count was accepted")
 	}
 }
 
