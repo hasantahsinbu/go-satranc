@@ -36,5 +36,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
-      - name: Race tests
-        run: make race
+      - name: Race tests (full suite)
+        run: make race 2>&1 | tee race-full.log
+      - name: Race harness (SUSPECTED concurrency findings)
+        run: CGO_ENABLED=1 go test -race ./internal/server -run 'TestRace' -count=1 -v 2>&1 | tee race-harness.log
+      - name: Upload race logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-logs
+          path: race-*.log

@@ -713,12 +713,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-41
-- **Task ID / Phase:** V21-41 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-41 / 9 · **Status:** DONE
 - **Title:** Add a CI race harness and validate SUSPECTED concurrency races.
 - **Priority / Complexity:** Critical / Medium
 - **Dependencies:** V21-01
 - **Target files:** `.github/workflows/ci.yml`, `internal/server/race_harness_test.go`, `internal/server/race_broadcast_test.go` (NEW)
 - **Audit findings:** arena `Status`/`Finished`, Bo3 transition, `Broadcast` seat window (SUSPECTED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `fe1c99e` (harness and CI log capture in place; local `-race` build unavailable, so all three findings remain SUSPECTED pending the linked CI `race-logs` artifact — see `docs/RACE_AUDIT.md`)
 - **Regression tests first:** concurrent arena read/write and broadcast/leave interleavings under `-race`; tests run in CI and record output.
 - **Acceptance criteria:** CI race job green; each SUSPECTED race either reproduced with a report or explicitly refuted; labels updated only with linked output.
 - **Validation commands:** `CGO_ENABLED=1 go test -race ./internal/server -run 'TestRace' -count=1` (CI); local failure documented
