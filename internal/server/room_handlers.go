@@ -460,3 +460,36 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		}
 	}
 }
+
+func handleRoomPremove(w http.ResponseWriter, r *http.Request, mgr *Manager, cancel bool) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	var err error
+	if cancel {
+		err = mgr.Rooms().CancelPremove(req.RoomID, req.ClientID, req.SessionToken)
+	} else {
+		err = mgr.Rooms().QueuePremove(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo)
+	}
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true})
+}
+
+func handleRoomTakeback(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	var req RoomRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	applied, err := mgr.Rooms().RequestTakeback(req.RoomID, req.ClientID, req.SessionToken)
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, RoomResponse{OK: true, Applied: applied})
+}

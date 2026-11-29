@@ -3366,6 +3366,14 @@
     });
   }
   function initSettingsPage(){ applyTheme(); }
+  // FIDE claim controls go through the V21-16 claim endpoint; the server —
+  // not the client — decides whether a claim is valid.
+  async function claimDraw(reason){
+    const id=(APP&&APP.game&&APP.game.id)||(state&&state.id)||'';
+    if(!id) return null;
+    try{ return await api('/api/claim',{gameId:id,reason:reason||'threefold repetition'}); }
+    catch(e){ return null; }
+  }
   window.GS = {
     $: $, api: api, toast: toast, on: on, PAGE: PAGE, APP: APP, CONFIG: CONFIG,
     parseFENBoard: parseFENBoard, makePieceEl: makePieceEl,
@@ -3376,7 +3384,7 @@
     setAccountState: setAccountState, clearAccountState: clearAccountState,
     updateAccountBadge: updateAccountBadge,
     get accountState(){ return accountState; },
-    pgnStartFen: pgnStartFen, showMenu: showMenu,
+    pgnStartFen: pgnStartFen, showMenu: showMenu, claimDraw: claimDraw,
     initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
     initPlayPage: initPlayPage, initTournamentsPage: initTournamentsPage, initArchivePage: initArchivePage,
     syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,

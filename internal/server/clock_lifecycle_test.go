@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +122,177 @@ func TestRoomAbortFreezesClocks(t *testing.T) {
 	room.Game.mu.Unlock()
 	if running || st.Clocks.Running || st.ResultReason != "game aborted" {
 		t.Fatalf("room abort did not freeze clocks: %+v", st)
+	}
+}
+
+// TestClockFischerIncrement verifies the standard increment is credited to the
+// mover after a move, independent of how long they thought.
+func TestClockFischerIncrement(t *testing.T) {
+	g := newGame("fischer", Settings{TimeControl: "3+2", BaseSeconds: 180, IncrementSeconds: 2})
+	g.clock = newClockWithDelay(180, 2, 0, "fischer")
+	before := g.clock.Remaining[colorIndex(g.clock.Active)]
+	g.clock.LastTick = time.Now().Add(-700 * time.Millisecond)
+	g.switchClock()
+	if got := g.clock.Remaining[0] - before; got < 1900*time.Millisecond || got > 2100*time.Millisecond {
+		t.Fatalf("Fischer credit = %v, want about 2s", got)
+	}
+}
+
+// TestClockBronsteinDelay caps the credit at the time actually spent, and at
+// the configured delay — the defining difference from Fischer increment.
+func TestClockBronsteinDelay(t *testing.T) {
+	newBronstein := func(spent time.Duration) time.Duration {
+		g := newGame("bronstein", Settings{TimeControl: "3+0", BaseSeconds: 180, IncrementSeconds: 0,
+			DelaySeconds: 3, DelayType: "bronstein"})
+		g.clock = newClockWithDelay(180, 0, 3, "bronstein")
+		before := g.clock.Remaining[0]
+		g.clock.LastTick = time.Now().Add(-spent)
+		g.switchClock()
+		return g.clock.Remaining[0] - before
+	}
+	short := newBronstein(500 * time.Millisecond)
+	long := newBronstein(5 * time.Second)
+	if short < 400*time.Millisecond || short > 600*time.Millisecond {
+		t.Fatalf("Bronstein credit for 0.5s spent = %v, want ~0.5s", short)
+	}
+	if long < 2900*time.Millisecond || long > 3100*time.Millisecond {
+		t.Fatalf("Bronstein credit for 5s spent = %v, want ~3s delay cap", long)
+	}
+}
+
+func TestPremoveQueueAndCancel(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	room, hostID := mgr.Rooms().CreateWithVisibility(
+		Settings{TimeControl: "3+0", BaseSeconds: 180, Side: "white"}, chess.White, false)
+	guest, err := mgr.Rooms().Join(room.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().Start(room.ID, hostID); err != nil {
+		t.Fatal(err)
+	}
+	// A premove whose target is legal only after the opponent's reply.
+	if err := mgr.Rooms().QueuePremove(room.ID, guest.ID, "", "e7", "e5", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().Move(room.ID, hostID, "e2", "e4", ""); err != nil {
+		t.Fatal(err)
+	}
+	g := room.Game
+	g.mu.Lock()
+	plys := len(g.history)
+	last := chess.Move{}
+	if plys > 0 {
+		last = g.history[plys-1]
+	}
+	g.mu.Unlock()
+	if plys != 2 || last.From != chess.ParseSquare("e7") || last.To != chess.ParseSquare("e5") {
+		t.Fatalf("premove was not auto-played: plies=%d last=%v", plys, last)
+	}
+
+	// Cancelling before the turn removes the queued move.
+	room2, host2 := mgr.Rooms().CreateWithVisibility(
+		Settings{TimeControl: "3+0", BaseSeconds: 180, Side: "white"}, chess.White, false)
+	guest2, _ := mgr.Rooms().Join(room2.ID, "")
+	if err := mgr.Rooms().Start(room2.ID, host2); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().QueuePremove(room2.ID, guest2.ID, "", "e7", "e5", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().CancelPremove(room2.ID, guest2.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().Move(room2.ID, host2, "e2", "e4", ""); err != nil {
+		t.Fatal(err)
+	}
+	g2 := room2.Game
+	g2.mu.Lock()
+	plys2 := len(g2.history)
+	g2.mu.Unlock()
+	if plys2 != 1 {
+		t.Fatalf("cancelled premove still played: plies=%d", plys2)
+	}
+}
+
+func TestTakebackRequiresBothPlayers(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	room, hostID := mgr.Rooms().CreateWithVisibility(
+		Settings{TimeControl: "3+0", BaseSeconds: 180, Side: "white"}, chess.White, false)
+	guest, err := mgr.Rooms().Join(room.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().Start(room.ID, hostID); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Rooms().Move(room.ID, hostID, "e2", "e4", ""); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := mgr.Rooms().RequestTakeback(room.ID, hostID, "")
+	if err != nil || applied {
+		t.Fatalf("single takeback applied: %v %v", applied, err)
+	}
+	g := room.Game
+	g.mu.Lock()
+	afterOne := len(g.history)
+	g.mu.Unlock()
+	if afterOne != 1 {
+		t.Fatalf("single request changed history: %d", afterOne)
+	}
+	applied, err = mgr.Rooms().RequestTakeback(room.ID, guest.ID, "")
+	if err != nil || !applied {
+		t.Fatalf("mutual takeback not applied: %v %v", applied, err)
+	}
+	g.mu.Lock()
+	afterBoth := len(g.history)
+	active := g.clock.Active
+	g.mu.Unlock()
+	if afterBoth != 0 {
+		t.Fatalf("mutual takeback left %d plies", afterBoth)
+	}
+	if active != chess.White {
+		t.Fatalf("takeback did not restore the mover: %v", active)
+	}
+}
+
+func TestGameplayControlEndpoints(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	created := decodeRoomResponse(t, postJSON(t, h, "/api/room/create", `{"side":"white","timeControl":"3+0","baseSeconds":180,"delaySeconds":2,"delayType":"bronstein"}`))
+	joined := decodeRoomResponse(t, postJSON(t, h, "/api/room/join", `{"roomId":"`+created.RoomID+`"}`))
+	started := postJSON(t, h, "/api/room/start", `{"roomId":"`+created.RoomID+`","clientId":"`+created.SeatToken+`"}`)
+	if !strings.Contains(started.Body.String(), `"ok":true`) {
+		t.Fatalf("start: %d %s", started.Code, started.Body.String())
+	}
+	pre := postJSON(t, h, "/api/room/premove",
+		`{"roomId":"`+created.RoomID+`","clientId":"`+joined.ClientID+`","from":"e7","to":"e5"}`)
+	if !strings.Contains(pre.Body.String(), `"ok":true`) {
+		t.Fatalf("premove: %d %s", pre.Code, pre.Body.String())
+	}
+	cancel := postJSON(t, h, "/api/room/premove/cancel",
+		`{"roomId":"`+created.RoomID+`","clientId":"`+joined.ClientID+`"}`)
+	if !strings.Contains(cancel.Body.String(), `"ok":true`) {
+		t.Fatalf("premove cancel: %d %s", cancel.Code, cancel.Body.String())
+	}
+	takeback := postJSON(t, h, "/api/room/takeback",
+		`{"roomId":"`+created.RoomID+`","clientId":"`+created.ClientID+`"}`)
+	if !strings.Contains(takeback.Body.String(), `"ok":true`) {
+		t.Fatalf("takeback: %d %s", takeback.Code, takeback.Body.String())
+	}
+	claim := postJSON(t, h, "/api/claim", `{"gameId":"missing","reason":"threefold repetition"}`)
+	if claim.Code != http.StatusNotFound {
+		t.Fatalf("claim endpoint status = %d, want 404 for missing game", claim.Code)
+	}
+}
+
+func TestClaimControlsUseClaimEndpoint(t *testing.T) {
+	data, err := os.ReadFile("../../web/shared.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	if !strings.Contains(src, "api('/api/claim'") || !strings.Contains(src, "claimDraw: claimDraw") {
+		t.Fatal("claim controls are not wired to the V21-16 claim endpoint")
 	}
 }

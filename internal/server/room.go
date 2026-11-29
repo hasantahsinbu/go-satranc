@@ -33,6 +33,8 @@ type Room struct {
 	IsPublic       bool
 	Spectators     map[string]time.Time
 	DrawOfferedBy  chess.Color
+	Premove        [2]*pendingPremove
+	TakebackAsked  [2]bool
 	Version        uint64
 	Created        time.Time
 	FinishedAt     time.Time
@@ -44,6 +46,12 @@ type Room struct {
 	seriesDraws    int
 	seriesGame     int
 	seriesHost     chess.Color
+}
+
+type pendingPremove struct {
+	From  string
+	To    string
+	Promo string
 }
 
 func touchLocked(room *Room) { room.LastActivityAt = time.Now() }
@@ -397,6 +405,7 @@ func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName,
 	}
 	g.applyMove(*mv)
 	room.DrawOfferedBy = chess.Color(0) // any move implicitly declines an offer
+	m.consumePremoveLocked(room)
 	g.mu.Unlock()
 	room.Version++
 	touchLocked(room)
@@ -404,6 +413,111 @@ func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName,
 	m.finalizeGame(room)
 	m.Broadcast(room, "move")
 	return nil
+}
+
+// QueuePremove records a server-authoritative premove for the seated player.
+// A premove is geometry, not legality: it is consumed automatically when the
+// turn arrives and is discarded if still illegal at that point.
+func (m *RoomManager) QueuePremove(roomID, clientID, token, fromName, toName, promoName string) error {
+	room, ok := m.Get(roomID)
+	if !ok {
+		return errors.New("room not found")
+	}
+	room.mu.Lock()
+	seat := seatOfLocked(room, clientID)
+	if seat == nil || (m.sessions != nil && !m.sessions.AuthorizeSeat(room, clientID, token)) {
+		room.mu.Unlock()
+		return errors.New("seat authorization failed")
+	}
+	if !room.Started {
+		room.mu.Unlock()
+		return errors.New("match has not started")
+	}
+	from, to := chess.ParseSquare(fromName), chess.ParseSquare(toName)
+	if !from.Valid() || !to.Valid() {
+		room.mu.Unlock()
+		return errors.New("invalid squares")
+	}
+	room.Premove[colorIndex(seat.Color)] = &pendingPremove{From: fromName, To: toName, Promo: promoName}
+	room.Version++
+	room.mu.Unlock()
+	m.Broadcast(room, "premove")
+	return nil
+}
+
+func (m *RoomManager) CancelPremove(roomID, clientID, token string) error {
+	room, ok := m.Get(roomID)
+	if !ok {
+		return errors.New("room not found")
+	}
+	room.mu.Lock()
+	seat := seatOfLocked(room, clientID)
+	if seat == nil || (m.sessions != nil && !m.sessions.AuthorizeSeat(room, clientID, token)) {
+		room.mu.Unlock()
+		return errors.New("seat authorization failed")
+	}
+	room.Premove[colorIndex(seat.Color)] = nil
+	room.Version++
+	room.mu.Unlock()
+	m.Broadcast(room, "premove-canceled")
+	return nil
+}
+
+// consumePremoveLocked is called with room.mu and Game.mu held, immediately
+// after a legal move. Multiple queued premoves are consumed one per turn, so
+// cancelling the queue takes effect before the next reply.
+func (m *RoomManager) consumePremoveLocked(room *Room) bool {
+	idx := colorIndex(room.Game.pos.STM)
+	pm := room.Premove[idx]
+	if pm == nil {
+		return false
+	}
+	room.Premove[idx] = nil
+	from, to := chess.ParseSquare(pm.From), chess.ParseSquare(pm.To)
+	if !from.Valid() || !to.Valid() {
+		return false
+	}
+	mv := room.Game.findLegalMove(from, to, promotionPiece(pm.Promo))
+	if mv == nil {
+		return false
+	}
+	room.Game.applyMove(*mv)
+	room.DrawOfferedBy = chess.Color(0)
+	return true
+}
+
+// RequestTakeback records one player's consent. A takeback is applied only
+// when both seats have asked; a single request never changes the game.
+func (m *RoomManager) RequestTakeback(roomID, clientID, token string) (bool, error) {
+	room, ok := m.Get(roomID)
+	if !ok {
+		return false, errors.New("room not found")
+	}
+	room.mu.Lock()
+	seat := seatOfLocked(room, clientID)
+	if seat == nil || (m.sessions != nil && !m.sessions.AuthorizeSeat(room, clientID, token)) {
+		room.mu.Unlock()
+		return false, errors.New("seat authorization failed")
+	}
+	room.TakebackAsked[colorIndex(seat.Color)] = true
+	both := room.TakebackAsked[0] && room.TakebackAsked[1]
+	applied := false
+	if both {
+		room.Game.mu.Lock()
+		applied = room.Game.takebackLocked()
+		room.Game.mu.Unlock()
+		room.TakebackAsked = [2]bool{}
+		room.DrawOfferedBy = chess.Color(0)
+		room.Version++
+	}
+	room.mu.Unlock()
+	if applied {
+		m.finalizeGame(room)
+		m.Broadcast(room, "takeback")
+	} else {
+		m.Broadcast(room, "takeback-requested")
+	}
+	return applied, nil
 }
 
 // Action handles resign, draw offers and multiplayer rematches.

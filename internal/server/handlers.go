@@ -93,6 +93,12 @@ func normalize(s *Settings) {
 	if s.IncrementSeconds < 0 || s.IncrementSeconds > 600 {
 		s.IncrementSeconds = 0
 	}
+	if s.DelaySeconds < 0 || s.DelaySeconds > 30 {
+		s.DelaySeconds = 0
+	}
+	if s.DelayType != "bronstein" {
+		s.DelayType = "fischer"
+	}
 	// Keep a human-readable alias for PGN/logging when the pair matches one.
 	s.TimeControl = "custom"
 	for _, name := range []string{"1+0", "3+0", "3+2", "10+0", "casual"} {
@@ -170,6 +176,12 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleStudyDelete(w, r, mgr)
 		case r.URL.Path == "/api/personalities" && r.Method == http.MethodGet:
 			writeJSON(w, http.StatusOK, PersonalitiesResponse{OK: true, Personalities: Personalities()})
+		case r.URL.Path == "/api/room/premove" && r.Method == http.MethodPost:
+			handleRoomPremove(w, r, mgr, false)
+		case r.URL.Path == "/api/room/premove/cancel" && r.Method == http.MethodPost:
+			handleRoomPremove(w, r, mgr, true)
+		case r.URL.Path == "/api/room/takeback" && r.Method == http.MethodPost:
+			handleRoomTakeback(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:
@@ -304,7 +316,9 @@ func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
 		return
 	}
-	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
+		DelaySeconds: req.DelaySeconds, DelayType: req.DelayType,
+		Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	normalize(&s)
 	if s.FEN != "" {
 		if err := chess.ValidateFEN(s.FEN); err != nil {
@@ -494,7 +508,9 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	g.mu.Lock()
-	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds, Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
+	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
+		DelaySeconds: req.DelaySeconds, DelayType: req.DelayType,
+		Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	if s.FEN == "" {
 		s.FEN = g.Settings.FEN
 	}

@@ -1167,12 +1167,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-67
-- **Task ID / Phase:** V21-67 / 12 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-67 / 12 · **Status:** DONE
 - **Title:** Complete clock and gameplay controls: Fischer/Bronstein, premoves, takebacks, claim draws.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-56, V21-16, V21-04
 - **Target files:** `internal/server/clock.go`, `internal/server/room.go`, `internal/server/game.go`, `web/shared.js`, `internal/server/clock_lifecycle_test.go`
 - **Audit findings:** Phase 12 requirement; AI-TM-01
+- **Evidence / Commit:** SOURCE-VERIFIED · `c961d71` (Fischer/Bronstein credits verified, server-authoritative premove queue with instant cancel, mutual-consent takeback with hash rebuild, claim controls via `/api/claim`)
 - **Regression tests first:** increment/delay math verified; multiple premoves cancel instantly; takeback requires both players; claim controls use V21-16 endpoint.
 - **Acceptance criteria:** server-authoritative timing; visual premove indicators; no client clock authority.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestClock|TestPremove|TestTakeback' -count=1 -v`; `node --check web/shared.js`

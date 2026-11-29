@@ -17,6 +17,8 @@ func colorIndex(c chess.Color) int {
 type Clock struct {
 	Base       time.Duration
 	Increments [2]time.Duration
+	Delays     [2]time.Duration
+	DelayMode  string // "" or "fischer" = add full increment; "bronstein" = refund only time spent up to delay
 	Remaining  [2]time.Duration
 	Active     chess.Color
 	LastTick   time.Time
@@ -39,6 +41,21 @@ func newClockFromSeconds(baseSeconds, incrementSeconds int) Clock {
 		c.Remaining[1] = base
 		c.Running = true
 	}
+	return c
+}
+
+// newClockWithDelay builds a clock with a per-move delay. Bronstein mode
+// credits back only the time actually spent, up to the delay; Fischer mode
+// (the default) credits the full increment after every move.
+func newClockWithDelay(baseSeconds, incrementSeconds, delaySeconds int, mode string) Clock {
+	c := newClockFromSeconds(baseSeconds, incrementSeconds)
+	c.Delays = [2]time.Duration{
+		time.Duration(delaySeconds) * time.Second, time.Duration(delaySeconds) * time.Second,
+	}
+	if mode != "bronstein" {
+		mode = "fischer"
+	}
+	c.DelayMode = mode
 	return c
 }
 
@@ -139,7 +156,14 @@ func (g *Game) abort() {
 func (g *Game) switchClock() {
 	// g.pos.STM has already flipped, so Active still identifies the mover.
 	i := colorIndex(g.clock.Active)
-	if g.clock.Increments[i] > 0 {
+	spent := time.Since(g.clock.LastTick)
+	if g.clock.DelayMode == "bronstein" && g.clock.Delays[i] > 0 {
+		credit := g.clock.Delays[i]
+		if spent < credit {
+			credit = spent
+		}
+		g.clock.Remaining[i] += credit
+	} else if g.clock.Increments[i] > 0 {
 		g.clock.Remaining[i] += g.clock.Increments[i]
 	}
 	g.clock.Active = g.pos.STM

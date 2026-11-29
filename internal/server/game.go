@@ -19,6 +19,8 @@ type Settings struct {
 	TimeControl      string
 	BaseSeconds      int
 	IncrementSeconds int
+	DelaySeconds     int
+	DelayType        string // fischer (default) | bronstein
 	Side             string
 	Difficulty       string
 	FEN              string
@@ -33,6 +35,7 @@ type Game struct {
 	pos             chess.Position
 	initialFEN      string
 	history         []chess.Move
+	undos           []chess.Undo
 	san             []string
 	hashes          map[uint64]int
 	claimableReason string
@@ -162,7 +165,7 @@ func newGame(id string, s Settings) *Game {
 		pos:            pos,
 		initialFEN:     pos.FEN(),
 		hashes:         map[uint64]int{pos.Hash: 1},
-		clock:          newClockFromSeconds(s.BaseSeconds, s.IncrementSeconds),
+		clock:          newClockWithDelay(s.BaseSeconds, s.IncrementSeconds, s.DelaySeconds, s.DelayType),
 		playerColor:    player,
 		level:          ai.GetLevel(s.Difficulty),
 		evalCache:      make(map[uint64]ai.Evaluation),
@@ -179,7 +182,7 @@ func newMultiplayerGame(id string, s Settings, hostColor chess.Color) *Game {
 	g := newGame(id, s)
 	g.playerColor = hostColor
 	g.multiplayer = true
-	g.clock = newClockFromSeconds(s.BaseSeconds, s.IncrementSeconds)
+	g.clock = newClockWithDelay(s.BaseSeconds, s.IncrementSeconds, s.DelaySeconds, s.DelayType)
 	g.clock.Active = g.pos.STM
 	g.clock.Running = false // clocks only start once both players are seated
 	return g
@@ -259,6 +262,7 @@ func (g *Game) reset(s Settings) {
 	g.pos = ng.pos
 	g.initialFEN = ng.initialFEN
 	g.history = ng.history
+	g.undos = ng.undos
 	g.san = ng.san
 	g.hashes = ng.hashes
 	g.clock = ng.clock
@@ -404,7 +408,7 @@ func (g *Game) applyMove(m chess.Move) bool {
 	}
 
 	san := chess.MoveToSAN(&g.pos, m)
-	chess.MakeMove(&g.pos, m)
+	g.undos = append(g.undos, chess.MakeMove(&g.pos, m))
 	g.history = append(g.history, m)
 	g.san = append(g.san, san)
 	g.hashes[g.pos.Hash]++
@@ -504,6 +508,48 @@ func (g *Game) maybeStartAI() {
 		// applyMove already queues a fresh evaluation for the new position;
 		// storing the pre-move score here would mislabel the eval bar.
 	}()
+}
+
+// rebuildHashLedger recomputes the repetition ledger from the initial FEN and
+// the remaining move history. It is used after a takeback so draw claims cannot
+// reuse hashes from undone positions.
+func (g *Game) rebuildHashLedger() {
+	p, err := chess.FromFEN(g.initialFEN)
+	if err != nil {
+		return
+	}
+	g.hashes = map[uint64]int{p.Hash: 1}
+	for _, m := range g.history {
+		u := chess.MakeMove(&p, m)
+		g.hashes[p.Hash]++
+		_ = u
+	}
+}
+
+// takebackLocked undoes the last completed move pair (or a single ply when
+// only one has been played) and clears any terminal result. The caller holds
+// g.mu and must have confirmed both players consented.
+func (g *Game) takebackLocked() bool {
+	if len(g.history) == 0 {
+		return false
+	}
+	plies := 2
+	if len(g.history) == 1 {
+		plies = 1
+	}
+	for i := 0; i < plies; i++ {
+		last := len(g.history) - 1
+		chess.UnmakeMove(&g.pos, g.history[last], g.undos[last])
+		g.history = g.history[:last]
+		g.undos = g.undos[:last]
+		g.san = g.san[:last]
+	}
+	g.rebuildHashLedger()
+	g.result = chess.Result{}
+	g.claimableReason = ""
+	g.clock.Active = g.pos.STM
+	g.clock.LastTick = time.Now()
+	return true
 }
 
 // stateReadOnlyLocked projects state without charging clocks or touching

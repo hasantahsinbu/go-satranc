@@ -11,6 +11,8 @@ type NewGameRequest struct {
 	TimeControl      string `json:"timeControl"`
 	BaseSeconds      int    `json:"baseSeconds"`
 	IncrementSeconds int    `json:"incrementSeconds"`
+	DelaySeconds     int    `json:"delaySeconds"`
+	DelayType        string `json:"delayType"`
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
 	FEN              string `json:"fen"`
@@ -30,6 +32,8 @@ type RematchRequest struct {
 	TimeControl      string `json:"timeControl"`
 	BaseSeconds      int    `json:"baseSeconds"`
 	IncrementSeconds int    `json:"incrementSeconds"`
+	DelaySeconds     int    `json:"delaySeconds"`
+	DelayType        string `json:"delayType"`
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
 	FEN              string `json:"fen"`
@@ -180,6 +184,7 @@ type RoomResponse struct {
 	SeatToken string     `json:"seatToken,omitempty"`
 	InviteURL string     `json:"inviteUrl,omitempty"`
 	MoveCount int        `json:"moveCount,omitempty"`
+	Applied   bool       `json:"applied,omitempty"`
 	State     *RoomState `json:"state,omitempty"`
 }
 
@@ -384,6 +389,8 @@ type StartFromFENRequest struct {
 	Difficulty       string `json:"difficulty"`
 	BaseSeconds      int    `json:"baseSeconds"`
 	IncrementSeconds int    `json:"incrementSeconds"`
+	DelaySeconds     int    `json:"delaySeconds"`
+	DelayType        string `json:"delayType"`
 	IsPublic         bool   `json:"isPublic"`
 	CreateRoom       bool   `json:"createRoom"`
 }
