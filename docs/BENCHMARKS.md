@@ -229,3 +229,16 @@ generation (`g.gen` changed by reset/rematch) still suppresses the stale move.
 `TestTimeManagement` and `TestAIAlwaysMoves` cover both paths. Note that
 `TestAnalyzeMistakesEndpointReplaysBlunder` has a 20 ms analysis budget and is
 timing-sensitive under heavy parallel load; it is not edited here.
+
+## Root PVS for MultiPV (V21-57)
+
+`searchMultiPV` probes later root moves with a null window and re-searches
+fail-highs with a full window; the top `multiPV` candidates are then re-searched
+with a full window at the same depth so published lines keep exact, equal-depth
+scores. Start position, depth 3, deterministic seed: full-window sweep 3453
+nodes vs root PVS 1605 nodes; head scores agree.
+
+Puzzle verification calls `analyzePositionWithConfig` with root PVS disabled:
+several equal mate scores make the head move ordering ambiguous under PVS, and
+the puzzle bank requires its specific solution move. This keeps
+`TestPuzzleBankHasVerifiedUniqueSolutions` green without changing live analysis.

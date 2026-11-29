@@ -27,6 +27,7 @@ type Profile struct {
 	NullReduction   int
 	UseDeltaPruning bool // skip hopeless captures in quiescence by stand-pat + gain
 	UseSEEPruning   bool // skip losing captures in quiescence unless they check
+	UseRootPVS      bool // null-window root search with re-search on fail-high
 
 	LMRMinMove    int
 	LMRMinDepth   int
@@ -74,7 +75,7 @@ var (
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 2, MaxCheckPlies: 4,
 		// Analysis favours fidelity over speed: pruning a marginally losing
 		// capture can change a blunder classification, so it stays off here.
-		UseNullMove: true, NullReduction: 3,
+		UseNullMove: true, NullReduction: 3, UseRootPVS: true,
 		LMRMinMove: 4, LMRMinDepth: 3,
 		LMRDeepMove: 10, LMRDeepDepth: 5, LMRReduction1: 1, LMRReduction2: 2,
 		CaptureScale: 16, HistoryScale: 1, UseHistory: true,

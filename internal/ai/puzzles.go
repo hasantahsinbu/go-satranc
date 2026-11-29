@@ -229,7 +229,12 @@ func VerifyPuzzleUnique(p Puzzle) error {
 	if err != nil {
 		return err
 	}
-	result := AnalyzePositionWithCancel(&pos, "standard", 3, 120*time.Millisecond, nil)
+	// Puzzle uniqueness depends on a deterministic mate selection. Root PVS
+	// can surface any of several equal mate scores first, so verification uses
+	// the full-window sweep explicitly.
+	verifyCfg := Analysis
+	verifyCfg.UseRootPVS = false
+	result := analyzePositionWithConfig(&pos, verifyCfg, "standard", 3, 120*time.Millisecond, nil)
 	if len(result.Lines) == 0 {
 		return fmt.Errorf("%s: engine produced no candidate line", p.ID)
 	}

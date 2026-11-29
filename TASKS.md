@@ -989,12 +989,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-57
-- **Task ID / Phase:** V21-57 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-57 / 10 · **Status:** DONE
 - **Title:** Use root PVS for MultiPV while preserving equal-depth lines.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-20, V21-37
 - **Target files:** `internal/ai/analysis.go`, `internal/ai/analysis_multipv_test.go`
 - **Audit findings:** AI-M-02 (SOURCE-VERIFIED; partial-depth claim REFUTED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `aed5a88` (depth-3 nodes 3453 → 1605; equal-depth full-window re-search of published lines; puzzle verification keeps full-window ordering)
 - **Regression tests first:** lines remain equal-depth and correctly sorted; node count decreases versus full-window sweep.
 - **Acceptance criteria:** no cross-depth score mixing; re-search on fail-high.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestMultiPV' -count=1 -v`; harness

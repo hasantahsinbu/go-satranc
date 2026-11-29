@@ -7,6 +7,45 @@ import (
 	"go-satranc/internal/chess"
 )
 
+// TestMultiPVRootPVSReducesNodes compares the root PVS sweep against the old
+// full-window sweep at the same fixed depth. Lines are still published only
+// after a complete sweep, so scores are equal-depth and sorted.
+func TestMultiPVRootPVSReducesNodes(t *testing.T) {
+	pos, err := chess.FromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(pvs bool) ([]rootCandidate, uint64) {
+		cfg := Analysis
+		cfg.MaxDepth = 3
+		cfg.TimeBudget = 5 * time.Second
+		cfg.UseRootPVS = pvs
+		ClearTT()
+		var nodes uint64
+		lines := searchMultiPV(pos, cfg, time.Now().Add(5*time.Second), nil, 3, NewTTSearch(), &nodes)
+		return lines, nodes
+	}
+	full, fullNodes := run(false)
+	pvs, pvsNodes := run(true)
+	t.Logf("full-window nodes=%d root-PVS nodes=%d", fullNodes, pvsNodes)
+	if pvsNodes >= fullNodes {
+		t.Fatalf("root PVS did not reduce nodes: %d >= %d", pvsNodes, fullNodes)
+	}
+	if len(pvs) < 2 || len(full) < 2 {
+		t.Fatalf("too few candidates: pvs=%d full=%d", len(pvs), len(full))
+	}
+	for i := 1; i < len(pvs); i++ {
+		if pvs[i-1].score < pvs[i].score {
+			t.Fatalf("PVS lines not sorted: %+v", pvs)
+		}
+	}
+	// The head score must agree with the full-window control: a null-window
+	// probe never contaminates the best line's exact score.
+	if full[0].score != pvs[0].score {
+		t.Fatalf("head score changed: full=%d pvs=%d", full[0].score, pvs[0].score)
+	}
+}
+
 func TestAnalyzePositionMultiPV(t *testing.T) {
 	p := chess.NewGame()
 	for _, n := range []int{1, 2, 3} {

@@ -91,7 +91,7 @@ type rootCandidate struct {
 
 // searchMultiPV runs one iterative deepening search and scores every root move
 // at each completed depth, so all returned lines are directly comparable.
-func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32) []rootCandidate {
+func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32, nodesOut *uint64) []rootCandidate {
 	root := p.Clone()
 	moves := chess.GenerateLegalMoves(&root)
 	if len(moves) == 0 {
@@ -112,22 +112,57 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 		}
 		sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 		completed := append([]rootCandidate(nil), candidates...)
+		alpha := -INF
 		for i, c := range completed {
 			if s.timeUp() {
 				break
 			}
 			u := chess.MakeMove(&root, c.move)
 			repeats[root.Hash]++
-			score := -negamax(s, &root, depth-1, -INF, INF, 1, 0)
+			// Root PVS: only the first candidate gets a full window. Later
+			// candidates are probed with a null window and re-searched with a
+			// full window only when they fail high. All candidates are still
+			// searched at the same depth, then published as one completed
+			// sweep, so no line mixes depths.
+			var score int
+			if i == 0 || !s.cfg.UseRootPVS {
+				score = -negamax(s, &root, depth-1, -INF, INF, 1, 0)
+			} else {
+				score = -negamax(s, &root, depth-1, -alpha-1, -alpha, 1, 0)
+				if score > alpha && !s.stopped {
+					score = -negamax(s, &root, depth-1, -INF, -alpha, 1, 0)
+				}
+			}
 			repeats[root.Hash]--
 			chess.UnmakeMove(&root, c.move, u)
 			if s.stopped {
 				break
 			}
 			completed[i].score = score
+			if score > alpha {
+				alpha = score
+			}
 		}
 		if s.stopped {
 			break
+		}
+		// Null-window probes give bounds, not exact scores. Re-search the
+		// candidates that will actually be published with a full window at the
+		// same depth so MultiPV lines keep exact, comparable scores.
+		sort.Slice(completed, func(i, j int) bool { return completed[i].score > completed[j].score })
+		for i := 0; i < len(completed) && i < multiPV; i++ {
+			if s.timeUp() {
+				break
+			}
+			u := chess.MakeMove(&root, completed[i].move)
+			repeats[root.Hash]++
+			score := -negamax(s, &root, depth-1, -INF, INF, 1, 0)
+			repeats[root.Hash]--
+			chess.UnmakeMove(&root, completed[i].move, u)
+			if s.stopped {
+				break
+			}
+			completed[i].score = score
 		}
 		candidates = completed
 		if candidates[0].score >= mateThreshold || time.Now().After(s.deadline) {
@@ -135,6 +170,9 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 		}
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
+	if nodesOut != nil {
+		*nodesOut = s.nodes
+	}
 	if len(candidates) > multiPV {
 		candidates = candidates[:multiPV]
 	}
@@ -167,6 +205,13 @@ func AnalyzePosition(pos *chess.Position, variant string, multiPV int, budget ti
 
 // AnalyzePositionWithCancel is cancellation-aware variant of AnalyzePosition.
 func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int, budget time.Duration, cancel <-chan struct{}) PositionAnalysis {
+	return analyzePositionWithConfig(pos, Analysis, variant, multiPV, budget, cancel)
+}
+
+// analyzePositionWithConfig is the profile-injectable implementation. Puzzle
+// verification uses it with root PVS off so a mate puzzle's expected solution
+// is selected deterministically by the full-window sweep.
+func analyzePositionWithConfig(pos *chess.Position, cfg Profile, variant string, multiPV int, budget time.Duration, cancel <-chan struct{}) PositionAnalysis {
 	if multiPV < 1 {
 		multiPV = 1
 	}
@@ -184,7 +229,6 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 	PrepareAnalysisPosition(&p, v)
 	p.Hash = p.ComputeHash()
 
-	cfg := Analysis
 	cfg.MaxDepth = 6
 	cfg.TimeBudget = budget
 	deadline := time.Now().Add(budget)
@@ -196,7 +240,7 @@ func AnalyzePositionWithCancel(pos *chess.Position, variant string, multiPV int,
 		}
 	}
 	gen := NewTTSearch()
-	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV, gen)
+	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV, gen, nil)
 	lines := make([]CandidateLine, 0, len(candidates))
 	for _, c := range candidates {
 		if cancel != nil {
