@@ -76,3 +76,43 @@ Interpretation:
 - Twenty independent IPs each completed a full 30-request burst without a false positive; a single credential spread across ten IPs was capped at 30 with 10 rejections.
 - Normal endpoints accepted 35/35 requests in the same window, confirming the strict/normal budget split.
 - Limiter lock cost under 8-way parallel contention: 1914 ns/op, 64 B/op, 2 allocs/op (200 iterations; small sample, indicative only).
+
+## Reproducible gate baseline (V21-45)
+
+Recorded: 2026-11-29 (UTC). Commit: current v2.1 working tree.
+
+Command (identical locally and in CI via `make bench`):
+
+```text
+CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...
+```
+
+Environment recorded with every run:
+
+```text
+go: go version go1.26.8 linux/arm64
+node: v22.22.1
+platform: Linux 6.17.0-PRoot-Distro aarch64
+cpus: 4 (local) / GitHub ubuntu-latest (CI; recorded in bench-metadata.txt)
+```
+
+The CI job writes `bench-metadata.txt` (date, commit, toolchain, platform, CPU
+count, exact command) and `bench-results.log`, uploads both as the
+`bench-baseline` artifact, and runs `scripts/bench_gate.sh` on the log. Because
+CI hardware differs from the recording machine, the gate checks only for an
+order-of-magnitude regression (factor 20) on the two tracked microbenchmarks;
+exact numbers below are the *baseline*, not an assertion.
+
+Tracked microbenchmarks (ns/op measured with the command above):
+
+| Benchmark | Package | ns/op | B/op | allocs/op |
+|---|---|---:|---:|---:|
+| `BenchmarkTTProbeStore-4` | `internal/ai` | 194.8 | 0 | 0 |
+| `BenchmarkFromFEN-4` | `internal/chess` | 3825 | 195 | 13 |
+
+These two values were measured at the V21-45 checkpoint with
+`-benchtime=100x` (`-run '^$'` to skip unrelated tests) on the environment
+above; the older 8-CPU numbers in the first table (57.15 ns/op, 1691 ns/op) are
+retained as historical context and illustrate why the gate compares only
+relative order of magnitude. The script defaults mirror the new values and the
+CI threshold is `baseline × 20`.

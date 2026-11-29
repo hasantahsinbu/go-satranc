@@ -781,12 +781,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-45
-- **Task ID / Phase:** V21-45 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-45 / 9 · **Status:** DONE
 - **Title:** Record a reproducible benchmark baseline gate.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** none
 - **Target files:** `.github/workflows/ci.yml`, `docs/BENCHMARKS.md`, `Makefile`
 - **Audit findings:** Section 12 baseline
+- **Evidence / Commit:** SOURCE-VERIFIED · `caa0ca9` (baseline ns/op measured locally at 100x; CI records metadata/results as an artifact and gate checks relative regression only)
 - **Regression tests first:** CI benchmark job with fixed `-benchtime` and recorded machine metadata; threshold check on TT probe and FEN parse.
 - **Acceptance criteria:** command and environment recorded with every result; no invented numbers.
 - **Validation commands:** `CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...`
