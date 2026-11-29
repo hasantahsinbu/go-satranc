@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +127,83 @@ func TestBackgroundWorkersStopOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("background workers did not stop after context cancellation")
+	}
+}
+
+// TestE2E drives a real loopback HTTP server backed by an isolated temporary
+// data directory. It never touches the production data dir or the checked-in
+// binary, and it proves the page shell, config, game creation and state read
+// work together end to end.
+func TestE2E(t *testing.T) {
+	dir := t.TempDir()
+	if !strings.HasPrefix(dir, os.TempDir()) {
+		t.Fatalf("E2E data dir %q is not isolated under %q", dir, os.TempDir())
+	}
+	store, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	mgr := server.NewManagerWithConfig("internal", "")
+	mgr.SetStore(store)
+	srv := httptest.NewServer(newHandler(mgr, webFS))
+	defer srv.Close()
+	client := srv.Client()
+
+	get := func(path string) (int, string) {
+		t.Helper()
+		resp, err := client.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(body)
+	}
+
+	if code, body := get("/"); code != http.StatusOK || !strings.Contains(body, "sharedShell") {
+		t.Fatalf("GET / -> %d (shell missing: %v)", code, !strings.Contains(body, "sharedShell"))
+	}
+	if code, _ := get("/healthz"); code != http.StatusOK {
+		t.Fatalf("GET /healthz -> %d", code)
+	}
+	if code, body := get("/api/config"); code != http.StatusOK || !strings.Contains(body, "transportMode") {
+		t.Fatalf("GET /api/config -> %d %s", code, body)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/new",
+		bytes.NewBufferString(`{"timeControl":"unlimited","side":"white","difficulty":"easy"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/new -> %d %s", resp.StatusCode, created)
+	}
+	var game server.GameResponse
+	if err := json.Unmarshal(created, &game); err != nil || !game.OK || game.ID == "" {
+		t.Fatalf("bad game response: %v %s", err, created)
+	}
+
+	if code, body := get("/api/state?gameId=" + game.ID); code != http.StatusOK ||
+		!strings.Contains(body, `"ok":true`) {
+		t.Fatalf("GET /api/state -> %d %s", code, body)
+	}
+	if code, body := get("/api/pgn?gameId=" + game.ID); code != http.StatusOK ||
+		!strings.Contains(body, "pgn") {
+		t.Fatalf("GET /api/pgn -> %d %s", code, body)
 	}
 }
 

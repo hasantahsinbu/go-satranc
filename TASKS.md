@@ -730,12 +730,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-42
-- **Task ID / Phase:** V21-42 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-42 / 9 · **Status:** DONE
 - **Title:** Add stdlib-only frontend VM tests and isolated end-to-end flows.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-32
 - **Target files:** `scripts/logout_dom_smoke.js`, `scripts/page_smoke.js` (NEW), `scripts/pgn_roundtrip.js` (NEW), `main_test.go`
 - **Audit findings:** FE-01, FE-05, FE-06; browser checks UNVERIFIED
+- **Evidence / Commit:** SOURCE-VERIFIED · `752971a`
 - **Regression tests first:** fake-DOM smoke loads every page controller; logout BroadcastChannel/storage-event fallback tested in a VM.
 - **Acceptance criteria:** no permanent external JS runtime dependency; isolated loopback server with temporary data dir; no production data used.
 - **Validation commands:** `node scripts/page_smoke.js`; `node scripts/logout_dom_smoke.js`; `CGO_ENABLED=0 go test . -run TestE2E -count=1 -v`

@@ -1,0 +1,73 @@
+// stdlib-only VM smoke test: every page controller must register a callable
+// GSPages entry and survive being invoked with a minimal fake DOM.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+const root = path.resolve(__dirname, '..');
+const pagesDir = path.join(root, 'web', 'pages');
+const expected = [
+  'play', 'analysis', 'puzzles', 'endgame', 'tournaments',
+  'editor', 'archive', 'account', 'settings',
+];
+
+const initNames = {
+  play: 'initPlayPage', analysis: 'initAnalysisPage', puzzles: 'initPuzzlesPage',
+  endgame: 'initEndgamePage', tournaments: 'initTournamentsPage', editor: 'initEditorPage',
+  archive: 'initArchivePage', account: 'initAccountPage', settings: 'initSettingsPage',
+};
+
+const files = fs.readdirSync(pagesDir).filter(f => f.endsWith('.js')).sort();
+assert.deepEqual(files.map(f => path.basename(f, '.js')).sort(), expected.slice().sort(),
+  'page controller set changed');
+
+function makeElement(id) {
+  return {
+    id, hidden: false, textContent: '', innerHTML: '', value: '', style: {}, children: [],
+    addEventListener() {}, appendChild() {}, append() {}, setAttribute() {},
+    querySelector() { return null; }, querySelectorAll() { return []; },
+    classList: { add() {}, remove() {}, toggle() {} },
+  };
+}
+
+for (const page of expected) {
+  const listeners = {};
+  const elements = new Map();
+  const GS = {};
+  for (const name of Object.values(initNames)) GS[name] = () => undefined;
+  const window = {
+    GS, location: { href: '/' },
+    addEventListener(type, fn) { listeners[type] = fn; },
+    dispatchEvent() { return true; },
+  };
+  window.window = window;
+  const document = {
+    body: { dataset: { page } },
+    getElementById(id) { if (!elements.has(id)) elements.set(id, makeElement(id)); return elements.get(id); },
+    querySelector() { return null; }, querySelectorAll() { return []; },
+    createElement: () => makeElement('dynamic'),
+  };
+  const sandbox = {
+    window, document, console, setTimeout, clearTimeout,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    indexedDB: undefined, navigator: {},
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  const shell = fs.readFileSync(path.join(root, 'web', 'shared-shell.js'), 'utf8');
+  vm.runInContext(shell, sandbox, { filename: 'web/shared-shell.js' });
+  const shellHost = elements.get('sharedShell');
+  assert.ok(shellHost && shellHost.innerHTML.includes('topNav'), `${page}: shell not rendered`);
+
+  const file = path.join(pagesDir, page + '.js');
+  vm.runInContext(fs.readFileSync(file, 'utf8'), sandbox, { filename: 'web/pages/' + page + '.js' });
+
+  const registry = window.GSPages;
+  assert.ok(registry && typeof registry[page] === 'function', `${page}: no GSPages.${page} registered`);
+  assert.doesNotThrow(() => registry[page](), `${page}: controller threw when invoked`);
+}
+
+console.log('page smoke: PASS (' + expected.length + ' controllers)');

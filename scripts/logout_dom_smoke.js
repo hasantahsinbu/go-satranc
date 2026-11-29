@@ -116,3 +116,71 @@ vm.runInContext(fs.readFileSync(path.join(root,'web/account.js'),'utf8'),sandbox
 
   console.log('logout DOM smoke: PASS');
 })().catch(err=>{ console.error('logout DOM smoke: FAIL',err.message); process.exit(1); });
+
+// Cross-tab invalidation is wired in web/shared.js: BroadcastChannel is the
+// fast path and the localStorage 'storage' event is the fallback. Run the real
+// wiring block in a VM to prove both paths call clearAccountState.
+{
+  const shared=fs.readFileSync(path.join(root,'web/shared.js'),'utf8');
+  const start=shared.indexOf('  // A logout on any tab');
+  const end=shared.indexOf("  window.addEventListener('gsaccount:changed'",start);
+  assert(start>=0&&end>start,'cross-tab logout wiring not found in web/shared.js');
+  const wiring=shared.slice(start,end);
+  const prelude=`
+    let accountState={user:{username:'tester'},ratings:[]};
+    function updateAccountBadge(){}
+    function $(id){ return elements[id]||(elements[id]={id,hidden:false,textContent:'',style:{}}); }
+    function clearAccountState(){
+      accountState={user:null,ratings:[]};
+      if(window.GS){ window.GS.user=null; window.GS.session=null; }
+      updateAccountBadge(null);
+      const lobby=$('accountRatingLobby'); if(lobby){ lobby.hidden=true; lobby.textContent=''; }
+      const bottom=$('accountRatingBottom'); if(bottom) bottom.textContent='';
+    }
+  `;
+
+  function runWiring(withChannel){
+    const elements={};
+    const handlers={};
+    const posted=[];
+    const window={
+      GS:{user:{username:'tester'},session:'s1'},
+      addEventListener(type,fn){ (handlers[type]=handlers[type]||[]).push(fn); },
+    };
+    const channel={
+      addEventListener(type,fn){ handlers['channel:'+type]=fn; },
+      postMessage(data){ posted.push(data); if(handlers['channel:message']) handlers['channel:message']({data}); },
+      close(){}
+    };
+    const sandbox={
+      window, elements,
+      BroadcastChannel: withChannel?function(name){ assert.strictEqual(name,'go-satranc-auth'); return channel; }:undefined,
+    };
+    sandbox.globalThis=sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(prelude+wiring+'\nstate=()=>accountState;',sandbox);
+    return {state:sandbox.state,handlers,posted,window,channel};
+  }
+
+  const fast=runWiring(true);
+  assert.strictEqual(typeof fast.handlers['channel:message'],'function','BroadcastChannel listener not installed');
+  assert.strictEqual(typeof fast.handlers.storage[0],'function','storage fallback listener not installed');
+  assert.strictEqual(fast.state().user.username,'tester');
+  fast.channel.postMessage({type:'logout'});
+  assert.strictEqual(fast.state().user,null,'BroadcastChannel logout did not clear account state');
+  assert.strictEqual(fast.window.GS.session,null,'BroadcastChannel logout did not clear the session');
+  assert.deepStrictEqual(fast.posted,[{type:'logout'}],'logout message was not posted');
+
+  const fallback=runWiring(true);
+  fallback.handlers.storage[0]({key:'go-satranc-logout'});
+  assert.strictEqual(fallback.state().user,null,'storage-event logout did not clear account state');
+  fallback.handlers.storage[0]({key:'unrelated'});
+  assert.strictEqual(fallback.state().user,null,'unrelated storage key must not restore state');
+
+  const noChannel=runWiring(false);
+  assert.strictEqual(typeof noChannel.handlers.storage[0],'function','storage fallback missing without BroadcastChannel');
+  noChannel.handlers.storage[0]({key:'go-satranc-logout'});
+  assert.strictEqual(noChannel.state().user,null,'storage fallback failed without BroadcastChannel');
+
+  console.log('logout cross-tab fallback smoke: PASS');
+}
