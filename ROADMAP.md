@@ -766,3 +766,8 @@ Tasks are recorded here as they complete. Status/Evidence/Commit mirror the per-
 | V21-73 | DONE | SOURCE-VERIFIED | `601d568` |
 | V21-74 | DONE | SOURCE-VERIFIED | `279f00a` |
 | V21-75 | DONE | SOURCE-VERIFIED | `b2f862f` |
+| V21-76 | DONE | SOURCE-VERIFIED | `dabc1ee` |
+
+## v2.1 release note
+
+All Phase 8–13 tasks V21-01 through V21-76 are recorded `DONE`. The annotated `v2.1.0` tag was created locally in V21-76; `v2.1.0-rollback` marks the pre-release commit. Gates and evidence are in `docs/RELEASE_CHECKLIST.md`. No remote push was performed.

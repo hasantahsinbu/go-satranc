@@ -50,7 +50,7 @@ jobs:
             echo "node: $(node --version)"
             echo "platform: $(uname -srm)"
             echo "cpus: $(getconf _NPROCESSORS_ONLN)"
-            echo "command: make bench (CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...)"
+            echo "command: make bench (CGO_ENABLED=0 go test -run '^\$' -bench=. -benchmem -benchtime=100x ./...)"
           } | tee bench-metadata.txt
       - name: Benchmarks
         run: make bench 2>&1 | tee bench-results.log

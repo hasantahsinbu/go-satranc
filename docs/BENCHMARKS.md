@@ -84,7 +84,7 @@ Recorded: 2026-11-29 (UTC). Commit: current v2.1 working tree.
 Command (identical locally and in CI via `make bench`):
 
 ```text
-CGO_ENABLED=0 go test -bench=. -benchmem -benchtime=100x ./...
+CGO_ENABLED=0 go test -run '^$' -bench=. -benchmem -benchtime=100x ./...
 ```
 
 Environment recorded with every run:
@@ -111,7 +111,7 @@ Tracked microbenchmarks (ns/op measured with the command above):
 | `BenchmarkFromFEN-4` | `internal/chess` | 3825 | 195 | 13 |
 
 These two values were measured at the V21-45 checkpoint with
-`-benchtime=100x` (`-run '^$'` to skip unrelated tests) on the environment
+`-benchtime=100x` with `-run '^$'` so tests cannot compete for CPU on the environment
 above; the older 8-CPU numbers in the first table (57.15 ns/op, 1691 ns/op) are
 retained as historical context and illustrate why the gate compares only
 relative order of magnitude. The script defaults mirror the new values and the

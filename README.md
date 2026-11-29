@@ -8,10 +8,12 @@ A standard-library-only Go chess platform with an independently written engine, 
 - **Variants:** Standard, Chess960 (SP-ID 0–959), Three-Check, King of the Hill and Atomic, each with variant-aware terminal rules.
 - **Engine:** iterative deepening alpha-beta with transposition table, PVS, aspiration windows, null-move pruning, LMR, quiescence with SEE, killers/history, MultiPV and tapered evaluation. No external engine dependency.
 - **Play:** local games against the AI, public/private rooms with seat tokens, reconnect, spectators, chat, reactions, gifts, best-of-3/5 series and SSE realtime sync (optional Ably transport).
-- **Tournaments:** arena and true round-robin scheduling (circle method), leaderboards, streaks, host controls, server-enforced berserk eligibility.
+- **Tournaments:** arena, true round-robin (circle method) and Swiss (ADR-TOURNEY-001) with Sonneborn–Berger/Buchholz tiebreaks, crosstable, byes and forfeits; leaderboards, streaks, host controls, server-enforced berserk eligibility.
 - **Analysis and training:** MultiPV arrows, evaluation graph with ply jump, branching move tree with NAGs and comments, move classification v2, opening explorer, replayable mistakes queue, engine-verified puzzle bank and variant-aware endgame drills.
-- **Accounts and ratings:** PBKDF2-HMAC-SHA256 password hashes, server-issued sessions, per-variant Glicko-2 ratings exposed via API and shown in the UI; guest play remains fully supported.
-- **Operations:** JSONL append-only storage with atomic snapshots, graceful signal shutdown with durable flush, security headers/CSP, global rate limiting, redacted structured logs, `/healthz` and `/api/metrics`.
+- **Training and study:** server-persisted opening repertoires with PGN branches, SM-2 rehearsal with gated hints, verified tactical motif tags with Turkish terminology, puzzle rating/streak progression, and multi-chapter studies with NAGs, arrows, comments and read-only share links.
+- **Bots:** six independently configured personalities (Aggressive Gambiteer, Solid Positional, Tactical Hunter, Endgame Specialist, Fast Blitz, Adaptive Rating-Based) with clock-aware budgets and an always-move fallback.
+- **Accounts and ratings:** PBKDF2-HMAC-SHA256 password hashes, server-issued sessions, per-variant Glicko-2 ratings exposed via API and shown in the UI; guest play remains fully supported. Authenticated PGN/repertoire/analysis export and sample-labelled player analytics.
+- **Operations:** JSONL append-only storage with atomic snapshots and crash-safe compaction, verified backup/restore, graceful signal shutdown with durable flush, security headers/CSP, global rate limiting, redacted structured logs with a hash-chained audit log, `/healthz` and `/api/metrics`.
 
 ## Architecture
 
@@ -44,8 +46,11 @@ Or: `make build`. The compiled `./satranc` is ignored by Git but kept locally fo
 ## Test
 
 ```sh
-make check          # go test, go vet, node --check, build
-make ci             # check + race + benchmarks (race needs cgo headers)
+make check          # go test, go vet, node --check, static DOM/asset audit, build
+make cover          # full suite + coverage floors from docs/COVERAGE.md
+make sse-live       # all three SSE endpoints through the real wrapped server
+make observability  # request counters + log redaction
+make ci             # all of the above + race + benchmarks
 CGO_ENABLED=0 go test ./...
 go vet ./...
 node --check web/shared.js   # or any other JS file
@@ -69,7 +74,9 @@ Environment variables:
 | `TRANSPORT_MODE` | `internal` (default) or `ably` realtime transport |
 | `ABLY_API_KEY` | Optional server-side Ably key for the transport mirror |
 
-Pages: `/` (play), `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`, `/endgame`.
+Pages: `/` (play), `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`, `/endgame`, `/account`. The export controller (`web/pages/export.js`) is exposed through the authenticated `/api/export` endpoint.
+
+Additional endpoints: `/api/export?format=json|pgn`, `/api/analytics`, `/api/repertoire` (+ `/import`, `/export`, `/delete`, `/review`, `/hint`), `/api/tactics/motifs`, `/api/tactics/puzzles`, `/api/tactics/result`, `/api/tactics/progress`, `/api/study` (+ `/share`, `/shared`, `/delete`), `/api/personalities`, `/api/claim`.
 
 Operations endpoints:
 
@@ -77,4 +84,11 @@ Operations endpoints:
 - `GET /api/metrics` — uptime, active games/rooms/arenas and request/status counters.
 - `GET /assets-manifest.json` — hash of embedded assets used for service-worker versioning.
 
-SIGINT/SIGTERM triggers an orderly drain: HTTP requests finish, background tickers and evaluator workers stop, and all live games and tournaments are flushed to storage before exit.
+SIGINT/SIGTERM triggers an orderly drain: HTTP requests (including SSE) finish, in-flight engine searches are cancelled, background tickers and evaluator workers stop, and all live games and tournaments are flushed and compacted before exit.
+
+## Release 2.1.0
+
+`v2.1.0` is an annotated local tag created in the V21-76 release task after the
+dependency closure V21-01…V21-75. See `docs/RELEASE_CHECKLIST.md` for the gate
+list, rollback tag and verification evidence. No remote push is performed by
+the release task.
