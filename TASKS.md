@@ -938,12 +938,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-54
-- **Task ID / Phase:** V21-54 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-54 / 10 · **Status:** DONE
 - **Title:** Use variant terminal scores in search and bound Three-Check eval cost.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-19
 - **Target files:** `internal/ai/search.go`, `internal/ai/search_id.go`, `internal/ai/evaluate.go`, `internal/ai/variant_terminal_test.go`
 - **Audit findings:** AI-S-05, AI-S-09, AI-E-04 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `3cf9dc9` (single-move shortcut uses variantTerminalScore; Three-Check leaf bounded to 8 scanned moves / 4 allocs/op recorded in `docs/BENCHMARKS.md`)
 - **Regression tests first:** KOTH/Atomic sole winning move scored decisive; q-leaf allocations bounded.
 - **Acceptance criteria:** no standard-chess behavior change; node/alloc benchmark recorded.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestVariantTerminal|TestThreeCheckEval' -count=1 -v`; harness

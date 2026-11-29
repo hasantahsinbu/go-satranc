@@ -37,13 +37,16 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		return SearchResult{}
 	}
 	if len(moves) == 1 {
-		score := Evaluate(&root)
+		var score int
 		u := chess.MakeMove(&root, moves[0])
-		if chess.InCheck(&root) && root.NoLegalMoves() {
+		if terminalScore, terminal := variantTerminalScore(&root, 1); terminal {
+			// After the move it is the opponent's turn, so a terminal score
+			// must be negated back into the original mover's perspective.
+			score = -terminalScore
+		} else if chess.InCheck(&root) && root.NoLegalMoves() {
 			score = MATE - 1
-		}
-		if w := chess.ThreeCheckResult(&root); w != 0 && w == root.STM.Opponent() {
-			score = MATE - 1
+		} else {
+			score = Evaluate(&root)
 		}
 		chess.UnmakeMove(&root, moves[0], u)
 		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}

@@ -199,3 +199,17 @@ every write. `ConfigureTT(shards, bits)` resizes the table (power-of-two shards
 introduced. `TestTTDepthPreferredReplacement`, `TestTTOccupancyAccounting` and
 `TestTTConfigurableSize` cover the policy; match harness stayed
 `games=2 W=0 D=2 L=0 score=0.500 plies=165` (insufficient sample).
+
+## Variant terminals and Three-Check leaf cost (V21-54)
+
+The single-legal-move shortcut now uses `variantTerminalScore` (with the
+perspective negated back to the original mover) instead of checking only
+Three-Check; `TestKOTHSearchWithBareKingsSeeksCenter` and
+`TestVariantTerminalScoring` cover KOTH/Three-Check decisiveness.
+
+Three-Check leaf eval (`evaluateForSearch` on
+`r3k2r/ppp2ppp/2n2n2/3pp3/8/2N2N2/PPP2PPP/R3K2R b KQkq - 0 8 +0+0`,
+Analysis profile, `testing.AllocsPerRun(200)`): **4 allocs/op**, score 417.
+The checking-potential scan is capped at `maxThreeCheckScanMoves = 8` legal
+moves and uses a direct king-attack test rather than regenerating legal moves
+per candidate. Standard-chess evaluation is unchanged.

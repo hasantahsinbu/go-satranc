@@ -584,6 +584,20 @@ func atomicEvalBonus(p *chess.Position) int {
 
 const threeCheckCheckBonus = 60
 
+// maxThreeCheckScanMoves bounds the number of legal moves examined for the
+// "checking potential" term at a Three-Check leaf.
+const maxThreeCheckScanMoves = 8
+
+// moveGivesCheckFast tests a checking move with one make/unmake and an
+// attack query on the opponent king, avoiding a second legal-move generation.
+func moveGivesCheckFast(p *chess.Position, m chess.Move) bool {
+	u := chess.MakeMove(p, m)
+	king := p.KingSq[colorIndex(p.STM)]
+	check := king != chess.NoSquare && chess.IsSquareAttacked(p, king, p.STM)
+	chess.UnmakeMove(p, m, u)
+	return check
+}
+
 // evaluateForSearch is the leaf evaluation used by the search. It folds in
 // variant-specific terms so profiles and callers share the same scoring.
 func evaluateForSearch(p *chess.Position, cfg Profile) int {
@@ -620,9 +634,16 @@ func evaluateWithVariant(p *chess.Position, full bool, variant string) int {
 	// from the mover's perspective without a colour flip.
 	own, opp := p.CheckCount(p.STM), p.CheckCount(p.STM.Opponent())
 	score += (own*own - opp*opp) * threeCheckCheckBonus
-	checks := 0
+	// The old implementation called givesCheck (which regenerates legal moves
+	// and make/unmakes every candidate) for every legal move at every q-leaf.
+	// Cap the scan and use a direct king-attack test so leaf cost is bounded.
+	checks, scanned := 0, 0
 	for _, m := range chess.GenerateLegalMoves(p) {
-		if givesCheck(p, m) {
+		if scanned >= maxThreeCheckScanMoves {
+			break
+		}
+		scanned++
+		if moveGivesCheckFast(p, m) {
 			checks++
 		}
 	}
