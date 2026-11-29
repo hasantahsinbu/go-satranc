@@ -747,12 +747,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-43
-- **Task ID / Phase:** V21-43 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-43 / 9 · **Status:** DONE
 - **Title:** Create a consolidated security regression suite.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-03, V21-04, V21-05, V21-07, V21-11, V21-12
 - **Target files:** `internal/server/security_regression_test.go` (NEW), `internal/server/token_leak_test.go`, `internal/server/arena_authz_test.go`
 - **Audit findings:** SEC-01..06, BE-01..12
+- **Evidence / Commit:** SOURCE-VERIFIED · `8849900`
 - **Regression tests first:** one negative test per confirmed auth/authz finding, all failing against the pre-fix code.
 - **Acceptance criteria:** suite covers missing, expired, revoked, foreign and replayed credentials, empty host IDs and duplicate requests.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSecurityRegression' -count=1 -v`; `CGO_ENABLED=0 go test ./...`
