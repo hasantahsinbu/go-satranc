@@ -3,7 +3,6 @@ package ai
 import (
 	"math/rand"
 	"sync"
-	"time"
 
 	"go-satranc/internal/chess"
 )
@@ -47,8 +46,16 @@ var book map[uint64][]bookChoice
 
 var (
 	bookMu   sync.Mutex
-	bookRand = rand.New(rand.NewSource(time.Now().UnixNano()))
+	bookRand = rand.New(rand.NewSource(1))
 )
+
+// SetBookSeed makes opening selection reproducible for tests and matches. It
+// replaces the old wall-clock seed, which made verification runs flaky.
+func SetBookSeed(seed int64) {
+	bookMu.Lock()
+	defer bookMu.Unlock()
+	bookRand = rand.New(rand.NewSource(seed))
+}
 
 func init() {
 	book = buildBook()
@@ -116,7 +123,13 @@ func addBookChoice(m map[uint64][]bookChoice, key uint64, mv chess.Move, weight 
 // BookMove returns a weighted-random book move for p, if p is in the book.
 // Book lookups are instantaneous, so the engine never spends search time on
 // known opening positions and still varies its play between games.
-func BookMove(p chess.Position) (chess.Move, bool) {
+func BookMove(p chess.Position) (chess.Move, bool) { return BookMoveWithHistory(p, nil) }
+
+// BookMoveWithHistory downweights moves that have already led to the same
+// position in this game, so repeated book lines lose preference without being
+// banned outright. history maps a position hash to its observed occurrence
+// count; it is typically the game's hash ledger.
+func BookMoveWithHistory(p chess.Position, history map[uint64]int) (chess.Move, bool) {
 	if p.Variant != "" && p.Variant != string(chess.VariantStandard) {
 		return chess.Move{}, false
 	}
@@ -124,17 +137,31 @@ func BookMove(p chess.Position) (chess.Move, bool) {
 	if len(choices) == 0 {
 		return chess.Move{}, false
 	}
+	weights := make([]int, len(choices))
 	total := 0
-	for _, c := range choices {
-		total += c.weight
+	working := p.Clone()
+	for i, c := range choices {
+		w := c.weight
+		u := chess.MakeMove(&working, c.move)
+		if repeats := history[working.Hash]; repeats > 0 {
+			for j := 0; j < repeats && w > 1; j++ {
+				w = w * 3 / 4
+			}
+		}
+		chess.UnmakeMove(&working, c.move, u)
+		weights[i] = w
+		total += w
+	}
+	if total <= 0 {
+		return chess.Move{}, false
 	}
 	bookMu.Lock()
 	r := bookRand.Intn(total)
 	bookMu.Unlock()
-	for _, c := range choices {
-		r -= c.weight
+	for i, w := range weights {
+		r -= w
 		if r < 0 {
-			return c.move, true
+			return choices[i].move, true
 		}
 	}
 	return choices[len(choices)-1].move, true

@@ -213,10 +213,31 @@ func VerifyPuzzleSolution(p Puzzle) error {
 	return nil
 }
 
+// engineVersion identifies the search behaviour used to verify a puzzle. A
+// change to the engine must re-verify cached puzzles instead of reusing a
+// verdict from a different search configuration.
+const engineVersion = "v2.1-check-ext-pvs"
+
+const puzzleVerifyBudget = 120 * time.Millisecond
+const maxPuzzleCacheEntries = 512
+
+type puzzleCacheKey struct {
+	id      string
+	version string
+	budget  int64 // verification budget in milliseconds
+}
+
 var (
 	puzzleVerifyMu sync.Mutex
-	puzzleVerified = make(map[string]bool)
+	puzzleVerified = make(map[puzzleCacheKey]bool)
 )
+
+// PuzzleCacheEntries reports the bounded verification cache size.
+func PuzzleCacheEntries() int {
+	puzzleVerifyMu.Lock()
+	defer puzzleVerifyMu.Unlock()
+	return len(puzzleVerified)
+}
 
 // VerifyPuzzleUnique checks that the first solution move is the engine's best
 // move and that the next-best alternative is significantly worse. Mate
@@ -234,7 +255,7 @@ func VerifyPuzzleUnique(p Puzzle) error {
 	// the full-window sweep explicitly.
 	verifyCfg := Analysis
 	verifyCfg.UseRootPVS = false
-	result := analyzePositionWithConfig(&pos, verifyCfg, "standard", 3, 120*time.Millisecond, nil)
+	result := analyzePositionWithConfig(&pos, verifyCfg, "standard", 3, puzzleVerifyBudget, nil)
 	if len(result.Lines) == 0 {
 		return fmt.Errorf("%s: engine produced no candidate line", p.ID)
 	}
@@ -254,13 +275,26 @@ func VerifyPuzzleUnique(p Puzzle) error {
 }
 
 func serveVerifiedPuzzle(p Puzzle) bool {
+	key := puzzleCacheKey{
+		id: p.ID, version: engineVersion,
+		budget: int64(puzzleVerifyBudget / time.Millisecond),
+	}
 	puzzleVerifyMu.Lock()
-	defer puzzleVerifyMu.Unlock()
-	if ok, cached := puzzleVerified[p.ID]; cached {
+	if ok, cached := puzzleVerified[key]; cached {
+		puzzleVerifyMu.Unlock()
 		return ok
 	}
+	puzzleVerifyMu.Unlock()
+
 	ok := VerifyPuzzleUnique(p) == nil
-	puzzleVerified[p.ID] = ok
+
+	puzzleVerifyMu.Lock()
+	defer puzzleVerifyMu.Unlock()
+	if len(puzzleVerified) >= maxPuzzleCacheEntries {
+		// Bounded cache: drop all verdicts and re-verify rather than grow.
+		puzzleVerified = make(map[puzzleCacheKey]bool)
+	}
+	puzzleVerified[key] = ok
 	return ok
 }
 

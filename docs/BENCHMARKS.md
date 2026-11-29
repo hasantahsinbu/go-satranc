@@ -242,3 +242,14 @@ Puzzle verification calls `analyzePositionWithConfig` with root PVS disabled:
 several equal mate scores make the head move ordering ambiguous under PVS, and
 the puzzle bank requires its specific solution move. This keeps
 `TestPuzzleBankHasVerifiedUniqueSolutions` green without changing live analysis.
+
+## Book variety and puzzle cache keys (V21-59)
+
+`BookMoveWithHistory` downweights moves whose child position has already been
+seen (25% per repeat, floor 1) instead of banning them; with a fixed seed,
+`e2e4` at the start fell from 225/300 to 47/300 when its child hash had 20 prior
+occurrences. The book RNG is now seeded deterministically (`SetBookSeed`), and
+`game.go` passes the game's hash ledger. Puzzle verification cache keys include
+the engine version and verification budget in milliseconds, and the cache is
+capped at 512 entries. `OpeningMoves` now rejects variants and malformed FENs
+before consulting the ECO index. No test depends on the wall clock.

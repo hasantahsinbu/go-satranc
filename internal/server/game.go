@@ -447,6 +447,10 @@ func (g *Game) maybeStartAI() {
 		return
 	}
 	posCopy := g.pos.Clone()
+	history := make(map[uint64]int, len(g.hashes))
+	for hash, count := range g.hashes {
+		history[hash] = count
+	}
 	if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
 		if valid, legal := legalAIMove(&posCopy, mv); legal {
 			g.opening = info
@@ -455,7 +459,7 @@ func (g *Game) maybeStartAI() {
 			return
 		}
 	}
-	if mv, ok := ai.BookMove(posCopy); ok {
+	if mv, ok := ai.BookMoveWithHistory(posCopy, history); ok {
 		if valid, legal := legalAIMove(&posCopy, mv); legal {
 			g.applyMove(valid)
 			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
@@ -464,10 +468,6 @@ func (g *Game) maybeStartAI() {
 	}
 	level := g.level
 	gen := g.gen
-	history := make(map[uint64]int, len(g.hashes))
-	for hash, count := range g.hashes {
-		history[hash] = count
-	}
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
 	}

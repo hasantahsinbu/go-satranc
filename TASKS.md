@@ -1023,12 +1023,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-59
-- **Task ID / Phase:** V21-59 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-59 / 10 · **Status:** DONE
 - **Title:** Add repetition avoidance to books and key puzzle caches by engine version.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-51
 - **Target files:** `internal/ai/book.go`, `internal/ai/eco.go`, `internal/ai/puzzles.go`, `internal/ai/book_test.go`, `internal/ai/puzzle_verify_test.go`
 - **Audit findings:** AI-M-03, AI-M-04, AI-M-05 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `b680704` (history-downweighted book moves with fixed seed, version/budget-keyed puzzle cache capped at 512, variants rejected by OpeningMoves)
 - **Regression tests first:** repeated book move downweighted with history; puzzle cache entries separate by version/budget; variant rejected from `OpeningMoves`.
 - **Acceptance criteria:** no wall-clock nondeterminism in tests; cache bounded.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestBook|TestPuzzle|TestOpeningMoves' -count=1 -v`

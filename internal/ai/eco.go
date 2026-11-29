@@ -461,6 +461,11 @@ type EcoMoveInfo struct {
 
 // OpeningMoves returns known book moves from a FEN for the opening explorer.
 func OpeningMoves(fen string) []EcoMoveInfo {
+	// ECO lines are standard-chess only; reject variants before any index
+	// lookup, matching LookupOpening and OpeningMove.
+	if pos, err := chess.FromFEN(fen); err != nil || !pos.IsStandardChess() {
+		return []EcoMoveInfo{}
+	}
 	ensureEco()
 	key := openingKey(fen)
 	ecoMu.RLock()
