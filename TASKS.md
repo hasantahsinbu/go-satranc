@@ -764,12 +764,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-44
-- **Task ID / Phase:** V21-44 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-44 / 9 · **Status:** DONE
 - **Title:** Add storage restart-recovery and corruption tests.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-23
 - **Target files:** `internal/storage/file_test.go`, `internal/server/restart_recovery_test.go` (NEW), `internal/server/tournament_persistence_test.go`
 - **Audit findings:** BE-14 (SOURCE-VERIFIED)
+- **Evidence / Commit:** CONFIRMED · `1d02d25`
 - **Regression tests first:** truncated JSONL tail, missing/corrupt snapshot, and mid-game restart all recover deterministically.
 - **Acceptance criteria:** no state loss for acknowledged writes; recovery errors surfaced, not swallowed.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage ./internal/server -run 'TestRecovery|TestCrash' -count=1 -v`

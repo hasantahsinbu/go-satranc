@@ -137,3 +137,95 @@ func TestFileStoreFallsBackToEventsWhenSnapshotCorrupt(t *testing.T) {
 		t.Fatal("event replay did not recover from corrupt snapshot")
 	}
 }
+
+// TestRecoveryMissingSnapshot proves the append-only log alone is sufficient
+// to rebuild state: no snapshot file means replay from offset zero.
+func TestRecoveryMissingSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if err := s.PutUser(User{ID: "u1", Username: "alice", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTournament(TournamentRecord{ID: "a1", HostID: "u1", Format: "arena", Status: "open", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// Deliberately skip Close(): acknowledged writes must already be durable.
+	if err := os.Remove(filepath.Join(dir, "snapshot.json")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	u, found, err := reopened.GetUser("u1")
+	if err != nil || !found || u.Username != "alice" {
+		t.Fatalf("user lost without snapshot: %+v %v %v", u, found, err)
+	}
+	tr, found, err := reopened.GetTournament("a1")
+	if err != nil || !found || tr.HostID != "u1" {
+		t.Fatalf("tournament lost without snapshot: %+v %v %v", tr, found, err)
+	}
+}
+
+// TestRecoveryCorruptSnapshotReplaysAllEvents extends the existing corrupt
+// snapshot case: writes made *after* the broken snapshot must also be recovered,
+// so recovery replays the whole log rather than trusting a stale offset.
+func TestRecoveryCorruptSnapshotReplaysAllEvents(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutUser(User{ID: "before", Username: "before", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "snapshot.json"), []byte(`{"logOffset":9999,`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Append a write after the corrupt snapshot with a fresh store handle.
+	appender, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appender.PutUser(User{ID: "after", Username: "after", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	appender.Close()
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	for _, id := range []string{"before", "after"} {
+		u, found, err := reopened.GetUser(id)
+		if err != nil || !found || u.Username != id {
+			t.Fatalf("%s not recovered from log: %+v %v %v", id, u, found, err)
+		}
+	}
+}
+
+// TestRecoverySurfacesReadError ensures a broken log is an Open error rather
+// than a silently empty store.
+func TestRecoverySurfacesReadError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "events.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(dir); err == nil {
+		t.Fatal("Open swallowed the event-log read error")
+	}
+}
