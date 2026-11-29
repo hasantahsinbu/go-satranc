@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -332,4 +333,79 @@ func TestWritesAfterCompactionSurviveCrash(t *testing.T) {
 			t.Fatalf("post-compaction write lost: %s %+v %v %v", id, u, found, err)
 		}
 	}
+}
+
+// TestBackupRestore verifies that a file-store snapshot plus event log copied
+// into a fresh directory reproduces the exact state. It uses temporary dirs
+// only; no production data is touched. Timings are logged for the baseline.
+func TestBackupRestore(t *testing.T) {
+	source := t.TempDir()
+	s, err := Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	for i := 0; i < 40; i++ {
+		id := "u" + strconv.Itoa(i)
+		if err := s.PutUser(User{ID: id, Username: "user" + id, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PutRating(Rating{UserID: id, Variant: "standard", Rating: float64(1200 + i), UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backupStart := time.Now()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backupElapsed := time.Since(backupStart)
+
+	target := t.TempDir()
+	restoreStart := time.Now()
+	for _, name := range []string{"snapshot.json", "events.jsonl"} {
+		data, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		again, err := os.ReadFile(filepath.Join(target, name))
+		if err != nil || !bytes.Equal(data, again) {
+			t.Fatalf("%s did not copy byte-for-byte: %v", name, err)
+		}
+	}
+	restoreElapsed := time.Since(restoreStart)
+	t.Logf("backup=%v restore=%v snapshotBytes=%d", backupElapsed, restoreElapsed,
+		len(mustRead(t, filepath.Join(target, "snapshot.json"))))
+
+	restored, err := Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	users, err := restored.ListUsers()
+	if err != nil || len(users) != 40 {
+		t.Fatalf("restored users = %d, want 40 (%v)", len(users), err)
+	}
+	for i := 0; i < 40; i++ {
+		id := "u" + strconv.Itoa(i)
+		u, found, _ := restored.GetUser(id)
+		if !found || u.Username != "user"+id {
+			t.Fatalf("restored user mismatch: %s %+v", id, u)
+		}
+		r, found, _ := restored.GetRating(id, "standard")
+		if !found || r.Rating != float64(1200+i) {
+			t.Fatalf("restored rating mismatch: %s %+v", id, r)
+		}
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

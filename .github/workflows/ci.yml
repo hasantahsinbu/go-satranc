@@ -23,6 +23,16 @@ jobs:
         run: make js-check
       - name: Static asset/DOM audit
         run: make static-audit
+      - name: Backup verification smoke
+        run: |
+          set -euo pipefail
+          src="$(mktemp -d)/data"
+          mkdir -p "$src"
+          printf '{}' > "$src/snapshot.json"
+          out="$(mktemp -d)/backup.tar.gz"
+          scripts/backup_verify.sh create "$src" "$out"
+          scripts/backup_verify.sh verify "$out"
+          scripts/backup_verify.sh restore "$out" "$(mktemp -d)/restore"
       - name: Build
         run: make build
       - name: Benchmark environment

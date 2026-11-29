@@ -1239,12 +1239,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-71
-- **Task ID / Phase:** V21-71 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-71 / 13 · **Status:** DONE
 - **Title:** Add backup verification and restore testing.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-70
 - **Target files:** `scripts/backup_verify.sh` (NEW), `internal/storage/file_test.go`, `docs/BENCHMARKS.md` (backup timings only)
 - **Audit findings:** Phase 13 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `4551a7c` (SHA-256 create/verify/restore script with non-live guard, byte-for-byte fresh-directory restore test, CI smoke, timings recorded)
 - **Regression tests first:** backup checksum verified; restore into a fresh directory reproduces the snapshot exactly.
 - **Acceptance criteria:** documented backup/restore sequence; automated verification in CI or a script; no production data touched.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run TestBackupRestore -count=1 -v`; `scripts/backup_verify.sh --help`

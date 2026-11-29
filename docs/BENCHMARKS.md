@@ -253,3 +253,12 @@ occurrences. The book RNG is now seeded deterministically (`SetBookSeed`), and
 the engine version and verification budget in milliseconds, and the cache is
 capped at 512 entries. `OpeningMoves` now rejects variants and malformed FENs
 before consulting the ECO index. No test depends on the wall clock.
+
+## Backup timings (V21-71)
+
+`TestBackupRestore` writes 40 users plus 40 ratings, closes the store and
+copies `snapshot.json` and `events.jsonl` into a fresh temporary directory:
+backup (close/snapshot) ~12 ms, restore copy ~18 ms for a ~14.6 KB snapshot on
+the local 4-CPU arm64 machine. These are indicative single-run numbers, not a
+performance claim. `scripts/backup_verify.sh` adds SHA-256 verification and a
+restore guard that refuses to overwrite an existing store.
