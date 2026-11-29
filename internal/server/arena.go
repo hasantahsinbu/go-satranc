@@ -316,7 +316,7 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 	}
 	now := time.Now()
 	format := req.Format
-	if format != "round_robin" {
+	if format != "round_robin" && format != "swiss" {
 		format = "arena"
 	}
 	password := ""
@@ -486,7 +486,7 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 	if req.Name != "" {
 		a.Name = req.Name
 	}
-	if req.Format == "arena" || req.Format == "round_robin" {
+	if req.Format == "arena" || req.Format == "round_robin" || req.Format == "swiss" {
 		a.Format = req.Format
 	}
 	if req.Password != "" {
@@ -704,6 +704,13 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 	if a.Format == "round_robin" {
 		a.lastPairingTime = time.Now()
 		m.scheduleRoundRobinLocked(a)
+		m.mu.Unlock()
+		m.broadcastLeaderboard(a)
+		return
+	}
+	if a.Format == "swiss" {
+		a.lastPairingTime = time.Now()
+		m.pairSwissLocked(a, waiting)
 		m.mu.Unlock()
 		m.broadcastLeaderboard(a)
 		return
@@ -928,9 +935,23 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 	for _, p := range a.Players {
 		players = append(players, ArenaPlayerJSON{ID: p.ID, Name: p.Name, Score: p.Score, Streak: p.Streak, Status: p.Status, GamesPlayed: p.GamesPlayed})
 	}
+	var sb map[string]float64
+	var bh map[string]int
+	var cross map[string]map[string]string
+	if a.Format == "swiss" {
+		sb, bh, cross = swissStateExtras(a)
+	}
 	sort.SliceStable(players, func(i, j int) bool {
 		if players[i].Score != players[j].Score {
 			return players[i].Score > players[j].Score
+		}
+		if a.Format == "swiss" {
+			if sb[players[i].ID] != sb[players[j].ID] {
+				return sb[players[i].ID] > sb[players[j].ID]
+			}
+			if bh[players[i].ID] != bh[players[j].ID] {
+				return bh[players[i].ID] > bh[players[j].ID]
+			}
 		}
 		return players[i].GamesPlayed < players[j].GamesPlayed
 	})
@@ -943,6 +964,7 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 		EndsAt: a.EndsAt.UnixMilli(), Variant: a.Settings.Variant, Status: a.Status,
 		Players: players, Pairings: pairings, Leaderboard: append([]ArenaPlayerJSON(nil), players...),
 		Format: a.Format, AllowBerserk: a.AllowBerserk, HasPassword: a.Password != "", HostID: a.HostID,
+		SonnebornBerger: sb, Buchholz: bh, Crosstable: cross,
 		BaseSeconds: a.Settings.BaseSeconds, IncSeconds: a.Settings.IncrementSeconds,
 	}
 }

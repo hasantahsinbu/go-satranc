@@ -308,6 +308,9 @@ type ArenaStateJSON struct {
 	Leaderboard  []ArenaPlayerJSON  `json:"leaderboard"`
 	InviteURL    string             `json:"inviteUrl,omitempty"`
 	Format       string             `json:"format,omitempty"`
+	SonnebornBerger map[string]float64 `json:"sonnebornBerger,omitempty"`
+	Buchholz        map[string]int     `json:"buchholz,omitempty"`
+	Crosstable      map[string]map[string]string `json:"crosstable,omitempty"`
 	AllowBerserk bool               `json:"allowBerserk,omitempty"`
 	HasPassword  bool               `json:"hasPassword,omitempty"`
 	// HostID and the host key are deliberately absent from public state.

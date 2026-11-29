@@ -178,3 +178,97 @@ func TestArenaLifecycle(t *testing.T) {
 		t.Fatalf("bad arena state: %+v", st)
 	}
 }
+
+func TestSwissPairingDeterministic(t *testing.T) {
+	players := []SwissPlayer{
+		{ID: "a", Score: 4, GamesPlayed: 2}, {ID: "b", Score: 3, GamesPlayed: 2},
+		{ID: "c", Score: 2, GamesPlayed: 2}, {ID: "d", Score: 1, GamesPlayed: 2},
+		{ID: "e", Score: 0, GamesPlayed: 2},
+	}
+	played := map[string]bool{pairKey("a", "b"): true}
+	run := func() ([]swissPair, string) {
+		whites := map[string]int{}
+		return swissPairing(players, played, whites)
+	}
+	first, bye1 := run()
+	second, bye2 := run()
+	if len(first) != 2 || bye1 == "" || bye1 != bye2 {
+		t.Fatalf("swiss pairing not deterministic: %v/%s vs %v/%s", first, bye1, second, bye2)
+	}
+	for i := range first {
+		if first[i] != second[i] {
+			t.Fatalf("pair %d differs: %v vs %v", i, first[i], second[i])
+		}
+		if pairKey(first[i].White, first[i].Black) == pairKey("a", "b") {
+			t.Fatal("already-played pair was repeated")
+		}
+	}
+	if bye1 != "e" {
+		t.Fatalf("bye went to %s, want lowest-ranked e", bye1)
+	}
+}
+
+func TestSwissTiebreaksAndCrosstable(t *testing.T) {
+	players := []SwissPlayer{
+		{ID: "a", Score: 2}, {ID: "b", Score: 1}, {ID: "c", Score: 0},
+	}
+	results := []swissResult{
+		{White: "a", Black: "b", Result: "1-0"},
+		{White: "b", Black: "c", Result: "1-0"},
+		{White: "a", Black: "c", Result: "1-0"},
+	}
+	sb, bh := swissTiebreaks(players, results)
+	if want := float64(1); sb["a"] != want {
+		t.Fatalf("Sonneborn-Berger a = %v, want %v", sb["a"], want)
+	}
+	if want := 1; bh["a"] != want {
+		t.Fatalf("Buchholz a = %d, want %d", bh["a"], want)
+	}
+	cross := swissCrosstable(results)
+	if cross["a"]["b"] != "1" || cross["b"]["a"] != "0" || cross["c"]["a"] != "0" {
+		t.Fatalf("bad crosstable: %+v", cross)
+	}
+}
+
+func TestSwissArenaFormatAndStandings(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	am := mgr.Arenas()
+	a, err := am.Create(ArenaRequest{
+		Name: "Swiss", DurationMinutes: 15, BaseSeconds: 180, MaxPlayers: 4,
+		IsPublic: true, Format: "swiss", PlayerID: "host", HostID: "host",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Format != "swiss" {
+		t.Fatalf("format = %q, want swiss", a.Format)
+	}
+	for _, id := range []string{"host", "p2", "p3", "p4"} {
+		if _, err := am.JoinWithPassword(a.ID, id, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := am.HostAction(a.ID, TournamentSettingsRequest{Action: "start", HostID: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	am.Tick(time.Now().Add(3 * time.Second))
+	state, ok := am.State(a.ID)
+	if !ok {
+		t.Fatal("swiss arena not found")
+	}
+	if state.Format != "swiss" || len(state.Pairings) == 0 {
+		t.Fatalf("swiss state has no pairings: %+v", state)
+	}
+	if state.SonnebornBerger == nil || state.Buchholz == nil || state.Crosstable == nil {
+		t.Fatalf("swiss tiebreaks missing: %+v", state)
+	}
+	// Unknown formats are validated server-side, not persisted verbatim.
+	other, err := am.Create(ArenaRequest{Name: "Bad", DurationMinutes: 15, BaseSeconds: 180,
+		MaxPlayers: 4, Format: "galaxy", PlayerID: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Format != "arena" {
+		t.Fatalf("unknown format became %q, want arena", other.Format)
+	}
+}

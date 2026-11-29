@@ -1184,12 +1184,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-68
-- **Task ID / Phase:** V21-68 / 12 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-68 / 12 · **Status:** DONE
 - **Title:** Add Swiss pairing, tiebreaks, byes and crosstable.
 - **Priority / Complexity:** Medium / Large
 - **Dependencies:** V21-43 (ADR-TOURNEY-001)
 - **Target files:** `internal/server/arena.go`, `internal/server/swiss.go` (NEW), `internal/server/arena_test.go`, `web/tournaments.html`, `web/shared.js`
 - **Audit findings:** BE-22 (INFO), Phase 12 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `3137980` (server-validated swiss format, deterministic repeat-avoiding pairings with byes, SB/BH tiebreaks and crosstable in state/UI; ADR-TOURNEY-001)
 - **Regression tests first:** fixed fixture asserts pairings, no repeated opponents where avoidable, colour balance, bye assignment, SB/Buchholz values.
 - **Acceptance criteria:** formats validated server-side; live standings and crosstable correct; recovery covered by V21-69.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestSwiss|TestTiebreak' -count=1 -v`; `CGO_ENABLED=0 go test ./...`

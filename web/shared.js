@@ -2343,12 +2343,22 @@
       const rank=document.createElement('span'); rank.className='num'; rank.textContent=(i+1)+'.';
       const name=document.createElement('span'); name.textContent=p.name+(p.id===me?' (you)':'');
       const score=document.createElement('span'); score.textContent=p.score+' pts'+(p.streak>=2?' 🔥'+p.streak:'');
+      if(st.format==='swiss'){
+        const sb=st.sonnebornBerger&&st.sonnebornBerger[p.id];
+        const bh=st.buchholz&&st.buchholz[p.id];
+        score.textContent+=' · SB '+(sb!=null?sb.toFixed(1):'0.0')+' · BH '+(bh||0);
+      }
       row.append(rank,name,score); return row;
     });
     const board=$('arenaLeaderboard'); board.innerHTML=''; leading.forEach(r=>board.appendChild(r));
     const pairs=$('arenaPairings');
     pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
       .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
+    if(st.format==='swiss'&&st.crosstable){
+      const cross=Object.keys(st.crosstable).map(id=>id+': '+Object.keys(st.crosstable[id])
+        .map(o=>o+'='+st.crosstable[id][o]).join(',')).join(' | ');
+      pairs.textContent+=' · '+cross;
+    }
     $('arenaLive').hidden=false;
     const isHost=!!arenaHostKey||st.hostId===me;
     $('arenaHostControls').hidden=!isHost;
