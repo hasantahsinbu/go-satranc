@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 	"go-satranc/internal/realtime"
 )
 
@@ -270,5 +271,128 @@ func TestSwissArenaFormatAndStandings(t *testing.T) {
 	}
 	if other.Format != "arena" {
 		t.Fatalf("unknown format became %q, want arena", other.Format)
+	}
+}
+
+func TestForfeitRecordedOnce(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	am := mgr.Arenas()
+	a, err := am.Create(ArenaRequest{Name: "Forfeits", DurationMinutes: 15, BaseSeconds: 180,
+		MaxPlayers: 4, IsPublic: true, PlayerID: "host", HostID: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"host", "p2"} {
+		if _, err := am.JoinWithPassword(a.ID, id, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	action := TournamentSettingsRequest{Action: "forfeit", Target: "p2", HostID: "host"}
+	if err := am.HostAction(a.ID, action); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := am.State(a.ID)
+	if len(state.Forfeits) != 1 || state.Forfeits[0].PlayerID != "p2" {
+		t.Fatalf("forfeit not recorded: %+v", state.Forfeits)
+	}
+	player := a.Players["p2"]
+	score := player.Score
+	if err := am.HostAction(a.ID, action); err != nil {
+		t.Fatal(err)
+	}
+	state, _ = am.State(a.ID)
+	if len(state.Forfeits) != 1 || a.Players["p2"].Score != score {
+		t.Fatalf("duplicate forfeit changed result: %+v score=%d", state.Forfeits, a.Players["p2"].Score)
+	}
+	if err := am.HostAction(a.ID, TournamentSettingsRequest{Action: "forfeit", Target: "ghost", HostID: "host"}); err == nil {
+		t.Fatal("forfeit of a non-player was accepted")
+	}
+}
+
+func TestTournamentRecoveryWithForfeits(t *testing.T) {
+	dir := t.TempDir()
+	store, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	mgr := NewManagerWithConfig("internal", "")
+	mgr.Arenas().SetStore(store)
+	am := mgr.Arenas()
+	a, err := am.Create(ArenaRequest{Name: "Recover", DurationMinutes: 15, BaseSeconds: 180,
+		MaxPlayers: 4, IsPublic: true, Format: "swiss", PlayerID: "host", HostID: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"host", "p2", "p3", "p4"} {
+		if _, err := am.JoinWithPassword(a.ID, id, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := am.HostAction(a.ID, TournamentSettingsRequest{Action: "forfeit", Target: "p4", HostID: "host"}); err != nil {
+		t.Fatal(err)
+	}
+	am.PersistAll()
+
+	restored := NewManagerWithConfig("internal", "")
+	restored.SetStore(store)
+	if err := restored.RestoreArenas(); err != nil {
+		t.Fatal(err)
+	}
+	state, ok := restored.Arenas().State(a.ID)
+	if !ok {
+		t.Fatal("arena not restored")
+	}
+	if state.Format != "swiss" || len(state.Forfeits) != 1 || state.Forfeits[0].PlayerID != "p4" {
+		t.Fatalf("swiss forfeit state lost on restart: %+v", state)
+	}
+}
+
+func TestAnalytics(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	store, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	mgr.SetStore(store)
+	for i, result := range []string{"1-0", "1-0", "0-1", "1/2-1/2"} {
+		pgn := `[ECO "C60"]` + "\n" + `[TimeControl "3+0"]` + "\n\n1. e4 e5 *"
+		if err := store.PutGame(storage.GameRecord{ID: "g" + itoa(i), Variant: "standard",
+			WhiteID: "guest", Result: result, PGN: pgn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.PutRating(storage.Rating{UserID: "guest", Variant: "standard", Rating: 1500, Deviation: 60}); err != nil {
+		t.Fatal(err)
+	}
+	h := APIHandler(mgr)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/analytics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var out AnalyticsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || !out.OK {
+		t.Fatalf("analytics: %v %s", err, rec.Body.String())
+	}
+	if out.Overall.Games != 4 || out.Overall.SampleSize != 4 || out.Overall.Wins != 2 ||
+		out.Overall.Draws != 1 || out.Overall.Losses != 1 || out.Overall.Points != 2 {
+		t.Fatalf("bad W/D/L aggregate: %+v", out.Overall)
+	}
+	if len(out.ByECO) != 1 || out.ByECO[0].Key != "C60" || out.ByECO[0].Games != 4 {
+		t.Fatalf("ECO grouping wrong: %+v", out.ByECO)
+	}
+	if len(out.ByColor) != 1 || out.ByColor[0].Key != "white" || out.ByColor[0].Games != 4 {
+		t.Fatalf("colour grouping wrong: %+v", out.ByColor)
+	}
+	if len(out.ByTimeControl) != 1 || out.ByTimeControl[0].Key != "3+0" {
+		t.Fatalf("time-control grouping wrong: %+v", out.ByTimeControl)
+	}
+	if len(out.Ratings) != 1 || out.Ratings[0].Variant != "standard" {
+		t.Fatalf("ratings missing: %+v", out.Ratings)
+	}
+	if !strings.Contains(out.Note, "tahmin") {
+		t.Fatalf("sample-size caveat missing: %q", out.Note)
 	}
 }

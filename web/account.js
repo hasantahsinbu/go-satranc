@@ -5,13 +5,14 @@
   const TOKEN_KEY='satranc-auth-token';
   const AUTH_KEYS=[TOKEN_KEY,'gs_session','satranc-user','satranc-account'];
   const VARIANT_TR={standard:'Standart',chess960:'Chess960',threecheck:'Üç Şah',koth:'KOTH (Tepe Kralı)',atomic:'Atomik'};
-  let currentUser=null, ratings=[], authGeneration=0;
+  let currentUser=null, ratings=[], analytics=null, authGeneration=0;
   const account=window.GSAccount={
     token:()=>safeStorageGet(TOKEN_KEY)||'',
     user:()=>currentUser,
     authenticated:()=>!!currentUser,
     ratings:()=>ratings.slice(),
-    ratingFor:variant=>ratings.find(r=>r.variant===variant)||null
+    ratingFor:variant=>ratings.find(r=>r.variant===variant)||null,
+    analytics:()=>analytics
   };
   function activeVariant(){
     const select=$('variant');
@@ -34,6 +35,12 @@
         const value=document.createElement('span'); value.textContent=r.rating+' ± '+r.deviation;
         row.append(name,value); table.appendChild(row);
       });
+      if(analytics&&analytics.overall&&analytics.overall.sampleSize>0){
+        const note=document.createElement('div'); note.className='muted';
+        const o=analytics.overall;
+        note.textContent='G-M-Y '+o.wins+'-'+o.draws+'-'+o.losses+' · örneklem '+o.sampleSize+' · tahmini istatistik';
+        table.appendChild(note);
+      }
       if(!ratings.length) table.textContent='Misafir oyunları derecelendirilmez';
     }
     const lobby=$('accountRatingLobby');
@@ -70,6 +77,14 @@
       if(gen!==undefined&&gen!==authGeneration) return;
       if(d&&d.ok&&d.ratings) ratings=d.ratings;
     }catch(e){ ratings=[]; }
+  }
+  async function loadAnalytics(gen){
+    analytics=null;
+    try{
+      const d=await api('/api/analytics');
+      if(gen!==undefined&&gen!==authGeneration) return;
+      if(d&&d.ok) analytics=d;
+    }catch(e){ analytics=null; }
   }
   function notifyAccountChanged(){
     try{ window.dispatchEvent(new CustomEvent('gs:auth-changed',{detail:{user:currentUser}})); }catch(e){}
@@ -120,7 +135,7 @@
         else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
       }catch(e){ currentUser=null; }
     }
-    if(currentUser) await loadRatings(gen); else ratings=[];
+    if(currentUser){ await loadRatings(gen); await loadAnalytics(gen); } else { ratings=[]; analytics=null; }
     if(gen!==authGeneration) return;
     render();
     notifyAccountChanged();

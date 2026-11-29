@@ -1201,12 +1201,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-69
-- **Task ID / Phase:** V21-69 / 12 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-69 / 12 · **Status:** DONE
 - **Title:** Add forfeits, tournament recovery and player analytics.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-23, V21-44
 - **Target files:** `internal/server/arena.go`, `internal/server/ratings.go`, `internal/server/opening_explorer.go`, `web/account.js`, `internal/server/arena_test.go`
 - **Audit findings:** BE-22, Phase 12 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `8d67f40` (forfeit recorded once and persisted, Swiss/forfeit state restored after restart, analytics with W/D/L, ECO/colour/time-control groups and explicit sample-size caveat)
 - **Regression tests first:** forfeit result recorded once; tournament state restored after restart; analytics show explicit sample sizes.
 - **Acceptance criteria:** W/D/L, per-variant rating, ECO performance, colour/time-control stats, accuracy trends labelled with sample counts.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestForfeit|TestTournamentRecovery|TestAnalytics' -count=1 -v`

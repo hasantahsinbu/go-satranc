@@ -3,6 +3,8 @@ package server
 import (
 	"math"
 	"net/http"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -153,4 +155,157 @@ func handleRatingsPublic(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	writeJSON(w, http.StatusOK, RatingsResponse{
 		OK: true, UserID: user.ID, Username: user.Username, Ratings: mgr.Ratings().All(user.ID),
 	})
+}
+
+// AnalyticsBucket is one grouped statistic. SampleSize is always reported so
+// a small sample can never be mistaken for a reliable skill estimate.
+type AnalyticsBucket struct {
+	Key        string `json:"key"`
+	Games      int    `json:"games"`
+	Wins       int    `json:"wins"`
+	Draws      int    `json:"draws"`
+	Losses     int    `json:"losses"`
+	Points     int    `json:"points"`
+	SampleSize int    `json:"sampleSize"`
+}
+
+type AccuracyPoint struct {
+	Label      string  `json:"label"`
+	Estimated  float64 `json:"estimated"`
+	SampleSize int     `json:"sampleSize"`
+}
+
+type AnalyticsResponse struct {
+	OK            bool              `json:"ok"`
+	Error         string            `json:"error,omitempty"`
+	OwnerID       string            `json:"ownerId,omitempty"`
+	Overall       AnalyticsBucket   `json:"overall"`
+	ByVariant     []AnalyticsBucket `json:"byVariant"`
+	ByColor       []AnalyticsBucket `json:"byColor"`
+	ByTimeControl []AnalyticsBucket `json:"byTimeControl"`
+	ByECO         []AnalyticsBucket `json:"byECO"`
+	Ratings       []RatingDTO       `json:"ratings"`
+	AccuracyTrend []AccuracyPoint   `json:"accuracyTrend"`
+	Note          string            `json:"note"`
+}
+
+var (
+	analyticsECO = regexp.MustCompile(`\[ECO\s+"([^"]*)"\]`)
+	analyticsTC  = regexp.MustCompile(`\[TimeControl\s+"([^"]*)"\]`)
+)
+
+func analyticsBucket(key string) *AnalyticsBucket { return &AnalyticsBucket{Key: key} }
+
+func (b *AnalyticsBucket) add(result string, points int) {
+	b.Games++
+	b.SampleSize++
+	b.Points += points
+	switch result {
+	case "1-0":
+		b.Wins++
+	case "0-1":
+		b.Losses++
+	default:
+		b.Draws++
+	}
+}
+
+func sortedBuckets(m map[string]*AnalyticsBucket) []AnalyticsBucket {
+	out := make([]AnalyticsBucket, 0, len(m))
+	for _, b := range m {
+		b.SampleSize = b.Games
+		out = append(out, *b)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Games != out[j].Games {
+			return out[i].Games > out[j].Games
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+// handleAnalytics aggregates archived games and ratings for one caller. Every
+// figure is labelled with its sample size; the response explicitly says these
+// are estimates from limited samples, not objective skill measurements.
+func handleAnalytics(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	owner := repertoireOwner(r, mgr, "")
+	resp := AnalyticsResponse{
+		OK: true, OwnerID: owner,
+		Overall: *analyticsBucket("overall"),
+		ByVariant: []AnalyticsBucket{}, ByColor: []AnalyticsBucket{},
+		ByTimeControl: []AnalyticsBucket{}, ByECO: []AnalyticsBucket{},
+		Ratings: []RatingDTO{}, AccuracyTrend: []AccuracyPoint{},
+		Note: "İstatistikler sınırlı örneklemeye dayalı tahminlerdir; nesnel beceri ölçümü değildir.",
+	}
+	variants, colors, controls, ecos := map[string]*AnalyticsBucket{}, map[string]*AnalyticsBucket{}, map[string]*AnalyticsBucket{}, map[string]*AnalyticsBucket{}
+	get := func(m map[string]*AnalyticsBucket, key string) *AnalyticsBucket {
+		if m[key] == nil {
+			m[key] = analyticsBucket(key)
+		}
+		return m[key]
+	}
+	if store := mgr.Store(); store != nil {
+		games, err := store.ListGames()
+		if err == nil {
+			for _, game := range games {
+				color := ""
+				if game.WhiteID == owner {
+					color = "white"
+				} else if game.BlackID == owner {
+					color = "black"
+				} else {
+					continue
+				}
+				points := 0
+				switch game.Result {
+				case "1-0":
+					if color == "white" {
+						points = 1
+					}
+				case "0-1":
+					if color == "black" {
+						points = 1
+					}
+				default:
+					points = 0
+				}
+				resp.Overall.add(game.Result, points)
+				get(variants, game.Variant).add(game.Result, points)
+				get(colors, color).add(game.Result, points)
+				tc := "casual"
+				if m := analyticsTC.FindStringSubmatch(game.PGN); len(m) > 1 && m[1] != "" {
+					tc = m[1]
+				}
+				get(controls, tc).add(game.Result, points)
+				eco := "-"
+				if m := analyticsECO.FindStringSubmatch(game.PGN); len(m) > 1 && m[1] != "" {
+					eco = m[1]
+				}
+				get(ecos, eco).add(game.Result, points)
+			}
+		}
+		ratings, err := store.ListRatings(owner)
+		if err == nil {
+			for _, rec := range ratings {
+				resp.Ratings = append(resp.Ratings, RatingDTO{
+					Variant: rec.Variant, Rating: int(rec.Rating),
+					Deviation: int(rec.Deviation), Volatility: rec.Volatility,
+				})
+			}
+		}
+		sort.Slice(resp.Ratings, func(i, j int) bool { return resp.Ratings[i].Variant < resp.Ratings[j].Variant })
+		if progress, found, err := store.GetPuzzleProgress(owner); err == nil && found {
+			resp.AccuracyTrend = append(resp.AccuracyTrend, AccuracyPoint{
+				Label: "puzzle rating (estimate)", Estimated: progress.Rating,
+				SampleSize: len(progress.SolvedIDs),
+			})
+		}
+	}
+	resp.Overall.SampleSize = resp.Overall.Games
+	resp.ByVariant = sortedBuckets(variants)
+	resp.ByColor = sortedBuckets(colors)
+	resp.ByTimeControl = sortedBuckets(controls)
+	resp.ByECO = sortedBuckets(ecos)
+	writeJSON(w, http.StatusOK, resp)
 }

@@ -174,6 +174,8 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleStudyShared(w, r, mgr)
 		case r.URL.Path == "/api/study/delete" && r.Method == http.MethodPost:
 			handleStudyDelete(w, r, mgr)
+		case r.URL.Path == "/api/analytics" && r.Method == http.MethodGet:
+			handleAnalytics(w, r, mgr)
 		case r.URL.Path == "/api/personalities" && r.Method == http.MethodGet:
 			writeJSON(w, http.StatusOK, PersonalitiesResponse{OK: true, Personalities: Personalities()})
 		case r.URL.Path == "/api/room/premove" && r.Method == http.MethodPost:

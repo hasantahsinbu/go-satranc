@@ -311,6 +311,7 @@ type ArenaStateJSON struct {
 	SonnebornBerger map[string]float64 `json:"sonnebornBerger,omitempty"`
 	Buchholz        map[string]int     `json:"buchholz,omitempty"`
 	Crosstable      map[string]map[string]string `json:"crosstable,omitempty"`
+	Forfeits        []ArenaForfeit               `json:"forfeits,omitempty"`
 	AllowBerserk bool               `json:"allowBerserk,omitempty"`
 	HasPassword  bool               `json:"hasPassword,omitempty"`
 	// HostID and the host key are deliberately absent from public state.

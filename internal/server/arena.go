@@ -98,6 +98,14 @@ type Arena struct {
 	Rounds      [][]arenaRoundPair
 	RoundIndex  int
 	PlayedPairs map[string]bool
+	Forfeits    []ArenaForfeit
+}
+
+// ArenaForfeit is one recorded forfeit. Forfeited prevents duplicate results.
+type ArenaForfeit struct {
+	PlayerID string    `json:"playerId"`
+	Reason   string    `json:"reason"`
+	At       time.Time `json:"at"`
 }
 
 type ArenaManager struct {
@@ -147,6 +155,7 @@ type arenaSnapshot struct {
 	Rounds      [][]arenaRoundPair
 	RoundIndex  int
 	PlayedPairs map[string]bool
+	Forfeits    []ArenaForfeit
 }
 
 // PersistAll snapshots every live arena. Caller must not hold m.mu.
@@ -182,6 +191,7 @@ func snapshotArena(a *Arena) arenaSnapshot {
 		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
 		AllowBerserk: a.AllowBerserk, HostID: a.HostID, HostKey: a.HostKey, kicked: a.kicked,
 		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs,
+		Forfeits: a.Forfeits,
 	}
 }
 
@@ -225,6 +235,7 @@ func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
 		lastPairingTime: snap.lastPairingTime, Format: snap.Format, Password: snap.Password,
 		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, HostKey: snap.HostKey, kicked: snap.kicked,
 		Rounds: snap.Rounds, RoundIndex: snap.RoundIndex, PlayedPairs: snap.PlayedPairs,
+		Forfeits: snap.Forfeits,
 	}
 	if a.Players == nil {
 		a.Players = make(map[string]*arenaPlayer)
@@ -542,6 +553,31 @@ func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsReque
 		a.Status = "finished"
 		a.FinishedAt = time.Now()
 		m.broadcastLeaderboardLocked(a)
+	case "forfeit":
+		if req.Target == "" {
+			m.mu.Unlock()
+			return errors.New("target player required")
+		}
+		if a.Players[req.Target] == nil {
+			m.mu.Unlock()
+			return errors.New("player not in tournament")
+		}
+		// A forfeit is terminal for that player: repeat requests are ignored
+		// so a double-click cannot deduct the result twice.
+		already := false
+		for _, f := range a.Forfeits {
+			if f.PlayerID == req.Target {
+				already = true
+			}
+		}
+		if !already {
+			a.Forfeits = append(a.Forfeits, ArenaForfeit{
+				PlayerID: req.Target, Reason: "forfeit", At: time.Now().UTC(),
+			})
+			a.Players[req.Target].Score -= 1
+			a.Players[req.Target].Status = "forfeited"
+			m.broadcastLeaderboardLocked(a)
+		}
 	case "kick":
 		if req.Target == "" {
 			m.mu.Unlock()
@@ -965,6 +1001,7 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 		Players: players, Pairings: pairings, Leaderboard: append([]ArenaPlayerJSON(nil), players...),
 		Format: a.Format, AllowBerserk: a.AllowBerserk, HasPassword: a.Password != "", HostID: a.HostID,
 		SonnebornBerger: sb, Buchholz: bh, Crosstable: cross,
+		Forfeits: append([]ArenaForfeit(nil), a.Forfeits...),
 		BaseSeconds: a.Settings.BaseSeconds, IncSeconds: a.Settings.IncrementSeconds,
 	}
 }
