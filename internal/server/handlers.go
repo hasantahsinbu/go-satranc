@@ -153,6 +153,10 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleTacticsMotifs(w, r, mgr)
 		case r.URL.Path == "/api/tactics/puzzles" && r.Method == http.MethodGet:
 			handleTacticsPuzzles(w, r, mgr)
+		case r.URL.Path == "/api/tactics/result" && r.Method == http.MethodPost:
+			handlePuzzleResult(w, r, mgr)
+		case r.URL.Path == "/api/tactics/progress" && r.Method == http.MethodGet:
+			handlePuzzleProgress(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

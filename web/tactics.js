@@ -1,6 +1,6 @@
 (function(){
   const gs=()=>window.GS||{};
-  let ids={list:'',meta:''};
+  let ids={list:'',meta:'',progress:''};
 
   function el(id){ return id?document.getElementById(id):null; }
   function configure(next){ ids=Object.assign({},ids,next||{}); }
@@ -46,5 +46,28 @@
     }
   }
 
-  window.GSTactics={configure:configure, label:label, loadMotifs:loadMotifs, loadPuzzles:loadPuzzles};
+  async function submitResult(puzzleId,correct){
+    const api=gs().api;
+    if(!api) return null;
+    try{
+      const d=await api('/api/tactics/result',{puzzleId:puzzleId,correct:!!correct});
+      if(d&&d.ok) await loadProgress();
+      return d;
+    }catch(e){ return null; }
+  }
+
+  async function loadProgress(){
+    const api=gs().api;
+    if(!api) return null;
+    try{
+      const d=await api('/api/tactics/progress');
+      const p=d&&d.progress;
+      const node=el(ids.progress);
+      if(node&&p) node.textContent='Puan '+Math.round(p.rating)+' · Seri '+p.streak+' · Tekrar kuyruğu '+((p.reviewQueue||[]).length);
+      return p;
+    }catch(e){ return null; }
+  }
+
+  window.GSTactics={configure:configure, label:label, loadMotifs:loadMotifs, loadPuzzles:loadPuzzles,
+    submitResult:submitResult, loadProgress:loadProgress};
 })();

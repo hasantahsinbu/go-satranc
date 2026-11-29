@@ -1112,12 +1112,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-64
-- **Task ID / Phase:** V21-64 / 11 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-64 / 11 · **Status:** DONE
 - **Title:** Add puzzle rating progression, daily streaks and review queue.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-63
 - **Target files:** `internal/server/ratings.go`, `internal/server/tactics.go`, `web/tactics.js`, `internal/server/ratings_test.go`
 - **Audit findings:** Phase 11 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `0105721` (deterministic Elo-style progression, solved-ledger duplicate protection, daily streak resets, persisted progress, bounded review queue)
 - **Regression tests first:** rating update deterministic for a fixed result sequence; duplicates cannot inflate rating; streak resets correctly.
 - **Acceptance criteria:** per-user puzzle rating persisted; review queue bounded.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestPuzzleRating|TestStreak' -count=1 -v`

@@ -49,6 +49,10 @@ func (memoryStore) GetReview(string) (ReviewRecord, bool, error) {
 }
 func (memoryStore) ListReviews(string) ([]ReviewRecord, error) { return nil, nil }
 func (memoryStore) DeleteReview(string) error                  { return nil }
+func (memoryStore) PutPuzzleProgress(PuzzleProgressRecord) error { return nil }
+func (memoryStore) GetPuzzleProgress(string) (PuzzleProgressRecord, bool, error) {
+	return PuzzleProgressRecord{}, false, nil
+}
 func (memoryStore) Close() error                                  { return nil }
 
 func TestStorageInterfacesAreImplementable(t *testing.T) {

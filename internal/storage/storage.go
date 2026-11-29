@@ -178,6 +178,24 @@ type ReviewRepository interface {
 	DeleteReview(id string) error
 }
 
+// PuzzleProgressRecord is one user's puzzle rating, daily streak and solved
+// puzzle ledger. The ledger prevents a solved puzzle from inflating rating.
+type PuzzleProgressRecord struct {
+	UserID     string
+	Rating     float64
+	Streak     int
+	BestStreak int
+	LastDay    string
+	SolvedIDs  []string
+	UpdatedAt  time.Time
+}
+
+// PuzzleProgressRepository stores puzzle training progress.
+type PuzzleProgressRepository interface {
+	PutPuzzleProgress(PuzzleProgressRecord) error
+	GetPuzzleProgress(userID string) (PuzzleProgressRecord, bool, error)
+}
+
 // Store groups all repositories. A file-backed implementation and a future
 // pure-Go SQL implementation can both satisfy it.
 type Store interface {
@@ -190,5 +208,6 @@ type Store interface {
 	AnalysisRepository
 	RepertoireRepository
 	ReviewRepository
+	PuzzleProgressRepository
 	Close() error
 }
