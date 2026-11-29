@@ -234,7 +234,7 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 	return alpha
 }
 
-func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
+func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlies int) int {
 	s.nodes++
 	if s.timeUp() {
 		return 0
@@ -246,6 +246,15 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		return 0
 	}
 	inCheck := chess.InCheck(p)
+	// A check forces a reply, so extending that ply avoids truncating tactical
+	// lines at the horizon. Only consecutive checks are extended, and the count
+	// is capped by the profile so a checking sequence cannot explode the tree.
+	extension := 0
+	if inCheck && depth >= 3 && s.cfg.MaxCheckPlies > 0 && checkPlies < s.cfg.MaxCheckPlies {
+		extension = 1
+		checkPlies++
+	}
+	childDepth := depth - 1 + extension
 	moves := chess.GenerateLegalMoves(p)
 	if len(moves) == 0 {
 		if inCheck {
@@ -280,7 +289,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		if reduction <= 0 {
 			reduction = 3
 		}
-		score := -negamax(s, p, depth-reduction, -beta, -beta+1, ply+1)
+		score := -negamax(s, p, depth-reduction, -beta, -beta+1, ply+1, checkPlies)
 		chess.UnmakeNullMove(p, nu)
 		if s.stopped {
 			return 0
@@ -294,7 +303,7 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 			if verifyDepth < 1 {
 				verifyDepth = 1
 			}
-			verify := negamax(s, p, verifyDepth, alpha, beta, ply)
+			verify := negamax(s, p, verifyDepth, alpha, beta, ply, checkPlies)
 			if s.stopped {
 				return 0
 			}
@@ -335,11 +344,11 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 		}
 		var score int
 		if i == 0 {
-			score = -negamax(s, p, depth-1-reduction, -beta, -alpha, ply+1)
+			score = -negamax(s, p, childDepth-reduction, -beta, -alpha, ply+1, checkPlies)
 		} else {
-			score = -negamax(s, p, depth-1-reduction, -alpha-1, -alpha, ply+1)
+			score = -negamax(s, p, childDepth-reduction, -alpha-1, -alpha, ply+1, checkPlies)
 			if score > alpha && (score < beta || reduction > 0) {
-				score = -negamax(s, p, depth-1, -beta, -alpha, ply+1)
+				score = -negamax(s, p, childDepth, -beta, -alpha, ply+1, checkPlies)
 			}
 		}
 		if s.repeats != nil {

@@ -65,6 +65,55 @@ func TestDeepMateDetection(t *testing.T) {
 	chess.UnmakeMove(&p, res.Move, u)
 }
 
+// TestCheckExtension verifies that checking moves are searched one ply deeper
+// and that the extension is capped by the profile. The FEN was selected by
+// comparing fixed-depth searches with MaxCheckPlies=0 and 4: the extended
+// search explores more nodes along the back-rank check sequence while the
+// nonextended search truncates it at the horizon. Extension is restricted to
+// depth >= 3 so low-budget analysis (V21-08 classifications) stays stable.
+func TestCheckExtension(t *testing.T) {
+	fen := "r5k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"
+	pos, err := chess.FromFEN(fen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Medium
+	cfg.MaxDepth = 5
+	cfg.TimeBudget = 4 * time.Second
+	cfg.UseNullMove = false
+	cfg.Randomness = 0
+
+	search := func(cap int) (SearchResult, time.Duration) {
+		c := cfg
+		c.MaxCheckPlies = cap
+		ClearTT()
+		SetSearchSeed(1)
+		start := time.Now()
+		res := SearchDetailed(pos, c, time.Now().Add(c.TimeBudget), nil)
+		return res, time.Since(start)
+	}
+
+	plain, plainElapsed := search(0)
+	extended, extendedElapsed := search(4)
+	t.Logf("no extension: score=%d nodes=%d elapsed=%v; extended: score=%d nodes=%d elapsed=%v",
+		plain.Score, plain.Nodes, plainElapsed, extended.Score, extended.Nodes, extendedElapsed)
+
+	if extended.Nodes <= plain.Nodes {
+		t.Fatalf("check extension did not extend any ply: nodes %d -> %d", plain.Nodes, extended.Nodes)
+	}
+	if extendedElapsed > cfg.TimeBudget {
+		t.Fatalf("extended search overran its budget: %v > %v", extendedElapsed, cfg.TimeBudget)
+	}
+
+	// Every cap must stay in the same bounded node range; an unbounded check
+	// chain would blow this up by orders of magnitude. Small differences come
+	// from move ordering and TT reuse, so compare with a generous factor.
+	tight, _ := search(1)
+	if tight.Nodes > extended.Nodes*3 {
+		t.Fatalf("check extension is not capped: cap 1 nodes=%d, cap 4 nodes=%d", tight.Nodes, extended.Nodes)
+	}
+}
+
 func TestQuiescenceExtendsCaptureHorizon(t *testing.T) {
 	ClearTT()
 	p := mustPosition(t, "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1")

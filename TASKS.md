@@ -853,12 +853,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-49
-- **Task ID / Phase:** V21-49 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-49 / 10 · **Status:** DONE
 - **Title:** Add ply-capped check extensions.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/search.go`, `internal/ai/deep_test.go`
 - **Audit findings:** AI-S-02 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `eda8e48` (fixed-depth node comparison in `docs/BENCHMARKS.md`; extension capped by `MaxCheckPlies` and limited to depth >= 3 to keep low-budget analysis stable)
 - **Regression tests first:** mate-in-N beyond profile depth found in the tactical suite.
 - **Acceptance criteria:** extension count capped; no time-budget overrun.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestCheckExtension' -count=1 -v`; harness

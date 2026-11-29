@@ -134,3 +134,20 @@ at the node counts below.
 Match harness sanity (post-fix): `go run ./cmd/match --games 2` →
 `games=2 W=0 D=2 L=0 score=0.500 plies=320`, with the explicit
 "insufficient sample" warning; no strength claim is made from this sample.
+
+## Check-extension comparison (V21-49)
+
+Fixed depth 5, deterministic seed, 4 s deadline, null move off;
+`TestCheckExtension` logs the variants. Position
+`r5k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1`:
+
+| `MaxCheckPlies` | Score | Nodes | Elapsed |
+|---:|---:|---:|---:|
+| 0 (nonextended) | 32 | 8937 | ~0.21 s |
+| 1 | 32 | 10296 | ~0.15 s |
+| 4 | 32 | 9076 | ~0.14 s |
+
+The extension is applied only at depth >= 3 so low-budget analysis is not
+destabilised; `TestAnalyzeMateAndForcedMovesEndToEnd` stayed green. Match
+harness post-change: `games=2 W=0 D=2 L=0 score=0.500 plies=320` with the
+insufficient-sample warning — no strength improvement is claimed.

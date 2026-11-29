@@ -80,11 +80,11 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 			s.repeats[root.Hash]++
 			var score int
 			if i == 0 {
-				score = -negamax(s, &root, depth-1, -beta, -alpha, 1)
+				score = -negamax(s, &root, depth-1, -beta, -alpha, 1, 0)
 			} else {
-				score = -negamax(s, &root, depth-1, -alpha-1, -alpha, 1)
+				score = -negamax(s, &root, depth-1, -alpha-1, -alpha, 1, 0)
 				if score > alpha && score < beta {
-					score = -negamax(s, &root, depth-1, -beta, -alpha, 1)
+					score = -negamax(s, &root, depth-1, -beta, -alpha, 1, 0)
 				}
 			}
 			s.repeats[root.Hash]--

@@ -119,7 +119,7 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 			}
 			u := chess.MakeMove(&root, c.move)
 			repeats[root.Hash]++
-			score := -negamax(s, &root, depth-1, -INF, INF, 1)
+			score := -negamax(s, &root, depth-1, -INF, INF, 1, 0)
 			repeats[root.Hash]--
 			chess.UnmakeMove(&root, c.move, u)
 			if s.stopped {
