@@ -286,14 +286,30 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply int) int {
 			return 0
 		}
 		if score >= beta {
-			toStore := beta
-			if toStore >= mateThreshold {
-				toStore += ply
-			} else if toStore <= -mateThreshold {
-				toStore -= ply
+			// A null move assumes passing is the best available move. In
+			// zugzwang every real move is worse than passing, so the null
+			// cutoff can be false. Re-search with a full window at a reduced
+			// but deeper-than-null depth and only cut when it also fails high.
+			verifyDepth := depth - 1
+			if verifyDepth < 1 {
+				verifyDepth = 1
 			}
-			TTStore(ttEntry{key: key, depth: int8(depth), score: int32(toStore), flag: ttLower, move: chess.Move{}})
-			return beta
+			verify := negamax(s, p, verifyDepth, alpha, beta, ply)
+			if s.stopped {
+				return 0
+			}
+			if verify >= beta {
+				toStore := beta
+				if toStore >= mateThreshold {
+					toStore += ply
+				} else if toStore <= -mateThreshold {
+					toStore -= ply
+				}
+				TTStore(ttEntry{key: key, depth: int8(depth), score: int32(toStore), flag: ttLower, move: chess.Move{}})
+				return beta
+			}
+			// Verification failed: do not trust the null cutoff. Fall through
+			// to the ordinary move loop below.
 		}
 	}
 

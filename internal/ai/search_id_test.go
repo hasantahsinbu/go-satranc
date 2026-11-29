@@ -76,6 +76,57 @@ func TestIterativeDeepeningBulletBudget(t *testing.T) {
 	_ = res
 }
 
+// TestZugzwangNullVerification pins the null-move verification re-search.
+// These positions were found by comparing null-enabled and null-disabled
+// searches at fixed depth: before the fix the first one scored 385 cp with
+// null move enabled but 283 cp without it — a false beta cutoff caused by a
+// pass being better than any real move. After the fix both searches agree.
+func TestZugzwangNullVerification(t *testing.T) {
+	cases := []struct {
+		name string
+		fen  string
+	}{
+		{"forking_knights", "1nb1qb1r/1pk1B2p/1Np2p1n/rpP5/4P3/8/P2P1PPp/RQ2KBNR b KQ - 2 20"},
+		{"cramped_black", "1nq4r/rpk1b2p/1Np1bp1n/1pP5/4P2R/P2P2PN/5P2/1RQ1KB2 b - - 8 32"},
+		{"pawn_tension", "rnbqkb1r/ppppn2p/5p2/1PP1B3/Q5p1/8/P2PPPPP/RN2KBNR b KQkq - 1 8"},
+	}
+	cfg := Medium
+	cfg.MaxDepth = 5
+	cfg.TimeBudget = 6 * time.Second
+	cfg.Randomness = 0
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pos, err := chess.FromFEN(tc.fen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			search := func(useNull bool) SearchResult {
+				c := cfg
+				c.UseNullMove = useNull
+				ClearTT()
+				SetSearchSeed(1)
+				return SearchDetailed(pos, c, time.Now().Add(c.TimeBudget), nil)
+			}
+			withNull := search(true)
+			withoutNull := search(false)
+			t.Logf("null: score=%d nodes=%d depth=%d; plain: score=%d nodes=%d depth=%d",
+				withNull.Score, withNull.Nodes, withNull.Depth,
+				withoutNull.Score, withoutNull.Nodes, withoutNull.Depth)
+			diff := withNull.Score - withoutNull.Score
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > 20 {
+				t.Fatalf("null-move cutoff was not verified: score with null=%d, without=%d (delta %d)",
+					withNull.Score, withoutNull.Score, diff)
+			}
+			if withNull.Move == (chess.Move{}) || withoutNull.Move == (chess.Move{}) {
+				t.Fatal("search returned no move in a legal zugzwang position")
+			}
+		})
+	}
+}
+
 func TestCounterMoveBonus(t *testing.T) {
 	p := chess.NewGame()
 	s := &searchCtx{cfg: Profile{UseHistory: true}}

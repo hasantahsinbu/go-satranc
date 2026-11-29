@@ -116,3 +116,21 @@ above; the older 8-CPU numbers in the first table (57.15 ns/op, 1691 ns/op) are
 retained as historical context and illustrate why the gate compares only
 relative order of magnitude. The script defaults mirror the new values and the
 CI threshold is `baseline × 20`.
+
+## Null-move verification comparison (V21-48)
+
+Fixed-depth 5, deterministic seed, 6 s deadline; `TestZugzwangNullVerification`
+logs both variants. Scores are from the side to move (Black in all three
+positions). The pre-fix run showed null-enabled cutoffs disagreeing with the
+null-disabled control; after adding the verification re-search they agree,
+at the node counts below.
+
+| Position | Pre-fix null / plain | Post-fix null / plain | Post-fix nodes null / plain |
+|---|---:|---:|---:|
+| `1nb1qb1r/1pk1B2p/1Np2p1n/rpP5/4P3/8/P2P1PPp/RQ2KBNR b KQ - 2 20` | 385 / 283 | 385 / 385 | 45774 / 55907 |
+| `1nq4r/rpk1b2p/1Np1bp1n/1pP5/4P2R/P2P2PN/5P2/1RQ1KB2 b - - 8 32` | -159 / 69 | 69 / 69 | 56457 / 57999 |
+| `rnbqkb1r/ppppn2p/5p2/1PP1B3/Q5p1/8/P2PPPPP/RN2KBNR b KQkq - 1 8` | 106 / 155 | 155 / 155 | 17415 / 19488 |
+
+Match harness sanity (post-fix): `go run ./cmd/match --games 2` →
+`games=2 W=0 D=2 L=0 score=0.500 plies=320`, with the explicit
+"insufficient sample" warning; no strength claim is made from this sample.

@@ -836,12 +836,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-48
-- **Task ID / Phase:** V21-48 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-48 / 10 · **Status:** DONE
 - **Title:** Add verification re-search after null-move cutoff.
 - **Priority / Complexity:** Medium / Small
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/search.go`, `internal/ai/search_id_test.go`
 - **Audit findings:** AI-S-01 (SOURCE-VERIFIED)
+- **Evidence / Commit:** CONFIRMED · `e12c4e1` (pre-fix null/plain delta 102 cp at fixed depth 5; post-fix both agree — node counts and harness record in `docs/BENCHMARKS.md`)
 - **Regression tests first:** known zugzwang FEN fails before the fix.
 - **Acceptance criteria:** no cutoff in zugzwang; fixed-node comparison recorded.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestZugzwang' -count=1 -v`; harness
