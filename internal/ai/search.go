@@ -154,6 +154,10 @@ func variantTerminalScore(p *chess.Position, ply int) (int, bool) {
 	return -MATE + ply, true
 }
 
+// deltaMargin keeps a capture that is marginally short of alpha; it prevents
+// pruning a promising exchange because of an evaluation rounding error.
+const deltaMargin = 150
+
 func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, allowCheck bool, checkPlies int) int {
 	s.nodes++
 	if s.timeUp() {
@@ -177,16 +181,17 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 		}
 		return evaluateForSearch(p, s.cfg) - penalty
 	}
+	standPat := 0
 	if !inCheck {
-		stand := evaluateForSearch(p, s.cfg)
-		if stand >= beta {
-			return stand
+		standPat = evaluateForSearch(p, s.cfg)
+		if standPat >= beta {
+			return standPat
 		}
-		if stand > alpha {
-			alpha = stand
+		if standPat > alpha {
+			alpha = standPat
 		}
 		if qdepth <= 0 {
-			return stand
+			return standPat
 		}
 	}
 
@@ -202,11 +207,35 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 		candidates = append(candidates, moves...)
 	} else {
 		for _, m := range moves {
-			if m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) || m.Flags.Has(chess.FlagPromotion) {
-				candidates = append(candidates, m)
-			} else if allowCheck && givesCheck(p, m) {
-				candidates = append(candidates, m)
+			capture := m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) || m.Flags.Has(chess.FlagPromotion)
+			if !capture {
+				if allowCheck && givesCheck(p, m) {
+					candidates = append(candidates, m)
+				}
+				continue
 			}
+			// Delta pruning: if even the victim's value cannot raise stand-pat
+			// to alpha, the capture cannot affect the result.
+			if s.cfg.UseDeltaPruning {
+				victim := chess.Pawn
+				if p.Board[m.To] != chess.Empty {
+					victim = pieceTypeOf(p.Board[m.To])
+				}
+				gain := pieceValue(victim)
+				if m.Flags.Has(chess.FlagPromotion) {
+					gain += pieceValue(chess.Queen) - pieceValue(chess.Pawn)
+				}
+				if standPat+gain+deltaMargin < alpha {
+					continue
+				}
+			}
+			// SEE pruning: a losing capture is only worth searching when it
+			// gives check (a sacrifice with forcing consequences).
+			if s.cfg.UseSEEPruning && !m.Flags.Has(chess.FlagPromotion) &&
+				!givesCheck(p, m) && StaticExchange(p, m) < 0 {
+				continue
+			}
+			candidates = append(candidates, m)
 		}
 	}
 	if len(candidates) == 0 {

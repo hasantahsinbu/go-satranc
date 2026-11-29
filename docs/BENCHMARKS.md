@@ -151,3 +151,18 @@ The extension is applied only at depth >= 3 so low-budget analysis is not
 destabilised; `TestAnalyzeMateAndForcedMovesEndToEnd` stayed green. Match
 harness post-change: `games=2 W=0 D=2 L=0 score=0.500 plies=320` with the
 insufficient-sample warning — no strength improvement is claimed.
+
+## Quiescence pruning comparison (V21-50)
+
+`TestQuiescenceDeltaAndSEEPruning` calls qsearch directly on the kiwipete
+position at depth 2, alpha=0: nodes fell from 21 to 8 while the score stayed
+226. `TestQuiescenceKeepsCapturesInCheck` confirms that an in-check position
+with a legal capture returns identical nodes and score with pruning on and off.
+
+Delta margin is 150 cp. SEE pruning never removes promotions or checking
+captures. The `Analysis` profile keeps both pruners disabled: pruning a
+marginally losing capture changed a blunder classification in
+`TestAnalyzeMistakesEndpointReplaysBlunder`, so analysis stays faithful while
+Medium/Hard gameplay search uses the faster qsearch. Match harness post-change:
+`games=2 W=0 D=2 L=0 score=0.500 plies=165`, insufficient sample; no strength
+claim is made.

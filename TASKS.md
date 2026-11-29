@@ -870,12 +870,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-50
-- **Task ID / Phase:** V21-50 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-50 / 10 · **Status:** DONE
 - **Title:** Add quiescence delta and SEE pruning.
 - **Priority / Complexity:** Low / Small
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/search.go`, `internal/ai/see.go`, `internal/ai/see_test.go`
 - **Audit findings:** AI-S-03 (SOURCE-VERIFIED)
+- **Evidence / Commit:** SOURCE-VERIFIED · `75eca5c` (qsearch nodes 21→8 with unchanged score/forced mate; captures while in check retained; pruners off for the Analysis profile to keep classifications stable)
 - **Regression tests first:** tactical-suite scores unchanged; node count reduced.
 - **Acceptance criteria:** all captures retained when in check; no tactical regression.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestQuiescence|TestSEE' -count=1 -v`; harness

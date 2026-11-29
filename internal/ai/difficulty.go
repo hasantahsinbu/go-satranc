@@ -25,6 +25,8 @@ type Profile struct {
 	MaxCheckPlies   int
 	UseNullMove     bool
 	NullReduction   int
+	UseDeltaPruning bool // skip hopeless captures in quiescence by stand-pat + gain
+	UseSEEPruning   bool // skip losing captures in quiescence unless they check
 
 	LMRMinMove    int
 	LMRMinDepth   int
@@ -52,14 +54,16 @@ var (
 	Medium = Profile{
 		Name: "Medium", MaxDepth: 3, TimeBudget: 600 * time.Millisecond,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 2, MaxCheckPlies: 4,
-		UseNullMove: true, NullReduction: 3, LMRMinMove: 4, LMRMinDepth: 3,
+		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
+		LMRMinMove: 4, LMRMinDepth: 3,
 		LMRDeepMove: 999, LMRDeepDepth: 999,
 		CaptureScale: 16, HistoryScale: 1, UseHistory: true,
 	}
 	Hard = Profile{
 		Name: "Hard", MaxDepth: 5, TimeBudget: 1800 * time.Millisecond,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 3, MaxCheckPlies: 4,
-		UseNullMove: true, NullReduction: 3, LMRMinMove: 4, LMRMinDepth: 3,
+		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
+		LMRMinMove: 4, LMRMinDepth: 3,
 		LMRDeepMove: 10, LMRDeepDepth: 5, LMRReduction1: 1, LMRReduction2: 2,
 		CaptureScale: 16, HistoryScale: 1, UseHistory: true,
 	}
@@ -68,7 +72,10 @@ var (
 	Analysis = Profile{
 		Name: "Analysis", MaxDepth: 10, TimeBudget: 280 * time.Millisecond,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 2, MaxCheckPlies: 4,
-		UseNullMove: true, NullReduction: 3, LMRMinMove: 4, LMRMinDepth: 3,
+		// Analysis favours fidelity over speed: pruning a marginally losing
+		// capture can change a blunder classification, so it stays off here.
+		UseNullMove: true, NullReduction: 3,
+		LMRMinMove: 4, LMRMinDepth: 3,
 		LMRDeepMove: 10, LMRDeepDepth: 5, LMRReduction1: 1, LMRReduction2: 2,
 		CaptureScale: 16, HistoryScale: 1, UseHistory: true,
 		Weights: EvalWeights{TempoBonus: 8, CheckPenalty: 30},
