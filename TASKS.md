@@ -798,12 +798,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-46
-- **Task ID / Phase:** V21-46 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-46 / 9 · **Status:** DONE
 - **Title:** Curate a verified tactical and endgame position suite.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-37
 - **Target files:** `internal/ai/tactics_suite_test.go` (NEW), `internal/ai/endgame_suite_test.go` (NEW)
 - **Audit findings:** no verified suite; AI-E/ENG claims need evidence
+- **Evidence / Commit:** SOURCE-VERIFIED · `090578d`
 - **Regression tests first:** each position has a source-verified best move; tests fail if the engine picks a different move at fixed nodes.
 - **Acceptance criteria:** pins, forks, skewers, discovered attacks, deflections, mating attacks, promotion tactics, rook/pawn endgames, opposition, passed pawns; no fabricated solutions.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/ai -run 'TestTactics|TestEndgames' -count=1 -v`
