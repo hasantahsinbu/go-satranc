@@ -2,6 +2,8 @@ package server
 
 import (
 	"crypto/tls"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -144,6 +146,63 @@ func TestFrontendNeedsNoInlineOrRemoteScripts(t *testing.T) {
 			if !strings.HasPrefix(src[1], "/") {
 				t.Errorf("%s has a non-same-origin script %q", name, src[1])
 			}
+		}
+	}
+}
+
+func TestAuditLogChainAndRedaction(t *testing.T) {
+	log := NewAuditLog()
+	fields := map[string]any{
+		"sessionToken": "super-secret-token",
+		"nested": map[string]any{
+			"password": "hunter2",
+			"note":     "Bearer abc123",
+			"score":    7,
+		},
+	}
+	first := log.Append("host", "settings.updated", fields)
+	second := log.Append("attacker", "auth.denied", map[string]any{"reason": "bad credential"})
+	if first.Seq != 1 || second.Seq != 2 || second.Prev != first.Hash {
+		t.Fatalf("bad chain: %+v %+v", first, second)
+	}
+	if err := log.Verify(); err != nil {
+		t.Fatalf("chain verification failed: %v", err)
+	}
+	data, err := json.Marshal(log.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	for _, secret := range []string{"super-secret-token", "hunter2", "abc123"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("audit log leaked %q", secret)
+		}
+	}
+	if !strings.Contains(body, "[REDACTED]") {
+		t.Fatal("audit log did not mark redacted fields")
+	}
+	if got := log.Snapshot()[0].Fields["nested"].(map[string]any)["score"]; fmt.Sprint(got) != "7" {
+		t.Fatalf("non-secret field was altered: %v", got)
+	}
+	tampered := log.Snapshot()
+	tampered[1].Event = "auth.allowed"
+	if err := (&AuditLog{events: tampered}).Verify(); err == nil {
+		t.Fatal("tampered audit event passed verification")
+	}
+}
+
+func TestSecurityFindingsClosed(t *testing.T) {
+	open := OpenCriticalOrHigh()
+	if len(open) != 0 {
+		t.Fatalf("open Critical/High findings: %+v", open)
+	}
+	all := VerifiedSecurityFindings()
+	if len(all) < 12 {
+		t.Fatalf("only %d findings verified", len(all))
+	}
+	for _, f := range all {
+		if f.Status != "CLOSED" || f.ClosedBy == "" {
+			t.Errorf("finding %s not closed: %+v", f.ID, f)
 		}
 	}
 }

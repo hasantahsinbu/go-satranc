@@ -1307,12 +1307,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-75
-- **Task ID / Phase:** V21-75 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-75 / 13 · **Status:** DONE
 - **Title:** Run security verification and add tamper-evident audit logging.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-43
 - **Target files:** `internal/server/security.go`, `internal/server/audit_log.go` (NEW), `internal/server/security_headers_test.go`
 - **Audit findings:** SEC-01..06, BE-01..21
+- **Evidence / Commit:** SOURCE-VERIFIED · `b2f862f` (hash-chained redacted audit log with chain verification, zero open Critical/High findings, security regression suite green)
 - **Regression tests first:** all Critical/High findings closed with negative tests; audit events chained by hash and redacted.
 - **Acceptance criteria:** no open Critical/High finding; audit log verifies chain; no secret leakage in logs.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestAuditLog|TestSecurityRegression' -count=1 -v`
