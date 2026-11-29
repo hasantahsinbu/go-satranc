@@ -2334,3 +2334,1296 @@ No browser session, live HTTP server, CI log artifact or device was used; no fin
 | Runtime data / binary internals | 2 | 0 | 0 | 2 |
 
 Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed. All diagnostics were executed with non-destructive commands and recorded exactly. Temporary outputs live only under `/tmp/opencode/`. No application source, test, asset, configuration, data, dependency or binary was modified; no remote push occurred; no release tag was created; only `ROADMAP.md` and `TASKS.md` are modified by this run.
+
+# PART III — V40 TASK REGISTER, PRIORITY QUEUE & EVIDENCE LOG (Phases 20–26)
+
+> Appended by the post-v3.0 planning run. All historical P0–P7, V21 and V30 records above remain verbatim and visibly distinct. **No V40 task is `DONE`**: every status is `NOT STARTED` except `V40-46` and `V40-48`, which are `BLOCKED` because their prerequisite is an unclosed finding rather than a verified-complete task. Every task below carries all 17 fields required by the specification's Part 7.1. The eight-step checkpoint protocol in the historical section applies unchanged to every V40 task. No V40 task was implemented, no source file was changed, no release tag was created and no remote was pushed by this planning run.
+
+**Statuses (only these values):** `NOT STARTED`, `BLOCKED`, `READY`, `IN PROGRESS`, `IMPLEMENTED`, `TESTED`, `REVIEWED`, `DONE`.
+**Evidence values:** `CONFIRMED`, `SOURCE-VERIFIED`, `SUSPECTED`, `UNVERIFIED`, `NOT APPLICABLE`.
+
+**Prerequisite rule enforced:** every V40 dependency is either another V40 task or a V21 task verified present at HEAD. No V30 task is used as a dependency because **no V30 task is implemented** (`git log v2.1.0..HEAD` contains only the v3.0 documentation commit `5f409eb`; V30 implementation files listed in `ROADMAP.md:54` are all absent). `V40-46` and `V40-48` are explicitly BLOCKED and name their prerequisite finding (F-54/F-55) in the Risk field.
+
+---
+
+### V40-01
+- **Task ID:** V40-01
+- **Phase:** 20
+- **Title:** Audit current PGN/annotation/analysis surfaces and define authoritative node-identity and annotation contract (research)
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** verified V21-18, V21-65 (DONE at HEAD); no V30 task is complete
+- **Target files:** internal/chess/pgn.go:10,28,85; internal/chess/notation.go:79,96; internal/storage/storage.go:72-80,129-134,199-227; web/analysis.js:709-778; ROADMAP.md Phase 20
+- **Audit findings:** V40-F-06 (PGN annotation loss), V40-F-07 (node identity)
+- **Regression tests first:** No runtime test (research); validation is a reviewed contract document plus a static grep proving no `article|makale|profanity|canvas` implementations exist yet
+- **Acceptance criteria:** Written contract: nodeId = ply-path + variation-index (immutable across import/export/reload); comment/NAG/arrow/highlight payloads; single annotation model reusing StudyArrow shape; explicitly forbid parallel PGN codecs; no source change
+- **Validation commands:** `git diff --check` (must show no source change); `grep -R 'func ParsePGN\\|func ExportPGN\\|AnalysisRecord\\|StudyArrow' internal/`; review of ROADMAP.md Section 70
+- **Risks:** Research-only: contract may be wrong about hidden state; mitigate by citing exact HEAD line numbers
+- **Compatibility:** Preserve `PGNGame` shape, `PGNInfo`, `ExportPGN` English SAN and existing `saved_analyses` store; contract is additive
+- **Rollback:** No source to revert; if rejected, delete the contract section from docs only
+- **Deliverable:** Reviewed contract recorded in ROADMAP.md Section 70 and TASKS.md Part III
+- **Commit scope:** exactly V40-01
+- **Status:** NOT STARTED
+
+### V40-02
+- **Task ID:** V40-02
+- **Phase:** 20
+- **Title:** Lossless variation-tree codec preserving comments, NAGs, arrows and highlights
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-01
+- **Target files:** internal/chess/pgn_tree.go (NEW), internal/chess/pgn_tree_test.go (NEW), internal/chess/pgn.go:10,28,85
+- **Audit findings:** V40-F-06, V40-F-07
+- **Regression tests first:** `internal/chess/pgn_tree_test.go`: nested variations + $1 NAG + `[%csl]`/`[%cal]` annotations round-trip byte-for-byte; first run must fail because no codec exists
+- **Acceptance criteria:** Fixture tree round-trips with nested variations and annotations; exported SAN remains standard English; no dependency added
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run TestPGNTreeRoundTrip -count=1 -v`; `go vet ./...`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Codec could encode unstable node IDs; bind identity to ply path + variation index from the contract
+- **Compatibility:** `ParsePGN` and `ExportPGN` signatures unchanged; new type additive; PGN text stays English SAN
+- **Rollback:** Revert pgn_tree.go and its test; keep the failing test recorded as skipped with reason
+- **Deliverable:** New codec + passing unit test
+- **Commit scope:** exactly V40-02
+- **Status:** NOT STARTED
+
+### V40-03
+- **Task ID:** V40-03
+- **Phase:** 20
+- **Title:** Extend ParsePGN/ExportPGN for annotation retention and variant FEN metadata
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-01, V40-02
+- **Target files:** internal/chess/pgn.go:10,28,85; internal/chess/notation.go:79,96; internal/chess/notation_test.go (NEW)
+- **Audit findings:** V40-F-06, V40-F-08
+- **Regression tests first:** `internal/chess/pgn_import_test.go` cases for Variant + FEN tags and escaped tag values; must fail on HEAD because stripPGNAnnotations drops content
+- **Acceptance criteria:** NAG/comment/variation and Variant/FEN tags survive export→import for all five variants; `\"`, `\` and Turkish chars in tag values round-trip; English SAN preserved
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run 'TestPGN.*Variant|TestPGN.*Annot' -count=1`; `go vet ./...`; `bash scripts/cover_gate.sh`
+- **Risks:** Escaping changes could break legacy exports; keep `ExportPGN` output compatible for annotation-free games
+- **Compatibility:** Extend, do not replace, `ParsePGN`/`ExportPGN`; stored keys unchanged; PGN remains English SAN
+- **Rollback:** Revert to the pre-change pgn.go/notation.go; retain regression tests marked skipped if the change is abandoned
+- **Deliverable:** Annotation-preserving import/export + tests
+- **Commit scope:** exactly V40-03
+- **Status:** NOT STARTED
+
+### V40-04
+- **Task ID:** V40-04
+- **Phase:** 20
+- **Title:** Register /studio page, asset, nav and SW precache atomically
+- **Priority:** Medium
+- **Complexity:** Small
+- **Dependencies:** V40-01
+- **Target files:** internal/server/web.go:15-23,44-63; internal/server/web_routes_test.go; web/shared-shell.js; web/sw.js:2
+- **Audit findings:** none (feature work)
+- **Regression tests first:** `internal/server/web_routes_test.go`: `/studio` and `/studio.html` return 200 `text/html`, MIME correct, in manifest and SW list; fails before new files exist
+- **Acceptance criteria:** Page 200 with correct MIME; `.html` alias; offline fallback; nav entry Turkish; webAssetFiles/pageRoutes/SW list updated in one commit
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestWebRoutes -count=1`; `make static-audit`; `node --check web/sw.js`; `node scripts/sw_cache_smoke.js`
+- **Risks:** Partial registration breaks offline updates; all three lists must move together
+- **Compatibility:** Additive route; no existing route changes; Turkish nav copy
+- **Rollback:** Revert the three registration files together; keep the test
+- **Deliverable:** Registered page with offline support
+- **Commit scope:** exactly V40-04
+- **Status:** NOT STARTED
+
+### V40-05
+- **Task ID:** V40-05
+- **Phase:** 20
+- **Title:** Studio UI: interactive PGN/FEN viewer/editor and branching move tree
+- **Priority:** High
+- **Complexity:** Very Large
+- **Dependencies:** V40-02, V40-04
+- **Target files:** web/studio.html (NEW), web/studio.js (NEW), web/pages/studio.js (NEW), web/board/render.js:2,13,53,70,77
+- **Audit findings:** V40-F-09 (studio UX flow), V40-F-10 (keyboard/a11y)
+- **Regression tests first:** `scripts/studio_smoke.js` (NEW): fake DOM, add/delete variation, jump to node, Turkish SAN display; fails before controller exists
+- **Acceptance criteria:** Add/delete variation; jump to exact node; Turkish SAN Ş/V/K/F/A in move list; no new JS dependency; keyboard reachable
+- **Validation commands:** `node scripts/studio_smoke.js`; `node --check web/studio.js web/pages/studio.js`; `CGO_ENABLED=0 go test . -run TestStaticAudit`
+- **Risks:** Large UI task: split into V40-05a (viewer) and V40-05b (branch editor) handoff if one session is insufficient; record handoff state
+- **Compatibility:** Extend `GSBoard` and `GSPages`; do not duplicate a board renderer; preserve `window.GS`
+- **Rollback:** Delete three NEW files and their registrations; keep smoke test with skip reason
+- **Deliverable:** Interactive studio page + VM smoke
+- **Commit scope:** exactly V40-05
+- **Status:** NOT STARTED
+
+### V40-06
+- **Task ID:** V40-06
+- **Phase:** 20
+- **Title:** Visual arrows and square highlights editor
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-05
+- **Target files:** web/studio.js (NEW), web/board/render.js:53,70; web/studio.html (NEW)
+- **Audit findings:** V40-F-11 (annotation UX feedback)
+- **Regression tests first:** `scripts/studio_smoke.js` case: arrows/highlights rejected on illegal target squares; per-node persistence via the V40-01 contract
+- **Acceptance criteria:** Reuses `GSBoard.drawArrows`/`drawSquares`; per-node persistence; no illegal target squares; Turkish labels
+- **Validation commands:** `node scripts/studio_smoke.js`; `CGO_ENABLED=0 go test ./internal/chess -run TestPGNTreeRoundTrip`
+- **Risks:** Arrows must not become authoritative state; keep local overlay only
+- **Compatibility:** Additive annotation payload; no change to `drawArrows` signature
+- **Rollback:** Revert studio.js overlay code; retain smoke test
+- **Deliverable:** Arrows/highlights editor
+- **Commit scope:** exactly V40-06
+- **Status:** NOT STARTED
+
+### V40-07
+- **Task ID:** V40-07
+- **Phase:** 20
+- **Title:** One-click PGN/FEN clipboard copy and clean import/export
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-05
+- **Target files:** web/studio.js (NEW), web/core/dom.js:3-5, web/analysis.js:597, internal/chess/pgn.go:85
+- **Audit findings:** V40-F-12 (hostile tag values)
+- **Regression tests first:** `scripts/studio_smoke.js` case: hostile FEN/tag is rejected by `ValidateFEN` before state change; export stays English SAN
+- **Acceptance criteria:** Turkish labels ("Kopyala", "İçe Aktar"); exported PGN standard English SAN; hostile tag values escaped; invalid FEN rejected via `ValidateFEN`
+- **Validation commands:** `node scripts/studio_smoke.js`; `CGO_ENABLED=0 go test ./internal/chess -run TestPGNImport -count=1`
+- **Risks:** Clipboard permission failure must degrade gracefully; no state overwrite
+- **Compatibility:** Preserve `formatSanTR` and `ExportPGN` contracts; no new dependency
+- **Rollback:** Revert studio copy/import code; keep tests
+- **Deliverable:** Safe copy/import UI
+- **Commit scope:** exactly V40-07
+- **Status:** NOT STARTED
+
+### V40-08
+- **Task ID:** V40-08
+- **Phase:** 20
+- **Title:** High-DPI Canvas board PNG exporter (zero external libraries)
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-05, V40-06
+- **Target files:** web/board/png.js (NEW), web/studio.html (NEW), scripts/png_export_smoke.js (NEW)
+- **Audit findings:** V40-F-13 (zero-asset/PNG risk)
+- **Regression tests first:** `scripts/png_export_smoke.js`: fake Canvas records draw calls; assert no `fetch`, no `innerHTML`, devicePixelRatio scaling, Turkish piece letters
+- **Acceptance criteria:** Coordinates, arrows, highlights, Turkish notation, DPR scaling; no network fetch or external library; safe when Canvas unavailable
+- **Validation commands:** `node scripts/png_export_smoke.js`; `node --check web/board/png.js`; `CGO_ENABLED=0 go test ./internal/chess -run TestBoardEncodings`
+- **Risks:** Canvas may be unavailable in jsdom-like fakes; test fake must model `null` context; no external font/image fetch
+- **Compatibility:** New module only; no change to `GSBoard`; exported image is a client artifact
+- **Rollback:** Delete png.js and smoke test if abandoned
+- **Deliverable:** PNG exporter module + smoke
+- **Commit scope:** exactly V40-08
+- **Status:** NOT STARTED
+
+### V40-09
+- **Task ID:** V40-09
+- **Phase:** 20
+- **Title:** Clipboard image copy, PNG download and article-embed handoff
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-08
+- **Target files:** web/board/png.js (NEW), web/studio.js (NEW), scripts/png_export_smoke.js (NEW)
+- **Audit findings:** V40-F-13
+- **Regression tests first:** `scripts/png_export_smoke.js` case: embed payload with `<script>` and external URL produces inert text and zero network calls
+- **Acceptance criteria:** `ClipboardItem`/`toBlob` with graceful fallback; deterministic filename; embed payload validated before DOM insertion; Turkish success/error toasts
+- **Validation commands:** `node scripts/png_export_smoke.js`; `node --check web/studio.js`; static audit
+- **Risks:** Browser-only clipboard image support is UNVERIFIED without a browser; mark manual matrix
+- **Compatibility:** Additive handoff payload; no new permanent JS dependency
+- **Rollback:** Revert handoff code; keep tests
+- **Deliverable:** PNG copy/download + handoff
+- **Commit scope:** exactly V40-09
+- **Status:** NOT STARTED
+
+### V40-10
+- **Task ID:** V40-10
+- **Phase:** 20
+- **Title:** "Analiz Tahtasında Oyna / İncele" one-click transfer at exact node
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-05, V40-07
+- **Target files:** web/shared.js:1622,1632,3372-3375; web/analysis.js:682-778; web/studio.js (NEW)
+- **Audit findings:** V40-F-14 (node transfer/state leak), V40-F-07
+- **Regression tests first:** `scripts/studio_smoke.js` case: transfer with nested-variation nodeId restores exact FEN/PGN/variant and clears stale `pendingAnalysisGame`
+- **Acceptance criteria:** Extends `pendingAnalysisGame` handoff; node/FEN/PGN/variant preserved; no stale state leak; Turkish button label
+- **Validation commands:** `node scripts/studio_smoke.js`; `node scripts/analysis_state_smoke.js`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** SessionStorage can be disabled; must fail visibly, not silently
+- **Compatibility:** Keep `pendingAnalysisGame` key and shape; additive fields optional
+- **Rollback:** Revert handoff additions; retain smoke tests
+- **Deliverable:** Exact-node analysis transfer
+- **Commit scope:** exactly V40-10
+- **Status:** NOT STARTED
+
+### V40-11
+- **Task ID:** V40-11
+- **Phase:** 20
+- **Title:** Extend AnalysisRepository for tags, search, duplicate and versioning
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-01
+- **Target files:** internal/storage/storage.go:72-80,129-134,240-253; internal/storage/file.go:556-578; internal/storage/storage_test.go; internal/storage/file_test.go:62
+- **Audit findings:** V40-F-15 (analysis record extensibility)
+- **Regression tests first:** `internal/storage/storage_test.go`: old record without tags/version loads; new record round-trips; duplicate creates new ID; must fail on HEAD
+- **Acceptance criteria:** Backwards-compatible `AnalysisRecord` tags+version fields; `Store` embedding intact; new log kinds and snapshot fields; deterministic migration
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run TestAnalysis -count=1 -v`; `go vet ./...`; `bash scripts/cover_gate.sh`
+- **Risks:** Snapshot schema change without version checks can corrupt old data; add checksum/version (coordinate with V40-49)
+- **Compatibility:** Extend `AnalysisRecord` and `AnalysisRepository`; no replacement repository; old snapshots readable
+- **Rollback:** Revert record fields and log kinds; keep old-snapshot fixture test
+- **Deliverable:** Extended repository + migration test
+- **Commit scope:** exactly V40-11
+- **Status:** NOT STARTED
+
+### V40-12
+- **Task ID:** V40-12
+- **Phase:** 20
+- **Title:** Authenticated analysis persistence API ("Veritabanına Kaydet")
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-11
+- **Target files:** internal/server/analysis_persistence.go (NEW), internal/server/handlers.go:123-315, internal/server/dto.go, internal/server/rate_limit.go
+- **Audit findings:** V40-F-16 (owner-only analysis authz)
+- **Regression tests first:** `internal/server/analysis_persistence_test.go` (NEW): foreign user gets 403 on save/update/duplicate/delete; unauthenticated gets 401; rate limit enforced
+- **Acceptance criteria:** `/api/analysis/save`, `/list`, `/get`, `/duplicate`, `/delete`; owner-only auth; rate limits; optional additive fields; stable `APIError` DTO
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestAnalysisPersistence -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`
+- **Risks:** New routes must not reorder the flat switch; token must never appear in responses
+- **Compatibility:** Additive routes; no change to `/api/analyze`; JSON fields optional
+- **Rollback:** Delete handler file and route arms; retain negative tests
+- **Deliverable:** Persistence API + authz tests
+- **Commit scope:** exactly V40-12
+- **Status:** NOT STARTED
+
+### V40-13
+- **Task ID:** V40-13
+- **Phase:** 20
+- **Title:** Studio/analysis persistence UI and saved_analyses reconciliation
+- **Priority:** Medium
+- **Complexity:** Large
+- **Dependencies:** V40-10, V40-12
+- **Target files:** web/studio.js (NEW), web/analysis.js:709-778, web/shared.js:523-534,510,561-577
+- **Audit findings:** V40-F-17 (IDB conflict/account leakage), V40-F-18 (keyPath semantics residual)
+- **Regression tests first:** `scripts/analysis_state_smoke.js` extension: account switch clears private state; server/IDB conflict uses documented policy; fake IDB keyPath semantics match real IDB
+- **Acceptance criteria:** Save/tag/search/update/duplicate/reload flows; conflict policy; account switch clears private state; Turkish labels
+- **Validation commands:** `node scripts/analysis_state_smoke.js`; `node scripts/logout_dom_smoke.js`; `node scripts/studio_smoke.js`
+- **Risks:** IDB fallback maps diverge from real IDB; must test fake keyPath behavior
+- **Compatibility:** Extend `saved_analyses` store; no new store without V40-52 migration framework
+- **Rollback:** Revert UI changes; keep smoke tests
+- **Deliverable:** Persistence UI + conflict policy
+- **Commit scope:** exactly V40-13
+- **Status:** NOT STARTED
+
+### V40-14
+- **Task ID:** V40-14
+- **Phase:** 20
+- **Title:** Studio, PNG and persistence regression suite with Turkish localization and a11y
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-02, V40-03, V40-04, V40-05, V40-06, V40-07, V40-08, V40-09, V40-10, V40-11, V40-12, V40-13
+- **Target files:** scripts/studio_smoke.js (NEW), scripts/png_export_smoke.js (NEW), scripts/tr_strings_test.go:13-17, internal/chess/pgn_tree_test.go (NEW), internal/server/analysis_persistence_test.go (NEW)
+- **Audit findings:** V40-F-02 (page_smoke gate), V40-F-19 (Turkish denylist coverage), V40-F-20 (Page controller gate), V40-F-68
+- **Regression tests first:** Fix `scripts/page_smoke.js:22` expected list to include every controller and wire all VM smokes into Makefile/CI; add studio/PNG cases; denylist extended to new pages
+- **Acceptance criteria:** Go codec tests, VM smoke tests, denylist clean, keyboard reachable, all six feedback states present, no English UI literal in new journeys
+- **Validation commands:** `node scripts/page_smoke.js`; `make js-check`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Fixing the gate changes CI behavior; must be in the same commit as new controllers
+- **Compatibility:** Test-only + gate wiring; no production behavior change
+- **Rollback:** Revert gate edits only if a controller is removed; keep tests
+- **Deliverable:** Green gates for Phase 20
+- **Commit scope:** exactly V40-14
+- **Status:** NOT STARTED
+
+### V40-15
+- **Task ID:** V40-15
+- **Phase:** 21
+- **Title:** Article domain model and storage contract
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-01 (contract), verified V21-22 (PARTIAL — auth body token retained; see risks)
+- **Target files:** internal/storage/storage.go:8-80,129-134,240-253 (NEW ArticleRecord/ArticleRepository), internal/storage/file.go (NEW log kinds), internal/storage/storage_test.go, docs/adr/ADR-ARTICLE-001.md (NEW)
+- **Audit findings:** none (feature work)
+- **Regression tests first:** `internal/storage/storage_test.go`: draft→published→archived transitions, owner-only fields, versioned migration from a snapshot without articles must fail before implementation; no article code exists at HEAD
+- **Acceptance criteria:** `ArticleRecord`, `ArticleRepository`, categories, tags, states; added to `Store`; versioned migration; no duplicate of `StudyRecord`
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run TestArticle -count=1 -v`; `go vet ./...`
+- **Risks:** Auth body-token residual V30-F-02 could weaken ownership checks; article ownership must not rely on body-supplied user ID alone
+- **Compatibility:** Extend `Store` interface additively; stable API category identifiers with Turkish display labels only
+- **Rollback:** Revert record/repository additions; keep migration fixture
+- **Deliverable:** Article storage contract + migration test
+- **Commit scope:** exactly V40-15
+- **Status:** NOT STARTED
+
+### V40-16
+- **Task ID:** V40-16
+- **Phase:** 21
+- **Title:** Structured-content sanitizer (no raw HTML)
+- **Priority:** Critical
+- **Complexity:** Large
+- **Dependencies:** V40-15
+- **Target files:** internal/server/article_sanitize.go (NEW), internal/server/article_sanitize_test.go (NEW), docs/adr/ADR-ARTICLE-002.md (NEW)
+- **Audit findings:** none (feature work, security-critical)
+- **Regression tests first:** `internal/server/article_sanitize_test.go` with hostile payloads: `<script>`, `onerror=`, `javascript:`, deep nesting, Turkish text; must produce inert text and bounded depth; write before implementation
+- **Acceptance criteria:** Allowlist block/inline model (paragraph, heading, board widget, move annotation, list, quote); hostile payloads inert; rendering via `textContent`; no raw HTML stored or rendered; no Go dependency
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestArticleSanitize -count=1 -v`; `CGO_ENABLED=0 go test ./internal/ai -run '^$' -fuzz '^FuzzArticleSanitize$' -fuzztime=3s` (once target exists); `go vet ./...`
+- **Risks:** Sanitizer must not be bypassed by Unicode/Turkish characters; fuzz with fixed time and recorded output
+- **Compatibility:** New API type only; stored content is structured JSON, never HTML; no change to chat escaping
+- **Rollback:** Delete sanitizer files if abandoned; keep hostile fixtures as skipped tests
+- **Deliverable:** Inert sanitizer + fuzz target
+- **Commit scope:** exactly V40-16
+- **Status:** NOT STARTED
+
+### V40-17
+- **Task ID:** V40-17
+- **Phase:** 21
+- **Title:** Article CRUD API with owner-only authorization
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-15, V40-16
+- **Target files:** internal/server/article_handlers.go (NEW), internal/server/handlers.go:123-315, internal/server/dto.go, internal/server/rate_limit.go
+- **Audit findings:** V40-F-16, V40-F-21 (owner-only authz)
+- **Regression tests first:** `internal/server/article_handlers_test.go` (NEW): foreign owner → 403; unauthenticated → 401; invalid transition draft→archived → 400; write before implementation
+- **Acceptance criteria:** CRUD with draft→published→archived transitions; foreign owner 403; rate limits; stable error DTO; no token in response
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestArticle -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`
+- **Risks:** Route ordering in flat switch; body-supplied user ID must never be trusted
+- **Compatibility:** Additive `/api/articles*` routes; no change to study API
+- **Rollback:** Delete handler and route arms; retain negative tests
+- **Deliverable:** Article CRUD + authz tests
+- **Commit scope:** exactly V40-17
+- **Status:** NOT STARTED
+
+### V40-18
+- **Task ID:** V40-18
+- **Phase:** 21
+- **Title:** Bookmarks, upvotes and moderated comments API
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-17
+- **Target files:** internal/server/article_handlers.go (NEW), internal/storage/storage.go (NEW records), docs/adr/ADR-ARTICLE-003.md (NEW)
+- **Audit findings:** V40-F-22 (idempotency), V40-F-23 (moderation states)
+- **Regression tests first:** `internal/server/article_social_test.go` (NEW): duplicate bookmark/upvote is a no-op; hidden comment visible only to moderator; must fail before implementation
+- **Acceptance criteria:** Idempotent per user; one active bookmark/upvote per article; comment states visible to moderators; audit trail recorded via existing `AuditLog.Append`
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestArticleSocial -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Unbounded comment growth; apply caps from V40-50 (  bounded maps) to storage records too
+- **Compatibility:** Additive records and routes; category identifiers unchanged
+- **Rollback:** Revert social additions; keep idempotency tests
+- **Deliverable:** Social API + moderation tests
+- **Commit scope:** exactly V40-18
+- **Status:** NOT STARTED
+
+### V40-19
+- **Task ID:** V40-19
+- **Phase:** 21
+- **Title:** Register /articles, /articles/new, /articles/:id in web.go, nav and SW
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-15
+- **Target files:** internal/server/web.go:15-23,44-63; internal/server/web_routes_test.go; web/shared-shell.js; web/sw.js:2
+- **Audit findings:** V40-F-03 (SW cache commit), V40-F-04 (page registration atomicity)
+- **Regression tests first:** `internal/server/web_routes_test.go`: clean URLs and `.html` aliases where applicable return 200 with correct MIME, appear in manifest and SW list; fail before registration
+- **Acceptance criteria:** All three route forms registered; `.html` aliases where applicable; nav entry Turkish; offline fallback; single atomic commit
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestWebRoutes -count=1`; `make static-audit`; `node scripts/sw_cache_smoke.js`; `node --check web/sw.js`
+- **Risks:** `:id` dynamic route must be handled by a prefix case in `APIHandler`/web router, not a new engine
+- **Compatibility:** Additive routes only; preserve nine existing pages and `/?room=`
+- **Rollback:** Revert web.go/shared-shell.js/sw.js edits together; keep route test
+- **Deliverable:** Registered article pages
+- **Commit scope:** exactly V40-19
+- **Status:** NOT STARTED
+
+### V40-20
+- **Task ID:** V40-20
+- **Phase:** 21
+- **Title:** Article authoring UI with structured editor, fully Turkish
+- **Priority:** High
+- **Complexity:** Very Large
+- **Dependencies:** V40-17, V40-19
+- **Target files:** web/articles.html (NEW), web/articles.js (NEW), web/pages/articles.js (NEW), scripts/article_smoke.js (NEW)
+- **Audit findings:** V40-F-19, V40-F-24 (feedback states)
+- **Regression tests first:** `scripts/article_smoke.js` (NEW): no raw HTML field exists; all six feedback states render; Turkish labels; fails before controller exists
+- **Acceptance criteria:** Structured editor (block sequence only); no raw HTML field; loading/empty/error/confirmation/success/disabled states; keyboard reachable; Ş/V/K/F/A in move displays
+- **Validation commands:** `node scripts/article_smoke.js`; `node --check web/articles.js web/pages/articles.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Large UI: split authoring into V40-20a editor and V40-20b publish flow if needed; handoff state in TASKS.md
+- **Compatibility:** Extend `GSPages` and `GSBoard`; no duplicate renderer; PGN inside widgets stays English SAN
+- **Rollback:** Delete three NEW files; keep smoke tests
+- **Deliverable:** Authoring UI + smoke
+- **Commit scope:** exactly V40-20
+- **Status:** NOT STARTED
+
+### V40-21
+- **Task ID:** V40-21
+- **Phase:** 21
+- **Title:** Interactive embedded board/PGN widget
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-20, V40-05
+- **Target files:** web/articles.js (NEW), web/studio.js (NEW), web/board/render.js:13,53,70,77
+- **Audit findings:** V40-F-25 (widget authority)
+- **Regression tests first:** `scripts/article_smoke.js` case: widget stepping uses exact node IDs from V40-01 and never mutates game/rating state
+- **Acceptance criteria:** Reuses studio node model and `GSBoard`; step through trap; arrows/highlights; no duplicate board renderer; widget state local and non-authoritative
+- **Validation commands:** `node scripts/article_smoke.js`; `node scripts/studio_smoke.js`; `CGO_ENABLED=0 go test ./internal/chess -run TestPGNTreeRoundTrip`
+- **Risks:** Widget must not call engine or rating endpoints; no privilege escalation
+- **Compatibility:** Extend PGN codec and GSBoard; no new board implementation
+- **Rollback:** Revert widget code; keep smoke test
+- **Deliverable:** Embedded board widget
+- **Commit scope:** exactly V40-21
+- **Status:** NOT STARTED
+
+### V40-22
+- **Task ID:** V40-22
+- **Phase:** 21
+- **Title:** "Analiz Tahtasında Aç" and repertoire import from article line
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-21, V40-10, verified V21-61 (DONE at HEAD: /api/repertoire exists)
+- **Target files:** web/articles.js (NEW), web/studio.js (NEW), internal/server/repertoire.go, scripts/article_smoke.js (NEW)
+- **Audit findings:** V40-F-14, V40-F-26 (privilege escalation on import)
+- **Regression tests first:** `scripts/article_smoke.js` case: malformed PGN line rejected before `/api/repertoire` call; no host/private-room field accepted
+- **Acceptance criteria:** Exact node transfer; PGN validated via `ParsePGN` before repertoire import; no privilege escalation; Turkish labels
+- **Validation commands:** `node scripts/article_smoke.js`; `CGO_ENABLED=0 go test ./internal/server -run TestRepertoire -count=1`
+- **Risks:** Repertoire API may reject annotation-rich PGN; import sanitized main line only
+- **Compatibility:** Extend `/api/repertoire`; preserve its request DTO; additive optional fields
+- **Rollback:** Revert handoff code; keep tests
+- **Deliverable:** Analysis/repertoire handoff
+- **Commit scope:** exactly V40-22
+- **Status:** NOT STARTED
+
+### V40-23
+- **Task ID:** V40-23
+- **Phase:** 21
+- **Title:** Article listing, category filtering, tags, bookmarks and upvotes UI
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-18, V40-20
+- **Target files:** web/articles.html (NEW), web/articles.js (NEW), web/pages/articles.js (NEW)
+- **Audit findings:** V40-F-19, V40-F-27 (deterministic ordering)
+- **Regression tests first:** `scripts/article_smoke.js`: five categories, deterministic ordering, empty/loading/error states; Turkish labels; fail before controller exists
+- **Acceptance criteria:** Five categories (Açılış Tuzağı, Taktik, Oyunsonu, Strateji, Turnuva Analizi); deterministic ordering; empty/loading/error states; no English UI literal
+- **Validation commands:** `node scripts/article_smoke.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Category enum values are stable identifiers; do not translate stored values
+- **Compatibility:** Additive listing UI only
+- **Rollback:** Revert listing code; keep smoke test
+- **Deliverable:** Article listing UI
+- **Commit scope:** exactly V40-23
+- **Status:** NOT STARTED
+
+### V40-24
+- **Task ID:** V40-24
+- **Phase:** 21
+- **Title:** Moderation queue and comment moderation controls
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-18
+- **Target files:** web/articles.html (NEW), web/pages/articles.js (NEW), internal/server/article_handlers.go (NEW), web/shared-shell.js
+- **Audit findings:** V40-F-23, V40-F-28 (moderator authz)
+- **Regression tests first:** `internal/server/article_moderation_test.go` (NEW): non-moderator hide/delete → 403; audit trail record asserted; write before implementation
+- **Acceptance criteria:** Only authorized moderators hide/delete comments; audit trail; no cross-user private data; Turkish labels
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestArticleModeration -count=1 -v`; `node scripts/article_smoke.js`
+- **Risks:** Moderator role source must be server-side session, never client field
+- **Compatibility:** Additive endpoints; reuse `AuditLog.Append`
+- **Rollback:** Revert moderation code; keep negative tests
+- **Deliverable:** Moderation queue + authz tests
+- **Commit scope:** exactly V40-24
+- **Status:** NOT STARTED
+
+### V40-25
+- **Task ID:** V40-25
+- **Phase:** 21
+- **Title:** Article security, XSS, authorization and localization suite
+- **Priority:** Critical
+- **Complexity:** Medium
+- **Dependencies:** V40-16, V40-17, V40-18, V40-19, V40-20, V40-21, V40-22, V40-23, V40-24
+- **Target files:** internal/server/article_sanitize_test.go (NEW), scripts/article_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Audit findings:** V40-F-02, V40-F-19, V40-F-29 (XSS sink)
+- **Regression tests first:** Go sanitizer fuzz with fixed `-fuzztime` and recorded seed/corpus; VM DOM test proving zero `innerHTML` insertion of article content; owner-only proofs; denylist clean; a11y checklist
+- **Acceptance criteria:** No raw HTML reaches output; hostile payloads inert; foreign owner 403; every new string Turkish; keyboard reachable; all feedback states
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestArticleSanitize -count=1`; `CGO_ENABLED=0 go test ./internal/ai -run '^$' -fuzz '^FuzzArticleSanitize$' -fuzztime=3s`; `node scripts/article_smoke.js`; `make js-check`; `make static-audit`
+- **Risks:** Fuzz output must be recorded with exact command/time; no claim without observed output
+- **Compatibility:** Test/gate-only task; no production behavior change
+- **Rollback:** Revert gate changes only; keep security tests
+- **Deliverable:** Article security suite
+- **Commit scope:** exactly V40-25
+- **Status:** NOT STARTED
+
+### V40-26
+- **Task ID:** V40-26
+- **Phase:** 22
+- **Title:** Profanity normalization and policy contract (research)
+- **Priority:** High
+- **Complexity:** Small
+- **Dependencies:** verified `internal/server/chat_handlers.go:14-18,70-116` (DONE at HEAD); no V30 task complete
+- **Target files:** internal/server/chat_handlers.go:14-18,70-116; docs/adr/ADR-PROFANITY-001.md (NEW); ROADMAP.md Phase 22
+- **Audit findings:** V40-F-30 (no server-side content filter), V40-F-31, V40-F-32
+- **Regression tests first:** Review-only validation: `grep -R 'profan\\|küfür\\|filterText' --include='*.go' .` must show zero matches before implementation
+- **Acceptance criteria:** Written spec for normalize→detect→classify→act; deterministic stage order (Unicode/Turkish folding, zero-width removal, repeated letters, leetspeak, separators, word boundary, allowlist); decision reasons `blocked:*`/`allowed:false-positive`; no source change
+- **Validation commands:** No filter exists; inventing new defects is forbidden; contract cites exact chat handler lines and preserves 5/10s rate limit and 240-byte cap
+- **Risks:** Research-only risk: allowlist false negatives for Turkish words; require hand-verified fixtures in V40-28
+- **Compatibility:** Preserve chat rate limit, 240-byte cap, spectator isolation and SSE event shape
+- **Rollback:** No source to revert; discard contract if rejected
+- **Deliverable:** Reviewed profanity contract + ADR outline
+- **Commit scope:** exactly V40-26
+- **Status:** NOT STARTED
+
+### V40-27
+- **Task ID:** V40-27
+- **Phase:** 22
+- **Title:** Implement internal/server/profanity.go engine
+- **Priority:** Critical
+- **Complexity:** Large
+- **Dependencies:** V40-26
+- **Target files:** internal/server/profanity.go (NEW), internal/server/profanity_test.go (NEW), docs/adr/ADR-PROFANITY-001.md (NEW)
+- **Audit findings:** V40-F-30, V40-F-31 (obfuscation bypass), V40-F-32
+- **Regression tests first:** `internal/server/profanity_test.go` stage-by-stage pure tests plus obfuscation matrix; must fail before engine exists
+- **Acceptance criteria:** Turkish/English lexicon; diacritics, leetspeak, repeats, spaced/punctuated splits, zero-width; Scunthorpe-safe boundaries; structured reason without echoing offending text; no Go dependency
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestProfanity -count=1 -v`; `go vet ./...`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** False positives on legitimate Turkish words; mitigate with allowlist fixtures and deterministic stage order
+- **Compatibility:** Additive package only; no change to `Chat` signature until V40-29
+- **Rollback:** Delete engine and tests if abandoned; keep fixtures as skipped tests
+- **Deliverable:** Filter engine + unit tests
+- **Commit scope:** exactly V40-27
+- **Status:** NOT STARTED
+
+### V40-28
+- **Task ID:** V40-28
+- **Phase:** 22
+- **Title:** Profanity fuzz corpus and false-positive fixtures
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-27
+- **Target files:** internal/server/profanity_fuzz_test.go (NEW), internal/server/testdata/profanity/ (NEW corpus), internal/server/profanity_test.go
+- **Audit findings:** V40-F-31, V40-F-32 (false positives)
+- **Regression tests first:** Fuzz target `FuzzProfanityNormalize` with fixed `-fuzztime=3s`, recorded execs and seed; hand-verified Turkish words that must remain allowed; no panic, bounded time
+- **Acceptance criteria:** No panic; deterministic classification; allowlist invariants; exact fuzz command/execs recorded; corpus committed under testdata
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run '^$' -fuzz '^FuzzProfanityNormalize$' -fuzztime=3s`; `CGO_ENABLED=0 go test ./internal/server -run TestProfanityFalsePositives -count=1`
+- **Risks:** Fuzz may find unbounded normalization time; cap input length before normalization
+- **Compatibility:** Test/corpus only; no runtime behavior change
+- **Rollback:** Delete fuzz/corpus if engine abandoned; keep hand-verified fixtures
+- **Deliverable:** Fuzz target + false-positive fixtures
+- **Commit scope:** exactly V40-28
+- **Status:** NOT STARTED
+
+### V40-29
+- **Task ID:** V40-29
+- **Phase:** 22
+- **Title:** Wire filter into RoomManager.Chat
+- **Priority:** Critical
+- **Complexity:** Medium
+- **Dependencies:** V40-27
+- **Target files:** internal/server/chat_handlers.go:70-116; internal/server/chat_api_test.go; internal/server/profanity.go (NEW)
+- **Audit findings:** V40-F-30, V40-F-33 (filter bypass at broadcast)
+- **Regression tests first:** `internal/server/chat_api_test.go` case: obfuscated slur is rejected with structured reason and no `chat` event published; must fail on HEAD (no filter)
+- **Acceptance criteria:** Filter applied before publish; 5/10s rate limit, 240-byte cap, `requireRoomCredential`, spectator isolation and SSE event shape preserved; reason redacted in logs
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestChat|TestProfanity' -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `bash scripts/cover_gate.sh`
+- **Risks:** Filter must not add latency under `room.mu`; normalize before taking the lock
+- **Compatibility:** Extend `RoomManager.Chat` only; no parallel chat implementation; keep `escapeHTML` client escaping
+- **Rollback:** Revert filter call in Chat; keep negative tests
+- **Deliverable:** Filtered chat + tests
+- **Commit scope:** exactly V40-29
+- **Status:** NOT STARTED
+
+### V40-30
+- **Task ID:** V40-30
+- **Phase:** 22
+- **Title:** Quick-Chat Shortcuts bar and hotkeys
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-29
+- **Target files:** web/index.html:186-193 (`#chatPills`, `[data-chat]`), web/shared.js:275,3128-3140, scripts/chat_pills_smoke.js (NEW)
+- **Audit findings:** V40-F-34 (English chat pills), V40-F-35 (no hotkeys/a11y)
+- **Regression tests first:** `scripts/chat_pills_smoke.js` (NEW): eight Turkish pills, hotkeys, aria-labels, no browser default conflict; fails before translation
+- **Acceptance criteria:** Extend existing `#chatPills` bar with eight Turkish pills (GG, GL, HF, EZ, İyi hamle!, Teşekkürler, Tebrikler, Rövanş?); hotkeys documented and a11y labelled; no parallel bar
+- **Validation commands:** `node scripts/chat_pills_smoke.js`; `node --check web/shared.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Hotkey conflicts with browser defaults; choose non-reserved keys and document
+- **Compatibility:** Extend `#chatPills` and `data-chat` handler; do not create a new bar
+- **Rollback:** Revert pill labels/hotkeys; keep smoke test
+- **Deliverable:** Translated quick-chat bar
+- **Commit scope:** exactly V40-30
+- **Status:** NOT STARTED
+
+### V40-31
+- **Task ID:** V40-31
+- **Phase:** 22
+- **Title:** Per-player chat mute / quick-chat-only toggle
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-29
+- **Target files:** internal/server/chat_handlers.go (NEW preference), internal/server/dto.go, internal/storage/storage.go (NEW ChatPreference), web/index.html:194-200, web/shared.js:275
+- **Audit findings:** V40-F-36 (forgeable client preference)
+- **Regression tests first:** `internal/server/chat_preference_test.go` (NEW): forged client preference ignored; only affected player sees state; survives reconnect; fails before implementation
+- **Acceptance criteria:** Server-authoritative preference; cannot be forged by client; visible to affected player only; survives reconnect; Turkish labels
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestChatPreference -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Preference storage must be keyed by authenticated identity, not clientId
+- **Compatibility:** Additive preference record/route; preserve chat event shape
+- **Rollback:** Revert preference code; keep negative tests
+- **Deliverable:** Server-side mute toggle + tests
+- **Commit scope:** exactly V40-31
+- **Status:** NOT STARTED
+
+### V40-32
+- **Task ID:** V40-32
+- **Phase:** 22
+- **Title:** Chat realtime edge cases
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-29
+- **Target files:** internal/server/chat_handlers.go:108-115; internal/server/room_handlers.go:82-99,367-400; internal/realtime/realtime.go:51,58-63; internal/server/sse_eventid_test.go
+- **Audit findings:** V40-F-37 (replay duplication), V40-F-38 (spectator chat leak), V40-F-73
+- **Regression tests first:** `internal/server/chat_realtime_test.go` (NEW): reconnect/replay of chat events, slow subscriber, spectator payload isolation, no duplicate delivery; fails before fix
+- **Acceptance criteria:** Chat events carry `Event.Seq`; replay gap handled without duplicate delivery; spectator payload isolated; slow clients bounded
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestChatRealtime|TestSSEEventIDs' -count=1 -v`; `make sse-live`
+- **Risks:** Replay ring 256 eviction; coordinate with V40-49 segmentation
+- **Compatibility:** Additive event fields only; no change to `RoomEventForViewer` contract
+- **Rollback:** Revert changes; keep realtime tests
+- **Deliverable:** Chat realtime suite
+- **Commit scope:** exactly V40-32
+- **Status:** NOT STARTED
+
+### V40-33
+- **Task ID:** V40-33
+- **Phase:** 22
+- **Title:** Chat/profanity regression, load and localization suite
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-26, V40-27, V40-28, V40-29, V40-30, V40-31, V40-32
+- **Target files:** internal/server/profanity_test.go, internal/server/chat_api_test.go, scripts/chat_pills_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Audit findings:** V40-F-02, V40-F-19, V40-F-31, V40-F-32
+- **Regression tests first:** `internal/server/chat_api_test.go` obfuscation/false-positive fixtures and `scripts/chat_pills_smoke.js` (NEW); write before implementation and record the observed failure
+- **Acceptance criteria:** Obfuscation matrix, false-positive matrix, VM smoke, denylist clean, rate-limit load test; touch targets verified in browser or marked UNVERIFIED with exact manual matrix
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestProfanity|TestChat' -count=1`; `CGO_ENABLED=0 go test ./internal/server -run TestRateLimit -bench . -benchtime=100x`; `node scripts/chat_pills_smoke.js`; `make js-check`
+- **Risks:** No browser session: mobile touch verification UNVERIFIED by design; record manual matrix
+- **Compatibility:** Test/gate-only; no production change
+- **Rollback:** Revert gate changes only; keep tests
+- **Deliverable:** Chat/profanity suite
+- **Commit scope:** exactly V40-33
+- **Status:** NOT STARTED
+
+### V40-34
+- **Task ID:** V40-34
+- **Phase:** 23
+- **Title:** Audit existing rematch/series paths and define state-machine contract (research)
+- **Priority:** High
+- **Complexity:** Small
+- **Dependencies:** verified V21-04, V21-07, V21-65 (DONE at HEAD); no V30 task complete
+- **Target files:** internal/server/handlers.go:137-138,503; internal/server/room.go:528-616,580; internal/server/manager.go:203-255; internal/server/dto.go:30-41; internal/server/series_swap_test.go; docs/adr/ADR-REMATCH-001.md (NEW)
+- **Audit findings:** V40-F-39 (rematch state gaps), V40-F-40 (English UI labels), V40-F-42, V40-F-88, V40-F-89
+- **Regression tests first:** No runtime test (research): `grep -n` evidence table for every cited symbol; contract must be rejected if any line drifts
+- **Acceptance criteria:** Written mapping of `/api/rematch`, room action `"rematch"`, `recordSeriesResult`; four states and idempotency keys; forbid a second swap path; no source change
+- **Validation commands:** Review-only: diff must show no source change; verify exact line numbers with `grep -n` before writing the contract
+- **Risks:** Research risk: existing `/api/rematch` is client-driven and may not support server expiry; document migration
+- **Compatibility:** Extend all three existing paths; keep `RematchRequest` backward compatible with optional fields
+- **Rollback:** No source to revert; discard contract if rejected
+- **Deliverable:** Reviewed rematch contract + ADR outline
+- **Commit scope:** exactly V40-34
+- **Status:** NOT STARTED
+
+### V40-35
+- **Task ID:** V40-35
+- **Phase:** 23
+- **Title:** Server-authoritative rematch state machine with idempotency
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-34
+- **Target files:** internal/server/rematch.go (NEW), internal/server/rematch_test.go (NEW), internal/server/handlers.go:137-138,503, internal/server/room.go:580
+- **Audit findings:** V40-F-39, V40-F-41 (double-click duplicate room), V40-F-72, V40-F-88, V40-F-89
+- **Regression tests first:** `internal/server/rematch_test.go`: 8-goroutine double offer/accept produces one offer/room; expired offer rejected; foreign token rejected; fails before implementation
+- **Acceptance criteria:** States `rematch_offered/accepted/declined/expired`; server-generated idempotency key bound to game ID + player identity; double offer/accept is a no-op; TTL from server time; no client-supplied offer ID
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestRematch -count=1 -v`; `CGO_ENABLED=0 go test ./...`; CI `-race` for the 8-goroutine test
+- **Risks:** Lock order: rematch state must not be placed under `Room.mu → Game.mu`; use a dedicated mutex
+- **Compatibility:** Extend `/api/rematch` and room action; preserve `RematchRequest` DTO additively
+- **Rollback:** Delete rematch.go/test if abandoned; keep negative tests
+- **Deliverable:** State machine + concurrency tests
+- **Commit scope:** exactly V40-35
+- **Status:** NOT STARTED
+
+### V40-36
+- **Task ID:** V40-36
+- **Phase:** 23
+- **Title:** Automatic color reversal on acceptance
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-35, verified `manager.go:203-255` (DONE at HEAD)
+- **Target files:** internal/server/manager.go:203-255, internal/server/rematch.go (NEW), internal/server/series_swap_test.go
+- **Audit findings:** V40-F-42 (parallel swap path), V40-F-86
+- **Regression tests first:** Extend `series_swap_test.go`: previous White becomes Black for both colours and all five variants; TC/increment/variant preserved; one room created; fails before implementation
+- **Acceptance criteria:** Reverse colors using existing `recordSeriesResult` logic only; preserve time control, increment, delay, variant, FEN; single room created; five variants tested
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSeriesSwap|TestRematchColor -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** A second swap path would drift from series bookkeeping; forbid it in code review
+- **Compatibility:** Extend `recordSeriesResult`; no new swap implementation; API fields unchanged
+- **Rollback:** Revert swap additions; keep extended test
+- **Deliverable:** Color reversal + tests
+- **Commit scope:** exactly V40-36
+- **Status:** NOT STARTED
+
+### V40-37
+- **Task ID:** V40-37
+- **Phase:** 23
+- **Title:** Consecutive head-to-head series score across rematches
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-36
+- **Target files:** internal/server/manager.go:203-255, internal/server/rematch.go (NEW), internal/server/series_swap_test.go, internal/storage/storage.go (NEW series record)
+- **Audit findings:** V40-F-43 (series double counting)
+- **Regression tests first:** `internal/server/series_swap_test.go`: reconnect and replay do not double count; deterministic dedup by game ID; fails before implementation
+- **Acceptance criteria:** Deterministic dedup; series score survives reconnect; no double counting; Turkish series labels in UI
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSeries -count=1 -v`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Series state must not be stored only in client state; persist via existing repository pattern
+- **Compatibility:** Extend `recordSeriesResult`; no new series engine
+- **Rollback:** Revert series record/dedup; keep tests
+- **Deliverable:** Series score + tests
+- **Commit scope:** exactly V40-37
+- **Status:** NOT STARTED
+
+### V40-38
+- **Task ID:** V40-38
+- **Phase:** 23
+- **Title:** SSE rematch lifecycle events and spectator-safe payloads
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-35
+- **Target files:** internal/server/rematch.go (NEW), internal/server/room_handlers.go:367-400, internal/server/dto.go:106-127, internal/realtime/realtime.go:24-31
+- **Audit findings:** V40-F-44 (token leak in rematch event)
+- **Regression tests first:** `internal/server/rematch_event_test.go` (NEW): event carries only state+expiry; no seat token, private evaluation or legal moves; spectator receives identical sanitised payload; fails before implementation
+- **Acceptance criteria:** Four states emitted as SSE events with `Event.Seq`; no seat tokens, private eval or legal moves; spectator-safe; Turkish reason strings
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestRematchEvent -count=1 -v`; `make sse-live`
+- **Risks:** Replay ring must not resurrect expired offers; validate state at send time
+- **Compatibility:** Additive event names; do not change `RoomEventForViewer` contract
+- **Rollback:** Revert event emission; keep payload tests
+- **Deliverable:** Rematch SSE events + tests
+- **Commit scope:** exactly V40-38
+- **Status:** NOT STARTED
+
+### V40-39
+- **Task ID:** V40-39
+- **Phase:** 23
+- **Title:** Post-game rematch UI for both players on all terminal outcomes
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-38
+- **Target files:** web/index.html:154 (`rematchBtn`), web/index.html:190 (`data-chat="Rematch?"`), web/shared.js:3048-3056,3128-3140, scripts/rematch_smoke.js (NEW)
+- **Audit findings:** V40-F-40, V40-F-45 (feedback states), V40-F-82
+- **Regression tests first:** `scripts/rematch_smoke.js` (NEW): all four terminal outcomes show offer; countdown/decline/disabled states; Turkish labels; fails before implementation
+- **Acceptance criteria:** Extend `rematchBtn` and the English `"Rematch?"` pill in the same task; countdown, decline, disabled states; Turkish copy ("Yeni Maç Teklif Et", "Rövanş", "Teklif süresi doldu"); keyboard reachable with live region
+- **Validation commands:** `node scripts/rematch_smoke.js`; `node --check web/shared.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Expired offers must not be resurrected on reconnect; countdown uses server time
+- **Compatibility:** Extend existing button/pill; no parallel dialog implementation
+- **Rollback:** Revert UI additions; keep smoke test
+- **Deliverable:** Rematch UI + smoke
+- **Commit scope:** exactly V40-39
+- **Status:** NOT STARTED
+
+### V40-40
+- **Task ID:** V40-40
+- **Phase:** 23
+- **Title:** Rematch idempotency, concurrency and authorization suite
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-35, V40-36, V40-37, V40-38, V40-39
+- **Target files:** internal/server/rematch_test.go (NEW), internal/server/rematch_event_test.go (NEW), scripts/rematch_smoke.js (NEW), .github/workflows/ci.yml:76-81
+- **Audit findings:** V40-F-02, V40-F-41, V40-F-44
+- **Regression tests first:** `internal/server/rematch_test.go` 8-goroutine double-click test first; record the observed duplicate-room failure before implementation
+- **Acceptance criteria:** 8-goroutine double-click test under CI `-race`; foreign-token rejection; one-room invariant; denylist clean; VM smoke; all feedback states
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestRematch -count=1 -v`; CI `CGO_ENABLED=1 go test -race ./internal/server -run TestRematch`; `node scripts/rematch_smoke.js`; `make js-check`
+- **Risks:** CI race output must be linked; no local race claim (cgo headers missing)
+- **Compatibility:** Test/gate-only; no production change
+- **Rollback:** Revert gate changes only; keep tests
+- **Deliverable:** Rematch suite
+- **Commit scope:** exactly V40-40
+- **Status:** NOT STARTED
+
+### V40-41
+- **Task ID:** V40-41
+- **Phase:** 24
+- **Title:** Second-look inspection report and prioritized upgrade proposals (research)
+- **Priority:** High
+- **Complexity:** Small
+- **Dependencies:** V40-01, audit Layers A–D (V40-F findings)
+- **Target files:** ROADMAP.md Section 74; TASKS.md Part III; exact files from Layers A–D
+- **Audit findings:** V40-F-46 (workflow friction), V40-F-47 (perceived latency), V40-F-48 (a11y gaps)
+- **Regression tests first:** Review-only: `git diff --check` must show no source change; each proposal cites a V40-F ID and exact line
+- **Acceptance criteria:** Evidence-ranked proposal list with exact files, risks and explicit accept/defer decisions; no source change; cite at least one finding per accepted upgrade
+- **Validation commands:** Proposals must not be generic; deferred items recorded with reason; no new dependency accepted without ADR
+- **Risks:** Research-only; force-rank with evidence to avoid scope creep
+- **Compatibility:** Preserve existing facades and routes; proposals additive only
+- **Rollback:** Discard report if rejected; no source to revert
+- **Deliverable:** Reviewed upgrade proposal list
+- **Commit scope:** exactly V40-41
+- **Status:** NOT STARTED
+
+### V40-42
+- **Task ID:** V40-42
+- **Phase:** 24
+- **Title:** Global clipboard FEN/PGN auto-detect paste
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-41, V40-07
+- **Target files:** web/shared.js:2770-2800, web/studio.js (NEW), scripts/clipboard_paste_smoke.js (NEW)
+- **Audit findings:** V40-F-49 (unsafe paste)
+- **Regression tests first:** `scripts/clipboard_paste_smoke.js`: hostile clipboard text never executed; FEN validated with `ValidateFEN` and PGN with `ParsePGN` before any state change; user confirmation required; fails before implementation
+- **Acceptance criteria:** Safe paste parsing; user confirmation; no silent state overwrite; Turkish labels; no `eval`/`innerHTML` of clipboard content
+- **Validation commands:** `node scripts/clipboard_paste_smoke.js`; `node --check web/shared.js`; `CGO_ENABLED=0 go test ./internal/chess -run 'TestFEN|TestPGN'`
+- **Risks:** Clipboard permissions are browser-only and UNVERIFIED without a browser; manual matrix recorded
+- **Compatibility:** Additive paste handler; do not change existing keyboard entry
+- **Rollback:** Revert paste handler; keep smoke test
+- **Deliverable:** Clipboard paste feature + smoke
+- **Commit scope:** exactly V40-42
+- **Status:** NOT STARTED
+
+### V40-43
+- **Task ID:** V40-43
+- **Phase:** 24
+- **Title:** Keyboard command palette Ctrl+K
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-41
+- **Target files:** web/shared-shell.js, web/shared.js:78-133, scripts/command_palette_smoke.js (NEW)
+- **Audit findings:** V40-F-50 (keyboard/a11y gap), V40-F-10, V40-F-84
+- **Regression tests first:** `scripts/command_palette_smoke.js`: Ctrl+K opens, Escape closes, focus trap, Turkish labels, no browser-default conflict; fails before implementation
+- **Acceptance criteria:** Turkish commands; no shortcut conflicts; focus trap; Escape closes; aria-label and live region; stdlib DOM only, no permanent JS dependency
+- **Validation commands:** `node scripts/command_palette_smoke.js`; `node --check web/shared-shell.js web/shared.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Browser key handling is UNVERIFIED; manual matrix for Ctrl+K on Linux/Android
+- **Compatibility:** Extend shared shell; no new JS runtime dependency; preserve `window.GS`
+- **Rollback:** Revert palette code; keep smoke test
+- **Deliverable:** Command palette + smoke
+- **Commit scope:** exactly V40-43
+- **Status:** NOT STARTED
+
+### V40-44
+- **Task ID:** V40-44
+- **Phase:** 24
+- **Title:** Post-game trap/blunder detector linking /articles and /analysis
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-41, V40-21, verified V21-08, V21-29, V21-37 (DONE at HEAD: bounded analysis path + harness)
+- **Target files:** internal/server/analysis.go:438-447, internal/ai/analysis.go:202,207, internal/server/mistakes.go, web/pages/analysis.js (NEW for detector UI), scripts/detector_smoke.js (NEW)
+- **Audit findings:** V40-F-51 (unlabelled estimates), V40-F-52 (false verdicts), V40-F-87
+- **Regression tests first:** `internal/server/detector_test.go` (NEW): classification labels are estimates; exact node links; bounded analysis path; no fabricated verdict; fails before implementation
+- **Acceptance criteria:** Uses `AnalyzePositionWithCancel` and the bounded semaphore; all classifications labelled estimates; links to exact node; no objective-skill claim; Turkish copy
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestDetector -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `node scripts/detector_smoke.js`
+- **Risks:** Never present estimates as facts; reuse bounded path or CPU regression (V40-F-01 shows time-budget flakiness)
+- **Compatibility:** Extend analysis/mistakes endpoints; no new engine path
+- **Rollback:** Revert detector code; keep tests
+- **Deliverable:** Detector + tests
+- **Commit scope:** exactly V40-44
+- **Status:** NOT STARTED
+
+### V40-45
+- **Task ID:** V40-45
+- **Phase:** 24
+- **Title:** Auto-queen and low-time pulse preferences
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-41
+- **Target files:** web/shared.js:1054-1074,1116-1129; web/core/timers.js; internal/server/dto.go (optional fields); scripts/preferences_smoke.js (NEW)
+- **Audit findings:** V40-F-53 (preference boundary), V40-F-17 (account switch leakage)
+- **Regression tests first:** `scripts/preferences_smoke.js`: no forced promotion without consent; preference cleared on account switch; server/client boundary asserted
+- **Acceptance criteria:** Server/client boundary defined; persisted; no forced promotion without consent; respects IndexedDB conflict policy and account switch; Turkish labels
+- **Validation commands:** `node scripts/preferences_smoke.js`; `node scripts/logout_dom_smoke.js`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Client preference may be stale after server change; validate on use
+- **Compatibility:** Additive optional preference fields; no change to move legality
+- **Rollback:** Revert preference code; keep smoke test
+- **Deliverable:** Preferences + smoke
+- **Commit scope:** exactly V40-45
+- **Status:** NOT STARTED
+
+### V40-46
+- **Task ID:** V40-46
+- **Phase:** 24
+- **Title:** Spectator live evaluation toggle
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-41, **BLOCKED**: closure of V30-F-35 residual (no implemented V30 task owns it; requires separate reviewed authz fix before this task may start)
+- **Target files:** internal/server/room.go:309-320,703-757; internal/server/dto.go:106-127; internal/server/room_handlers.go:82-99; web/index.html:154-200
+- **Audit findings:** V40-F-54 (spectator eval leak residual), V40-F-55 (unauthorized toggle)
+- **Regression tests first:** `internal/server/spectator_eval_test.go` (NEW): anonymous viewer cannot enable evaluation; authorized spectator sees only sanctioned eval; fails before authz fix
+- **Acceptance criteria:** Evaluable only for authorized spectators; no private engine line to anonymous viewers; toggle server-authoritative; Turkish label
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSpectatorEval -count=1 -v`; live HTTP smoke with anonymous viewer; `make sse-live`
+- **Risks:** BLOCKED until spectator identity binding is fixed; do not start on a client-side flag
+- **Compatibility:** Extend viewer filtering in `RoomEventForViewer`; no new evaluation endpoint
+- **Rollback:** Revert toggle; keep negative tests
+- **Deliverable:** Spectator eval toggle + authz tests
+- **Commit scope:** exactly V40-46
+- **Status:** BLOCKED
+
+### V40-47
+- **Task ID:** V40-47
+- **Phase:** 24
+- **Title:** Advanced archive filtering
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-41
+- **Target files:** web/archive.html:15-20, web/pages/archive.js, web/shared.js:1480-1495, scripts/archive_filter_smoke.js (NEW)
+- **Audit findings:** V40-F-56 (stale cached rows)
+- **Regression tests first:** `scripts/archive_filter_smoke.js`: filter by variant/result/time control/ECO/date; deterministic order; no stale cached rows; fails before implementation
+- **Acceptance criteria:** Filters by variant, result, time control, opening/ECO, date; deterministic; no stale cached rows; Turkish labels; keyboard reachable
+- **Validation commands:** `node scripts/archive_filter_smoke.js`; `node --check web/pages/archive.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** ECO data must come from `ai.LookupOpening` only; no invented stats
+- **Compatibility:** Extend archive page; no new store
+- **Rollback:** Revert filter code; keep smoke test
+- **Deliverable:** Archive filtering + smoke
+- **Commit scope:** exactly V40-47
+- **Status:** NOT STARTED
+
+### V40-48
+- **Task ID:** V40-48
+- **Phase:** 24
+- **Title:** QoL regression suite with Turkish localization and a11y
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-42, V40-43, V40-44, V40-45, V40-46, V40-47 (V40-46 BLOCKED → this task BLOCKED until it is unblocked)
+- **Target files:** scripts/clipboard_paste_smoke.js (NEW), scripts/command_palette_smoke.js (NEW), scripts/detector_smoke.js (NEW), scripts/preferences_smoke.js (NEW), scripts/archive_filter_smoke.js (NEW), scripts/tr_strings_test.go:13-17
+- **Audit findings:** V40-F-02, V40-F-19, V40-F-50, V40-F-85
+- **Regression tests first:** Every new VM smoke must fail before wiring; record the observed `node scripts/page_smoke.js` failure first
+- **Acceptance criteria:** All VM tests, denylist clean, keyboard reachable, feedback states present, manual mobile matrix recorded UNVERIFIED where no browser exists
+- **Validation commands:** `node scripts/{clipboard_paste,command_palette,detector,preferences,archive_filter}_smoke.js`; `make js-check`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Blocked by V40-46; browser-only checks remain UNVERIFIED
+- **Compatibility:** Test/gate-only; no production change
+- **Rollback:** Revert gate changes only; keep tests
+- **Deliverable:** QoL suite
+- **Commit scope:** exactly V40-48
+- **Status:** BLOCKED
+
+### V40-49
+- **Task ID:** V40-49
+- **Phase:** 25
+- **Title:** Segmented JSONL rotation/compaction
+- **Priority:** High
+- **Complexity:** Very Large
+- **Dependencies:** verified V21-70, V21-71 (DONE at HEAD); no V30 task complete
+- **Target files:** internal/storage/file.go:13-16,67-83,121-146,249-270,294-345,348-396; internal/storage/file_test.go; docs/adr/ADR-STORAGE-002.md (NEW)
+- **Audit findings:** V40-F-57 (compact/truncate crash window), V40-F-58 (no schema version/checksum), V40-F-59 (unbounded append)
+- **Regression tests first:** `internal/storage/file_test.go`: simulated crash between snapshot rename and log truncate replays exactly once; partial segment never drops acknowledged write; old `events.jsonl` readers still work; fails before implementation
+- **Acceptance criteria:** Generation-numbered segments with checksums and deterministic replay order; partial segment safe; archives older than schema version handled; no DB dependency; existing readers preserved
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/storage -run 'TestCompact|TestReplay' -count=1 -v`; `CGO_ENABLED=0 go test ./...`; `bash scripts/cover_gate.sh`
+- **Risks:** Most complex storage change: split into V40-49a (segment writer) and V40-49b (replay/migration) with handoff state
+- **Compatibility:** Preserve `events.jsonl`/`snapshot.json` readers during migration; additive log kinds; no external DB
+- **Rollback:** Revert file.go segment code; keep crash-window fixtures and old-format fixture
+- **Deliverable:** Segmented rotation + crash tests
+- **Commit scope:** exactly V40-49
+- **Status:** NOT STARTED
+
+### V40-50
+- **Task ID:** V40-50
+- **Phase:** 25
+- **Title:** Bound in-memory map growth
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** verified V21-09, V21-24 (DONE at HEAD); no V30 task complete
+- **Target files:** internal/server/rate_limit.go:17,90-98; internal/server/chat_handlers.go:24-67; internal/server/chat_handlers.go:125-132; internal/server/session.go; internal/realtime/realtime.go:51; internal/server/evaluator.go; web/shared.js:510,551-577
+- **Audit findings:** V40-F-05 (giftAt unbounded), V40-F-60 (rate-limiter full scan), V40-F-61 (dbFallback unbounded), V40-F-62 (quota handling), V40-F-76, V40-F-77, V40-F-79, V40-F-90, V40-F-91, V40-F-94
+- **Regression tests first:** `internal/server/bounds_test.go` (NEW) + `scripts/db_fallback_smoke.js` (NEW): synthetic 10k-key fixtures settle to bounded counts with TTL sweep; distinct long keys isolated; fails before implementation
+- **Acceptance criteria:** TTL sweeps and hard caps for rate limiter, chat limiter, gift cooldowns, caches and `dbFallback`; observable counters; boundedness tests; no state silently deleted
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestBounds -count=1 -v`; `CGO_ENABLED=0 go test ./internal/server -run TestRateLimit -bench . -benchtime=100x`; `node scripts/db_fallback_smoke.js`; `bash scripts/cover_gate.sh`
+- **Risks:** Evicting live state could break sessions; use TTL > max idle and expose counters
+- **Compatibility:** Additive fields only; preserve rate-limit and chat APIs
+- **Rollback:** Revert bound code; keep boundedness tests
+- **Deliverable:** Bounded maps + tests
+- **Commit scope:** exactly V40-50
+- **Status:** NOT STARTED
+
+### V40-51
+- **Task ID:** V40-51
+- **Phase:** 25
+- **Title:** Frontend modular decomposition preserving facades
+- **Priority:** Medium
+- **Complexity:** Very Large
+- **Dependencies:** V40-05, verified V21-25, V21-27, V21-32 (DONE at HEAD); no V30 task complete
+- **Target files:** web/shared.js:78-133,3387-3404; web/core/*.js; web/pages/*.js; web/*.html script tags; internal/server/web.go:15-23; web/sw.js:2; scripts/page_smoke.js:22
+- **Audit findings:** V40-F-02, V40-F-63 (monolith coupling), V40-F-64 (dead chains)
+- **Regression tests first:** `scripts/page_smoke.js` updated to new controller set in the SAME commit; VM tests prove all `window.GS`/`GSCore`/`GSBoard`/`GSTimers`/`GSPages` consumers work; fail before extraction
+- **Acceptance criteria:** Incremental extraction from `shared.js`; all facades preserved; script load order correct in every HTML page and in webAssetFiles/SW; page smoke green
+- **Validation commands:** `node scripts/page_smoke.js`; `make js-check`; `make static-audit`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Big-bang rewrite forbidden; extract one module at a time with a handoff state; shared.js  3400 lines
+- **Compatibility:** Do not change facade shapes or `dataset.page` routing; new modules additive to asset lists
+- **Rollback:** Revert extraction commit-by-commit; keep page smoke green at each step
+- **Deliverable:** Modularized frontend + green gates
+- **Commit scope:** exactly V40-51
+- **Status:** NOT STARTED
+
+### V40-52
+- **Task ID:** V40-52
+- **Phase:** 25
+- **Title:** Deterministic IndexedDB schema migration framework
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-11, V40-13, verified V21-26 (DONE at HEAD); no V30 task complete
+- **Target files:** web/shared.js:510,523-534,551-577,618-640; web/core/storage.js:4-11,17-19,35-36; scripts/idb_migration_smoke.js (NEW); docs/adr/ADR-IDB-002.md (NEW)
+- **Audit findings:** V40-F-18, V40-F-61, V40-F-65 (keyless/keyPath mismatch), V40-F-78
+- **Regression tests first:** `scripts/idb_migration_smoke.js` (NEW): v4→v5+ upgrade transactional; keyPath stores `games`/`ecoStats`/`puzzleRush`/`saved_analyses` and keyless `settings`/`assets` handled; injected IDB failure rolls back; dbFallback matches real IDB semantics; fails before framework
+- **Acceptance criteria:** Versioned migrators; transactional upgrade; fallback-map consistency; quota handling; failure tests; new Phase 20-26 stores added only through this framework
+- **Validation commands:** `node scripts/idb_migration_smoke.js`; `node scripts/analysis_state_smoke.js`; `node scripts/logout_dom_smoke.js`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`
+- **Risks:** Migration failures on shared devices must not lose data; keep old version readable; browser-only behavior UNVERIFIED
+- **Compatibility:** Extend `openThemeDB`/`dbSet`/`dbGet`; preserve store names and existing keys
+- **Rollback:** Revert migration code; keep smoke tests; restore v4 fallback behavior
+- **Deliverable:** IDB migration framework + tests
+- **Commit scope:** exactly V40-52
+- **Status:** NOT STARTED
+
+### V40-53
+- **Task ID:** V40-53
+- **Phase:** 25
+- **Title:** API backward-compatibility and versioning policy
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-12, V40-17, V40-29, V40-35
+- **Target files:** internal/server/handlers.go:123-315; internal/server/dto.go; internal/server/web.go:44-63; docs/adr/ADR-API-001.md (NEW); ROADMAP.md Section 79
+- **Audit findings:** V40-F-66 (silent breaking change risk), V40-F-02, V40-F-71, V40-F-72, V40-F-80
+- **Regression tests first:** `internal/server/api_compat_test.go` (NEW): stable error DTO shape; optional fields absent in old clients; route ordering unchanged for `/api/analyze`, `/api/rematch`, `/api/room/action`; fails before policy enforcement
+- **Acceptance criteria:** Compatibility matrix and deprecation policy published; optional fields; stable `APIError`/`SuccessResponse`; no silent breaking change; GameState/RoomState JSON shape preserved
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestAPICompat -count=1 -v`; `go vet ./...`; `CGO_ENABLED=0 go test ./...`
+- **Risks:** Changing a shared DTO shape can break all pages; gate with snapshot tests
+- **Compatibility:** Additive fields only; preserve flat dispatch order and Turkish SAN display layer
+- **Rollback:** Revert DTO changes; keep compatibility tests
+- **Deliverable:** Compatibility matrix + ADR + tests
+- **Commit scope:** exactly V40-53
+- **Status:** NOT STARTED
+
+### V40-54
+- **Task ID:** V40-54
+- **Phase:** 25
+- **Title:** Measured memory/allocation hotspot elimination
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-49, V40-50, V40-51, V40-52, V40-53
+- **Target files:** internal/ai/search.go, internal/chess/notation.go:10,31,66-69, internal/server/room.go:767-805, internal/storage/file.go; docs/BENCHMARKS.md; scripts/bench_gate.sh:15-53
+- **Audit findings:** V40-F-67 (bench gate covers 2/12 benchmarks), V40-F-74
+- **Regression tests first:** `internal/server/ci_gate_test.go` benchmark-coverage assertion must fail on HEAD before any optimization
+- **Acceptance criteria:** Before/after `go test -bench -benchmem -benchtime=100x` with pinned commit/Go/OS/CPU in docs/BENCHMARKS.md; no optimization without measured evidence; gate extended to all 12 benchmarks
+- **Validation commands:** `CGO_ENABLED=0 go test -run '^$' -bench=. -benchmem -benchtime=100x ./...`; `bash scripts/bench_gate.sh /tmp/opencode/v40_bench.out`; record metadata (HEAD, go1.26.8 linux/arm64, GOMAXPROCS=4)
+- **Risks:** Small-sample deltas must not be presented as significant; use `-count=5` for candidate changes
+- **Compatibility:** No behavior change; no new dependency; preserve API outputs
+- **Rollback:** Revert optimization; keep benchmark metadata and tests
+- **Deliverable:** Measured optimization or documented no-change decision
+- **Commit scope:** exactly V40-54
+- **Status:** NOT STARTED
+
+### V40-55
+- **Task ID:** V40-55
+- **Phase:** 25
+- **Title:** Architecture refactor regression suite and ADRs
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-49, V40-50, V40-51, V40-52, V40-53, V40-54
+- **Target files:** internal/storage/file_test.go, internal/server/bounds_test.go (NEW), scripts/idb_migration_smoke.js (NEW), scripts/page_smoke.js:22, docs/adr/ADR-STORAGE-002.md (NEW), docs/adr/ADR-IDB-002.md (NEW), docs/adr/ADR-API-001.md (NEW)
+- **Audit findings:** V40-F-57, V40-F-61, V40-F-02, V40-F-08 (missing ADRs residual)
+- **Regression tests first:** Static ADR-path test must fail before the new ADR files exist
+- **Acceptance criteria:** Storage, bounds, facade, migration and compatibility tests green; required ADR files exist; no unexecuted gate claim
+- **Validation commands:** `CGO_ENABLED=0 go test ./...`; `go vet ./...`; `make js-check`; `make static-audit`; `bash scripts/cover_gate.sh`; `git diff --check`
+- **Risks:** ADRs are documentation tasks only; no source change in this task
+- **Compatibility:** Documentation/tests only; preserve all historical docs
+- **Rollback:** Revert documentation edits only; keep tests
+- **Deliverable:** Refactor suite + ADRs
+- **Commit scope:** exactly V40-55
+- **Status:** NOT STARTED
+
+### V40-56
+- **Task ID:** V40-56
+- **Phase:** 26
+- **Title:** Fuzz targets for PGN/diagram codecs
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-02, V40-03
+- **Target files:** internal/chess/fuzz_test.go:5,28; internal/chess/pgn_tree_fuzz_test.go (NEW); testdata/fuzz/ (NEW corpus)
+- **Audit findings:** V40-F-68 (only four fuzz targets)
+- **Regression tests first:** `FuzzPGNTreeRoundTrip` round-trip invariant must fail before the codec extension exists
+- **Acceptance criteria:** `FuzzPGNTreeRoundTrip` with fixed `-fuzztime=3s`, recorded execs and seed; invariant: no panic, English SAN preserved, annotation metadata round-trips, bounded allocations
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/chess -run '^$' -fuzz '^FuzzPGNTreeRoundTrip$' -fuzztime=3s`; `CGO_ENABLED=0 go test ./internal/chess -count=1`
+- **Risks:** Fuzz corpus may grow; keep corpus in testdata and bound iteration input
+- **Compatibility:** Additive fuzz target; no change to production codec
+- **Rollback:** Delete fuzz target/corpus if codec abandoned; keep fixture tests
+- **Deliverable:** Fuzz target + recorded output
+- **Commit scope:** exactly V40-56
+- **Status:** NOT STARTED
+
+### V40-57
+- **Task ID:** V40-57
+- **Phase:** 26
+- **Title:** Fuzz target for article sanitizer
+- **Priority:** Critical
+- **Complexity:** Medium
+- **Dependencies:** V40-16
+- **Target files:** internal/server/article_sanitize_fuzz_test.go (NEW); testdata/fuzz/FuzzArticleSanitize/ (NEW)
+- **Audit findings:** V40-F-68, V40-F-29
+- **Regression tests first:** `FuzzArticleSanitize` inert-output invariant must fail before the sanitizer exists
+- **Acceptance criteria:** `FuzzArticleSanitize` with fixed `-fuzztime=3s`; invariant: output contains no executable tag/attribute and bounded nesting; hostile corpus from V40-16; fails before target exists
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run '^$' -fuzz '^FuzzArticleSanitize$' -fuzztime=3s`; `CGO_ENABLED=0 go test ./internal/server -count=1`
+- **Risks:** Fuzz may find deep recursion; enforce depth cap before recursion
+- **Compatibility:** Additive test only; sanitizer behavior unchanged unless a defect is found
+- **Rollback:** Delete fuzz target if sanitizer abandoned; keep hostile fixtures
+- **Deliverable:** Fuzz target + recorded output
+- **Commit scope:** exactly V40-57
+- **Status:** NOT STARTED
+
+### V40-58
+- **Task ID:** V40-58
+- **Phase:** 26
+- **Title:** Fuzz target for rematch state machine
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-35
+- **Target files:** internal/server/rematch_fuzz_test.go (NEW); testdata/fuzz/FuzzRematchTransitions/ (NEW)
+- **Audit findings:** V40-F-41, V40-F-68
+- **Regression tests first:** `FuzzRematchTransitions` single-room invariant must fail before the state machine exists
+- **Acceptance criteria:** `FuzzRematchTransitions` with fixed `-fuzztime=3s`; invariant: no invalid transition, no duplicate room, W/offer state consistent; fails before target exists
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run '^$' -fuzz '^FuzzRematchTransitions$' -fuzztime=3s`; CI `-race` for concurrency cases
+- **Risks:** Fuzz input must not create real rooms; use an in-memory state machine harness
+- **Compatibility:** Additive test only
+- **Rollback:** Delete fuzz target if state machine abandoned; keep transition tests
+- **Deliverable:** Fuzz target + recorded output
+- **Commit scope:** exactly V40-58
+- **Status:** NOT STARTED
+
+### V40-59
+- **Task ID:** V40-59
+- **Phase:** 26
+- **Title:** Fuzz target for profanity normalization
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-27, V40-28
+- **Target files:** internal/server/profanity_fuzz_test.go (NEW); testdata/fuzz/FuzzProfanityNormalize/ (NEW)
+- **Audit findings:** V40-F-31, V40-F-68
+- **Regression tests first:** `FuzzProfanityNormalize` determinism invariant must fail before the engine exists
+- **Acceptance criteria:** `FuzzProfanityNormalize` with fixed `-fuzztime=3s`; invariant: no panic, bounded time, deterministic classification, allowlist invariants; fails before target exists
+- **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run '^$' -fuzz '^FuzzProfanityNormalize$' -fuzztime=3s`; `CGO_ENABLED=0 go test ./internal/server -count=1`
+- **Risks:** Long inputs must be capped before normalization; record exact execs/seed
+- **Compatibility:** Additive test only
+- **Rollback:** Delete fuzz target if engine abandoned; keep fixtures
+- **Deliverable:** Fuzz target + recorded output
+- **Commit scope:** exactly V40-59
+- **Status:** NOT STARTED
+
+### V40-60
+- **Task ID:** V40-60
+- **Phase:** 26
+- **Title:** Full stdlib VM frontend tests for v4.0 journeys
+- **Priority:** High
+- **Complexity:** Large
+- **Dependencies:** V40-14, V40-25, V40-33, V40-40, V40-48
+- **Target files:** scripts/*.js (all new v4.0 smokes), scripts/page_smoke.js:22, scripts/tr_strings_test.go:13-17, Makefile:21-31, .github/workflows/ci.yml:28-31
+- **Audit findings:** V40-F-02, V40-F-19
+- **Regression tests first:** Every new VM smoke uses only `node:vm`/`node:assert` with fake DOM/IDB/Clipboard/Canvas; all controllers registered in page_smoke.js; gate wired into CI; fails before wiring
+- **Acceptance criteria:** Studio, article, chat, rematch and QoL smokes green; no permanent JS runtime dependency; fake objects only
+- **Validation commands:** `node scripts/page_smoke.js`; `make js-check`; `CGO_ENABLED=0 go test ./scripts -run TestTurkishStrings`; `make static-audit`
+- **Risks:** Fakes can diverge from browsers; browser-only behavior UNVERIFIED
+- **Compatibility:** Test-only; no production change
+- **Rollback:** Revert gate edits only; keep all smoke scripts
+- **Deliverable:** Full VM suite + CI wiring
+- **Commit scope:** exactly V40-60
+- **Status:** NOT STARTED
+
+### V40-61
+- **Task ID:** V40-61
+- **Phase:** 26
+- **Title:** Wire all new gates into Makefile and CI
+- **Priority:** High
+- **Complexity:** Medium
+- **Dependencies:** V40-56, V40-57, V40-58, V40-59, V40-60
+- **Target files:** Makefile:4,21-40; .github/workflows/ci.yml:18-31,68-90; scripts/bench_gate.sh:15-53; scripts/cover_gate.sh
+- **Audit findings:** V40-F-02, V40-F-69 (VM smokes not in CI), V40-F-70 (bench gate partial)
+- **Regression tests first:** `internal/server/ci_gate_test.go` (NEW) asserts every required gate string is present in Makefile and CI; all VM smokes executed; fails before wiring
+- **Acceptance criteria:** No gate can be silently removed; VM smokes run in CI, not only `node --check`; fuzz targets run with fixed `-fuzztime`; bench gate covers all benchmarks
+- **Validation commands:** `make ci` (CI only; local stops at race), `CGO_ENABLED=0 go test ./...`, `make js-check`, `make static-audit`, `bash scripts/cover_gate.sh`, fuzz commands from V40-56..59
+- **Risks:** Local `make ci` cannot pass (cgo headers missing); record exact failure and rely on CI race artifacts
+- **Compatibility:** Additive gate targets; do not remove historical gates
+- **Rollback:** Revert Makefile/CI edits; keep gate test
+- **Deliverable:** Hardened CI + gate test
+- **Commit scope:** exactly V40-61
+- **Status:** NOT STARTED
+
+### V40-62
+- **Task ID:** V40-62
+- **Phase:** 26
+- **Title:** Documentation and ADR updates for v4.0
+- **Priority:** Medium
+- **Complexity:** Medium
+- **Dependencies:** V40-55, V40-61
+- **Target files:** README.md, docs/BENCHMARKS.md, docs/COVERAGE.md, docs/RACE_AUDIT.md, docs/RELEASE_CHECKLIST.md, docs/adr/ADR-ARTICLE-001.md (NEW), ADR-ARTICLE-002.md (NEW), ADR-ARTICLE-003.md (NEW), ADR-PROFANITY-001.md (NEW), ADR-REMATCH-001.md (NEW), ADR-IDB-002.md (NEW), ADR-API-001.md (NEW), ADR-STUDIO-001.md (NEW), ROADMAP.md, TASKS.md
+- **Audit findings:** V40-F-08, V40-F-09 (stale historical claims), V40-F-70
+- **Regression tests first:** Documentation-only test: every new route, env var, gate and ADR path exists and matches source; stale claims annotated, not silently rewritten; must fail before docs update
+- **Acceptance criteria:** README, docs/*, all new ADRs, ROADMAP/TASKS status accurate; no unexecuted gate claim; historical material preserved
+- **Validation commands:** `git diff --check`; `CGO_ENABLED=0 go test ./...`; `make static-audit`; `node scripts/page_smoke.js`; manual cross-check against HEAD
+- **Risks:** Documentation can drift again; record commit hash and HEAD in each ADR
+- **Compatibility:** Documentation only; no API/UI change
+- **Rollback:** Revert documentation edits only; no tests to delete
+- **Deliverable:** Accurate docs + ADRs
+- **Commit scope:** exactly V40-62
+- **Status:** NOT STARTED
+
+### V40-63
+- **Task ID:** V40-63
+- **Phase:** 26
+- **Title:** Full v4.0 release gate suite
+- **Priority:** Critical
+- **Complexity:** Very Large
+- **Dependencies:** V40-56, V40-57, V40-58, V40-59, V40-60, V40-61, V40-62
+- **Target files:** Makefile:36-40; .github/workflows/ci.yml; docs/RELEASE_CHECKLIST.md; all V40 suite files
+- **Audit findings:** V40-F-01 (flaky test), V40-F-02, V40-F-05, V40-F-19, V40-F-96
+- **Regression tests first:** Gate-completeness test asserting every required gate string must fail before V40-61 wiring
+- **Acceptance criteria:** Execute and record every gate: tests, vet, coverage floors, all-JS syntax and VM smokes, static audit, build, CI race, all four fuzz runs with fixed times, deterministic harness, benchmarks with `bench_gate.sh`, live HTTP with SSE frame receipt, security/profanity suite, browser checks if available; no failure hidden
+- **Validation commands:** `CGO_ENABLED=0 go test ./... -count=1`; `go vet ./...`; `bash scripts/cover_gate.sh`; `make js-check`; `node scripts/page_smoke.js`; `make static-audit`; `CGO_ENABLED=0 go build -ldflags="-s -w"`; CI `-race`; four fuzz commands; harness + benchmarks; live loopback HTTP/SSE with isolated `GO_SATRANC_DATA_DIR`
+- **Risks:** Flaky tests must be fixed before release (V40-F-01); no unexecuted gate claim; browser checks UNVERIFIED if no session
+- **Compatibility:** Release-gate execution only; no source change except failing-gate fixes in their own tasks
+- **Rollback:** No code revert; a failed gate blocks release and is recorded
+- **Deliverable:** Signed gate ledger
+- **Commit scope:** exactly V40-63
+- **Status:** NOT STARTED
+
+### V40-64
+- **Task ID:** V40-64
+- **Phase:** 26
+- **Title:** Release checklist and planned annotated v4.0.0 tag
+- **Priority:** High
+- **Complexity:** Small
+- **Dependencies:** V40-63
+- **Target files:** docs/RELEASE_CHECKLIST.md; ROADMAP.md Section 80; TASKS.md Part III
+- **Audit findings:** none (release work)
+- **Regression tests first:** Checklist references an annotated rollback tag at the last known-good commit; annotated `v4.0.0` tag created ONLY during release execution, never during planning; no push; verify with `git show-ref --tags` in the release run
+- **Acceptance criteria:** Rollback tag created before release; annotated tag created only after V40-63 green; no push; historical v2.0.0.2/v2.1.0 tags preserved
+- **Validation commands:** `git tag -l`; `git status --porcelain -uall`; `git log -n 1`; release gate ledger review
+- **Risks:** Creating a tag during planning is forbidden; this task remains NOT STARTED in the planning run
+- **Compatibility:** Tag creation is intentional and documented; no source change
+- **Rollback:** Delete an accidentally created tag before release only with explicit owner authorization
+- **Deliverable:** Release checklist + planned tag
+- **Commit scope:** exactly V40-64
+- **Status:** NOT STARTED
+
+---
+
+## V40 priority queue (first ten)
+
+1. **F-01 gate repair** — deterministic analysis under budget / raise-and-isolate time-budgeted tests; must be green before any release gate (folded into V40-44's regression-first step and V40-63).
+2. **F-02 gate repair** — fix `scripts/page_smoke.js:22` (`export`) and wire all VM smokes into Makefile/CI (V40-14/V40-61).
+3. **V40-01** studio/annotation contract (research only; fixes node-identity root cause F-07 before any UI exists).
+4. **V40-34** rematch contract (research only; maps three existing paths and fixes the F-86/F-88/F-89 design gaps before state-machine work).
+5. **V40-26** profanity policy contract (research only; zero source change).
+6. **V40-15** article storage contract (research/contract; unblocks sanitizer and CRUD).
+7. **V40-41** second-look upgrade proposals (research only; evidence-ranked from Layers A–D).
+8. **V40-02/03** lossless PGN tree codec + annotation-preserving import/export (correctness before studio UI).
+9. **V40-16/27/35** sanitizer, profanity engine and rematch state machine (security/correctness before their UIs).
+10. **V40-49/50** storage segmentation and bounded maps (long-term hardening after feature correctness; V40-46/47 BLOCKED lane remains out of scope until F-54/F-55 are closed).
+
+## V40 parallel / sequential notes
+
+- **Parallel-safe after contracts:** V40-02..13 (studio/persistence), V40-16..25 (articles), V40-27..33 (chat/filter), V40-35..40 (rematch), V40-41..47 (QoL), V40-49..55 (hardening) — but the following are shared merge points and must be serialized: `internal/server/web.go` (`webAssetFiles`/`pageRoutes`), `web/sw.js:2` (`PRECACHE`), `web/shared-shell.js` nav, `scripts/tr_strings_test.go` denylist, `scripts/page_smoke.js` controller list, `Makefile`/`ci.yml` gates, and `internal/storage/storage.go`/`file.go` (new repositories and segmentation).
+- **Hard chains:** `01→02→03`; `04→05→06→08→09`; `05→07→10`; `11→12→13`; `15→16→17→18→24`, `17→19→20→21→22`, `17→20→23`; `26→27→28`, `27→29→30/31/32`, `26..32→33`; `34→35→36→37`, `35→38→39→40`; `41→42/43/44/45/46/47`, `42..47→48`; `49/50/51/52/53→54→55`; `56..60→61→62→63→64`.
+- **Numeric ID order is not execution order:** V40-13 depends on V40-10 and V40-12; V40-22 on V40-10 and V40-21; V40-44 on V40-21; V40-48 on V40-46 (BLOCKED). Run prerequisites first as listed in `ROADMAP.md:83`.
+- **Never parallelize:** rematch state machine (V40-35/36) with rating/series fixes (F-86); storage segmentation (V40-49) with repository additions (V40-11/15); frontend decomposition (V40-51) with new page controllers (V40-05/20) until registration is settled; fuzz targets (V40-56..59) with the codecs/sanitizers they test.
+- **BLOCKED lane:** V40-46 (and therefore V40-48) cannot start until an independently reviewed fix closes F-54/F-55 and ADR-REALTIME-001 is written; do not begin with a client-side toggle.
+
+## V40 evidence log (commands actually executed in this planning run)
+
+| Finding / gate | Exact reproduction executed | Result observed | Status |
+|---|---|---|---|
+| V40-F-01 | `CGO_ENABLED=0 go test ./... -count=1` | exit 1; `TestAnalyzePositionLinesIncludePrincipalVariation` line 2 (h2h4) empty PV; `TestAnalyzeMateAndForcedMovesEndToEnd/black_gain` cpLoss=6 want 0; rerun exit 0; both tests 3/3 PASS in isolation | CONFIRMED (intermittent); root cause SUSPECTED |
+| V40-F-02 | `node scripts/page_smoke.js` | exit 1; `AssertionError: page controller set changed`, actual adds `export` | CONFIRMED |
+| Baseline | `go vet ./...` | exit 0, no output | recorded |
+| Baseline | `bash scripts/cover_gate.sh` | exit 0; floors root 53.7/ai 88.5/chess 87.1/mm 87.7/rating 75.0/realtime 59.0/server 78.7/storage 39.0 | recorded |
+| Baseline | `CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/opencode/satranc-v40-audit .` | exit 0; binary outside repository | recorded |
+| Baseline | `CGO_ENABLED=0 go test . -run TestStaticAudit -count=1 -v` | `--- PASS: TestStaticAudit (0.50s)` | recorded |
+| Baseline | `CGO_ENABLED=0 go test ./internal/ai -run TestMatchHarness -count=1 -v` | `games=2 W=0 D=2 L=0 score=0.500 plies=165`; PASS | recorded |
+| Residual V30-F-30 | `CGO_ENABLED=0 go run ./cmd/match --help` | `usage: match [--games N]` | SOURCE-VERIFIED |
+| JS | `find web scripts -name '*.js' \| xargs -n1 node --check` | 33 files, exit 0 | recorded |
+| JS | six VM smokes (`logout_dom`, `board_keyboard`, `chess960_premove`, `analysis_state`, `sw_cache`, `pgn_roundtrip`) | each `PASS`, exit 0 | recorded |
+| Fuzz | `... -fuzz '^FuzzFromFEN$' -fuzztime=3s` | PASS, 35,045 execs, 10 new interesting (total 90) | recorded |
+| Fuzz | `... -fuzz '^FuzzParsePGN$' -fuzztime=3s` | PASS, 10,997 execs, 12 new interesting (total 140) | recorded |
+| Fuzz | `... -fuzz '^FuzzEvaluateFEN$' -fuzztime=3s` | PASS, 20,503 execs, 3 new interesting (total 75) | recorded |
+| Fuzz | `... -fuzz '^FuzzDecodeGamePayload$' -fuzztime=3s` | PASS, 13,191 execs, 33 new interesting (total 67) | recorded |
+| Race | `CGO_ENABLED=1 go test -race ./... -run '^$'` | build failure: `errno.h`, `stdlib.h`, `stdint.h`, `pthread.h` missing | UNVERIFIED (CI-only gate) |
+| Live HTTP | loopback binary, isolated `GO_SATRANC_DATA_DIR`, `TRANSPORT_MODE=internal` | `/healthz`, `/api/metrics`, manifest/SW/manifest.json/puzzles.json, nine pages + `.html` aliases: 200 with correct MIME; `/nonexistent`: 404 | recorded |
+| Live SSE | fresh room streams on `127.0.0.1:18091/18093` | `: connected`, `event: hello`, `event: tick` frames received; anonymous viewer hello had no `legalMoves`/`bestMove` | recorded; V30-F-35 specific leak NOT reproduced |
+| F-71/F-88/F-89/F-86/F-87/F-96 + Layer A/B/C/D residuals | source inspection with line numbers rechecked (spot checks: `session.go:41`, `arena.go:394-400`, `arena_handlers.go:63-72`, `handlers.go:503`, `room.go:580`, `manager.go:229-235`, `game.go:405`, `clock.go:159-168`, `storage/file.go:314-345`, `rate_limit.go:89-113`, `web/sw.js:22`, `web/shared.js:510,2621-2654,3379-3404`) | defects present at HEAD | SOURCE-VERIFIED |
+| Browser / device / CI race / remote push | none available | no browser session, no CI artifact, no device, no push attempted | UNVERIFIED |
+
+No runtime claim above is inferred from documentation; every PASS/FAIL is an observed command result. Temporary outputs live only under `/tmp/opencode/`.
+
+## V40 coverage ledger and honesty statement
+
+| Subsystem | Discovered | Fully inspected | Partial | Excluded |
+|---|---:|---:|---:|---:|
+| `internal/chess/` | 29 | 29 | 0 | 0 |
+| `internal/ai/` | 39 | 26 | 13 | 0 |
+| `internal/server/` | 98 | ~42 | 56 | 0 |
+| `internal/storage/` | 4 | 4 | 0 | 0 |
+| `internal/rating/`, `internal/matchmaking/`, `internal/realtime/` | 11 | 11 | 0 | 0 |
+| `cmd/match/` | 1 | 1 | 0 | 0 |
+| `web/` HTML/JS/CSS | 36 | 32 | 4 | 0 |
+| `scripts/` | 11 | 11 | 0 | 0 |
+| Root/CI/docs | 16 | 16 | 0 | 0 |
+| Runtime data / binary internals | 2 | 0 | 0 | 2 |
+
+**Honesty:** all 64 V40 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. Findings use `V40-F-01…F-96` strictly increasing with no deletion gaps. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed; no fuzz result is claimed without an executed fixed-time run. No V21/V30 task is duplicated: V30 tasks are recorded as unimplemented and are never prerequisites. Only `ROADMAP.md` and `TASKS.md` were modified by this run; no application source, test, asset, configuration, data, dependency or binary was changed; no remote push and no `v4.0.0` tag was created.
