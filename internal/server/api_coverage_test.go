@@ -1,0 +1,257 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// apiRouteCase ties one routed /api/ case to a test that exercises it. The
+// inventory test below fails if a route is removed from the router or if its
+// covering test is deleted, so coverage cannot silently rot.
+type apiRouteCase struct {
+	name     string // human-readable method + path pattern
+	fragment string // unique fragment of the dispatch call in handlers.go
+	test     string // covering test function
+}
+
+var apiRouteCases = []apiRouteCase{
+	{"POST /api/new + /api/newgame", "handleNewGame(w, r, mgr)", "TestNewGameAliasStillWorks"},
+	{"POST /api/move", "handleMove(w, r, mgr)", "TestQuietMateAtHalfmove100IsNotDraw"},
+	{"GET /api/state", "handleState(w, r, mgr)", "TestGetStateDoesNotMutateGame"},
+	{"GET /api/pgn", "handlePGN(w, r, mgr)", "TestPGNEndpointReturnsPGN"},
+	{"GET /api/eval", "handleEval(w, r, mgr)", "TestEvalFENEndpointReturnsBestMove"},
+	{"POST /api/rematch", "handleRematch(w, r, mgr)", "TestRematchClearsBerserkFlags"},
+	{"POST /api/abort", "handleAbort(w, r, mgr)", "TestAbortEndpoint"},
+	{"POST /api/claim", "handleClaimDraw(w, r, mgr)", "TestThreefoldIsClaimableFivefoldAutomatic"},
+	{"GET /api/puzzles/random", "handleRandomPuzzle(w, r)", "TestRandomPuzzleEndpointServesVerifiedPuzzle"},
+	{"POST /api/puzzle/move", "handlePuzzleMove(w, r)", "TestPuzzleEndpoints"},
+	{"POST /api/puzzle/hint", "handlePuzzleHint(w, r)", "TestPuzzleEndpoints"},
+	{"GET /api/arenas", "handleArenaList(w, r, mgr)", "TestArenasListEndpoint"},
+	{"POST /api/arena/create", "handleArenaCreate(w, r, mgr)", "TestArenaCreateStateAndLeaveEndpoints"},
+	{"POST /api/arena/join", "handleArenaJoin(w, r, mgr)", "TestArenaSeatHTTPRequiresIdentity"},
+	{"GET /api/arena/state", "handleArenaState(w, r, mgr)", "TestTournamentHostAuthorization"},
+	{"GET /api/arena/events", "handleArenaEvents(w, r, mgr)", "TestSSELiveAllEndpoints"},
+	{"POST /api/arena/seat", "handleArenaSeat(w, r, mgr)", "TestArenaSeatHTTPRequiresIdentity"},
+	{"POST /api/tournaments", "handleTournamentCreate(w, r, mgr)", "TestTournamentCreateRejectsUnauthenticatedHost"},
+	{"POST /api/tournaments/{id}/settings", "handleTournamentSettings(w, r, mgr)", "TestTournamentHostAuthorization"},
+	{"POST /api/tournaments/{id}/{action}", "handleTournamentAction(w, r, mgr)", "TestTournamentCreateSettingsAndActions"},
+	{"POST /api/arenas/{id}/leave", "handleArenaLeave(w, r, mgr)", "TestArenaCreateStateAndLeaveEndpoints"},
+	{"POST /api/editor/validate-fen", "handleValidateFEN(w, r)", "TestEditorValidateFENEndpoint"},
+	{"POST /api/editor/start-from-fen", "handleStartFromFEN(w, r, mgr)", "TestEditorRoomClampsClockSettings"},
+	{"POST /api/analyze/graph", "handleAnalysisGraph(w, r, mgr)", "TestAnalysisGraphEndpoint"},
+	{"POST /api/analyze", "handleAnalyze(w, r)", "TestAnalyzeEndpoint"},
+	{"POST /api/analyze/position", "handleAnalyzePosition(w, r)", "TestAnalyzePositionEndpointMultiPV"},
+	{"POST /api/analyze/mistakes", "handleAnalyzeMistakes(w, r)", "TestAnalyzeMistakesEndpointReplaysBlunder"},
+	{"GET /api/opening/explorer", "handleOpeningExplorer(w, r, mgr)", "TestOpeningExplorerEndpoint"},
+	{"GET /api/endgame/drills", "handleEndgameDrills(w, r)", "TestEndgameDrillsEndpointFiltersVariant"},
+	{"POST /api/endgame/verify", "handleEndgameVerify(w, r)", "TestEndgameVerifyEndpointSolvesDrill"},
+	{"POST /api/auth/register", "handleAuthRegister(w, r, mgr)", "TestAuthRegisterLoginMeLogoutHTTP"},
+	{"POST /api/auth/login", "handleAuthLogin(w, r, mgr)", "TestAuthRegisterLoginMeLogoutHTTP"},
+	{"POST /api/auth/me", "handleAuthMe(w, r, mgr)", "TestAuthRegisterLoginMeLogoutHTTP"},
+	{"POST /api/auth/logout", `"/api/auth/logout"`, "TestLogoutAlwaysClearsCookieAndReportsGuest"},
+	{"POST /api/logout", `"/api/logout"`, "TestAJAXLogoutEndpointClearsCookieAndGuestState"},
+	{"GET /api/me", "handleMe(w, r, mgr)", "TestAuthRegisterLoginMeLogoutHTTP"},
+	{"POST /api/ratings/me", "handleRatingsMe(w, r, mgr)", "TestRatingsAPIExposure"},
+	{"GET /api/ratings", "handleRatingsPublic(w, r, mgr)", "TestRatingsAPIExposure"},
+	{"POST /api/matchmaking/join", "handleMatchmakingJoin(w, r, mgr)", "TestMatchmakingAPIJoinsAndPairsPlayers"},
+	{"POST /api/matchmaking/leave", "handleMatchmakingLeave(w, r, mgr)", "TestMatchmakingAPILeaveCancelsSearch"},
+	{"POST /api/matchmaking/poll", "handleMatchmakingPoll(w, r, mgr)", "TestMatchmakingAPIJoinsAndPairsPlayers"},
+	{"POST /api/analysis/move", "handleAnalysisMove(w, r)", "TestAnalysisMoveEndpoint"},
+	{"POST /api/games/{id}/berserk", "handleBerserk(w, r, mgr)", "TestBerserkEndpoint"},
+	{"GET /api/config", "handleConfig(w, mgr)", "TestConfigAndTokenEndpoints"},
+	{"GET /api/metrics", "handleMetrics(w, r, mgr)", "TestHealthAndMetricsEndpoints"},
+	{"GET /api/ably-token", "handleAblyToken(w, r, mgr)", "TestAblyTokenCapabilitiesAreScoped"},
+	{"POST /api/room/create", "handleRoomCreate(w, r, mgr)", "TestRoomAPIEndpoints"},
+	{"POST /api/room/join", "handleRoomJoin(w, r, mgr)", "TestRoomAPIEndpoints"},
+	{"POST /api/room/start", "handleRoomStart(w, r, mgr)", "TestRoomAPIEndpoints"},
+	{"POST /api/room/move", "handleRoomMove(w, r, mgr)", "TestRoomAPIEndpoints"},
+	{"POST /api/room/action", "handleRoomAction(w, r, mgr)", "TestRoomAPIEndpoints"},
+	{"POST /api/room/ping", "handleRoomPing(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
+	{"POST /api/room/reclaim", "handleRoomReclaim(w, r, mgr)", "TestRoomSeatCredentialsRequired"},
+	{"POST /api/room/signal", "handleRoomSignal(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
+	{"POST /api/rooms/{id}/leave", "handleRoomLeave(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
+	{"GET /api/room/state", "handleRoomState(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
+	{"GET /api/rooms", "handleLobbyList(w, mgr)", "TestLobbyListsPublicRoomsOnly"},
+	{"POST /api/rooms/{id}/spectate", "handleSpectate(w, r, mgr)", "TestSpectatorIsReadOnlyAndCleanedUp"},
+	{"POST /api/rooms/{id}/chat", "handleChat(w, r, mgr)", "TestChatSuccessResponseHasNoEmptyFields"},
+	{"POST /api/rooms/{id}/gift-time", "handleGiftTime(w, r, mgr)", "TestGiftTimeRequiresActiveRoom"},
+	{"GET /api/room/events", "handleRoomEvents(w, r, mgr)", "TestRoomEventsSSE"},
+	{"GET /api/rooms/{id}/stream", "handleRoomStream(w, r, mgr)", "TestRoomStreamEndpoint"},
+}
+
+var reTestFunc = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
+
+// TestAPIRouteInventory is the coverage gate: every /api/ case must still be
+// routed and must still have a named request test in this package.
+func TestAPIRouteInventory(t *testing.T) {
+	router, err := os.ReadFile("handlers.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routerSrc := string(router)
+
+	testNames := map[string]bool{}
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range reTestFunc.FindAllSubmatch(body, -1) {
+			testNames[string(m[1])] = true
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, c := range apiRouteCases {
+		if seen[c.name] {
+			t.Errorf("duplicate inventory case %q", c.name)
+		}
+		seen[c.name] = true
+		if !strings.Contains(routerSrc, c.fragment) {
+			t.Errorf("route %s is not wired: missing %q in handlers.go", c.name, c.fragment)
+		}
+		if !testNames[c.test] {
+			t.Errorf("route %s has no covering test %s", c.name, c.test)
+		}
+	}
+	if len(apiRouteCases) < 60 {
+		t.Fatalf("inventory lists only %d cases; expected coverage of all API routes", len(apiRouteCases))
+	}
+}
+
+// The tests below close the gaps the inventory exposed: routes that had no
+// dedicated HTTP request test at audit time.
+
+func TestPGNEndpointReturnsPGN(t *testing.T) {
+	h := APIHandler(newTestManager())
+	created := postJSON(t, h, "/api/new", `{"timeControl":"unlimited","side":"white","difficulty":"easy"}`)
+	var game GameResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK || game.State == nil {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pgn?gameId="+game.ID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pgn status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		PGN string `json:"pgn"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body.PGN, "1.") {
+		t.Fatalf("unexpected PGN %q", body.PGN)
+	}
+}
+
+func TestArenasListEndpoint(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	token := issueHostSession(t, mgr, "host")
+	created := postJSON(t, h, "/api/tournaments", `{"name":"Coverage","durationMinutes":15,"baseSeconds":180,"maxPlayers":4,"isPublic":true,"sessionToken":"`+token+`"}`)
+	var arena ArenaResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &arena); err != nil || !arena.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/arenas", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("arenas status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body ArenaResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.OK || len(body.Arenas) == 0 {
+		t.Fatalf("empty arena list: %s", rec.Body.String())
+	}
+	found := false
+	for _, st := range body.Arenas {
+		if st.ID == arena.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("created arena %s missing from list", arena.ID)
+	}
+}
+
+func TestArenaCreateStateAndLeaveEndpoints(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	h := APIHandler(mgr)
+	token := issueHostSession(t, mgr, "host")
+	created := postJSON(t, h, "/api/arena/create", `{"name":"Coverage","durationMinutes":15,"baseSeconds":180,"maxPlayers":4,"isPublic":true,"playerId":"host","sessionToken":"`+token+`"}`)
+	var arena ArenaResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &arena); err != nil || !arena.OK {
+		t.Fatalf("create: %v %s", err, created.Body.String())
+	}
+
+	stateRec := httptest.NewRecorder()
+	h.ServeHTTP(stateRec, httptest.NewRequest(http.MethodGet, "/api/arena/state?id="+arena.ID, nil))
+	if stateRec.Code != http.StatusOK || !strings.Contains(stateRec.Body.String(), arena.ID) {
+		t.Fatalf("arena state = %d %s", stateRec.Code, stateRec.Body.String())
+	}
+
+	left := postJSON(t, h, "/api/arenas/"+arena.ID+"/leave", `{"playerId":"host"}`)
+	var leftBody ArenaResponse
+	if err := json.Unmarshal(left.Body.Bytes(), &leftBody); err != nil || !leftBody.OK {
+		t.Fatalf("leave: %v %s (%d)", err, left.Body.String(), left.Code)
+	}
+}
+
+func TestEditorValidateFENEndpoint(t *testing.T) {
+	h := APIHandler(newTestManager())
+	valid := postJSON(t, h, "/api/editor/validate-fen", `{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}`)
+	var ok ValidateFENResponse
+	if err := json.Unmarshal(valid.Body.Bytes(), &ok); err != nil || !ok.OK || ok.Variant != "standard" {
+		t.Fatalf("valid FEN: %v %s", err, valid.Body.String())
+	}
+	invalid := postJSON(t, h, "/api/editor/validate-fen", `{"fen":"not a fen"}`)
+	var bad ValidateFENResponse
+	if err := json.Unmarshal(invalid.Body.Bytes(), &bad); err != nil || bad.OK || bad.Error == "" {
+		t.Fatalf("invalid FEN: %v %s", err, invalid.Body.String())
+	}
+}
+
+func TestRoomPingSignalStateLeaveEndpoints(t *testing.T) {
+	mgr := newTestManager()
+	h := APIHandler(mgr)
+	created := postJSON(t, h, "/api/room/create", `{"side":"white","timeControl":"unlimited","isPublic":true}`)
+	room := decodeRoomResponse(t, created)
+	token := room.SeatToken
+
+	pingBody := fmt.Sprintf(`{"roomId":%q,"clientId":%q}`, room.RoomID, token)
+	if rec := postJSON(t, h, "/api/room/ping", pingBody); !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("ping = %d %s", rec.Code, rec.Body.String())
+	}
+
+	signalBody := fmt.Sprintf(`{"roomId":%q,"clientId":%q,"type":"reaction","data":{}}`, room.RoomID, token)
+	if rec := postJSON(t, h, "/api/room/signal", signalBody); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("signal = %d %s", rec.Code, rec.Body.String())
+	}
+
+	stateRec := httptest.NewRecorder()
+	stateURL := fmt.Sprintf("/api/room/state?roomId=%s&clientId=%s", room.RoomID, token)
+	h.ServeHTTP(stateRec, httptest.NewRequest(http.MethodGet, stateURL, nil))
+	if stateRec.Code != http.StatusOK || !strings.Contains(stateRec.Body.String(), `"ok":true`) {
+		t.Fatalf("state = %d %s", stateRec.Code, stateRec.Body.String())
+	}
+
+	leaveBody := fmt.Sprintf(`{"roomId":%q,"clientId":%q}`, room.RoomID, token)
+	if rec := postJSON(t, h, "/api/rooms/"+room.RoomID+"/leave", leaveBody); !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("leave = %d %s", rec.Code, rec.Body.String())
+	}
+}

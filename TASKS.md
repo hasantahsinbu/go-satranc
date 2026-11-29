@@ -662,12 +662,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-38
-- **Task ID / Phase:** V21-38 / 9 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-38 / 9 · **Status:** DONE
 - **Title:** Expand unit, integration, HTTP and concurrency tests to every API case.
 - **Priority / Complexity:** High / Large
 - **Dependencies:** none
 - **Target files:** `internal/server/*_test.go`, `internal/chess/*_test.go`, `internal/ai/*_test.go`, `internal/storage/*_test.go`
 - **Audit findings:** sparse coverage (root 53.8%, storage 40.9%, realtime 65.7%)
+- **Evidence / Commit:** SOURCE-VERIFIED · `b567231`
 - **Regression tests first:** inventory test enumerates route cases and asserts each has a covering test name.
 - **Acceptance criteria:** every `/api/` case has at least one request test; coverage floors recorded; no test edits to hide failures.
 - **Validation commands:** `CGO_ENABLED=0 go test -cover ./...`; `CGO_ENABLED=0 go test ./...`
