@@ -1078,12 +1078,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-62
-- **Task ID / Phase:** V21-62 / 11 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-62 / 11 · **Status:** DONE
 - **Title:** Add repertoire practice, hint arrows, mistake tracking and SM-2 scheduling.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-61
 - **Target files:** `internal/server/spaced_repetition.go` (NEW), `web/core/storage.js`, `web/repertoire.js` (NEW), `internal/server/spaced_repetition_test.go` (NEW)
 - **Audit findings:** Phase 11 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `b496025` (deterministic SM-2 grades 0–5, persisted cards, bounded deduplicated queue, hint only after an attempt, IndexedDB read cache)
 - **Regression tests first:** SM-2 interval updates deterministic for grades 0–5; hint arrows appear only after an attempt.
 - **Acceptance criteria:** progress persisted; mistake queue bounded; no duplicate review entries.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestSpacedRepetition -count=1 -v`; `node --check web/repertoire.js`

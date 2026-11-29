@@ -143,6 +143,12 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleRepertoireExport(w, r, mgr)
 		case r.URL.Path == "/api/repertoire/delete" && r.Method == http.MethodPost:
 			handleRepertoireDelete(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/review" && r.Method == http.MethodPost:
+			handleReviewSubmit(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/review" && r.Method == http.MethodGet:
+			handleReviewList(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/hint" && r.Method == http.MethodGet:
+			handleReviewHint(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

@@ -33,6 +33,7 @@ type snapshotData struct {
 	Tournaments map[string]TournamentRecord `json:"tournaments"`
 	Analyses    map[string]AnalysisRecord   `json:"analyses"`
 	Repertoires map[string]RepertoireRecord `json:"repertoires"`
+	Reviews     map[string]ReviewRecord     `json:"reviews"`
 }
 
 func newSnapshotData() snapshotData {
@@ -41,6 +42,7 @@ func newSnapshotData() snapshotData {
 		Games: make(map[string]GameRecord), Events: make(map[string][]GameEvent),
 		Ratings: make(map[string]Rating), Tournaments: make(map[string]TournamentRecord),
 		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
+		Reviews: make(map[string]ReviewRecord),
 	}
 }
 
@@ -99,6 +101,9 @@ func (d *snapshotData) ensureMaps() {
 	}
 	if d.Repertoires == nil {
 		d.Repertoires = make(map[string]RepertoireRecord)
+	}
+	if d.Reviews == nil {
+		d.Reviews = make(map[string]ReviewRecord)
 	}
 }
 
@@ -199,6 +204,16 @@ func (s *FileStore) apply(ev logEvent) {
 		var id string
 		if json.Unmarshal(ev.Payload, &id) == nil {
 			delete(s.snap.Repertoires, id)
+		}
+	case "review.put":
+		var v ReviewRecord
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Reviews[v.ID] = v
+		}
+	case "review.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.Reviews, id)
 		}
 	}
 }
@@ -481,4 +496,28 @@ func (s *FileStore) ListRepertoires(ownerID string) ([]RepertoireRecord, error) 
 }
 func (s *FileStore) DeleteRepertoire(id string) error {
 	return s.commit("repertoire.delete", id, func() { delete(s.snap.Repertoires, id) })
+}
+
+func (s *FileStore) PutReview(v ReviewRecord) error {
+	return s.commit("review.put", v, func() { s.snap.Reviews[v.ID] = v })
+}
+func (s *FileStore) GetReview(id string) (ReviewRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.Reviews[id]
+	return v, ok, nil
+}
+func (s *FileStore) ListReviews(ownerID string) ([]ReviewRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []ReviewRecord{}
+	for _, v := range s.snap.Reviews {
+		if v.OwnerID == ownerID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+func (s *FileStore) DeleteReview(id string) error {
+	return s.commit("review.delete", id, func() { delete(s.snap.Reviews, id) })
 }

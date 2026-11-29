@@ -70,4 +70,15 @@ for (const page of expected) {
   assert.doesNotThrow(() => registry[page](), `${page}: controller threw when invoked`);
 }
 
+// Repertoire practice: the hint arrow gate is present, and the server enforces
+// the same rule (TestSpacedRepetitionQueueAndHint). No DOM is needed here.
+{
+  const src=fs.readFileSync(path.join(root,'web','repertoire.js'),'utf8');
+  assert.match(src,/if\(attempts===0\)\{[^}]*önce/, 'hint gate before first attempt missing');
+  assert.match(src,/requestHint:requestHint/, 'hint action not exported');
+  assert.match(src,/mistakeQueue\.length>maxMistakeQueue/, 'mistake queue is not bounded');
+  assert.match(src,/core\.storage\.repertoire/, 'IndexedDB cache helper missing');
+  console.log('repertoire practice gate: PASS');
+}
+
 console.log('page smoke: PASS (' + expected.length + ' controllers)');

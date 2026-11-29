@@ -155,6 +155,29 @@ type RepertoireRepository interface {
 	DeleteRepertoire(id string) error
 }
 
+// ReviewRecord is one SM-2 scheduling card for a repertoire position.
+type ReviewRecord struct {
+	ID           string
+	OwnerID      string
+	RepertoireID string
+	MoveUCI      string
+	Easiness     float64
+	IntervalDays int
+	Repetitions  int
+	Attempts     int
+	LastGrade    int
+	DueAt        time.Time
+	UpdatedAt    time.Time
+}
+
+// ReviewRepository stores spaced-repetition progress.
+type ReviewRepository interface {
+	PutReview(ReviewRecord) error
+	GetReview(id string) (ReviewRecord, bool, error)
+	ListReviews(ownerID string) ([]ReviewRecord, error)
+	DeleteReview(id string) error
+}
+
 // Store groups all repositories. A file-backed implementation and a future
 // pure-Go SQL implementation can both satisfy it.
 type Store interface {
@@ -166,5 +189,6 @@ type Store interface {
 	TournamentRepository
 	AnalysisRepository
 	RepertoireRepository
+	ReviewRepository
 	Close() error
 }
