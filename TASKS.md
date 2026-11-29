@@ -1061,12 +1061,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 ## Phase 11 — Training, repertoire and study features
 
 ### V21-61
-- **Task ID / Phase:** V21-61 / 11 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-61 / 11 · **Status:** DONE
 - **Title:** Build opening repertoire backend with PGN import and server persistence.
 - **Priority / Complexity:** Medium / Large
 - **Dependencies:** V21-23
 - **Target files:** `internal/storage/storage.go`, `internal/server/repertoire.go` (NEW), `internal/server/handlers.go`, `web/core/storage.js`, `internal/server/repertoire_test.go` (NEW)
 - **Audit findings:** Phase 11 requirement; no repertoire exists
+- **Evidence / Commit:** SOURCE-VERIFIED · `a04035a` (create/list/import/export/delete, version conflicts return 409, restart persistence, branch-preserving PGN; conflict model in `docs/REPERTOIRE.md`)
 - **Regression tests first:** create/import/export/delete repertoire; PGN round trip preserves branches.
 - **Acceptance criteria:** white and black repertoires; server-authoritative persistence with IndexedDB cache; conflict behavior documented.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run TestRepertoire -count=1 -v`; `CGO_ENABLED=0 go test ./...`

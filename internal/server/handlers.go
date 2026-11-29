@@ -133,6 +133,16 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleAbort(w, r, mgr)
 		case r.URL.Path == "/api/claim" && r.Method == http.MethodPost:
 			handleClaimDraw(w, r, mgr)
+		case r.URL.Path == "/api/repertoire" && r.Method == http.MethodGet:
+			handleRepertoireList(w, r, mgr)
+		case r.URL.Path == "/api/repertoire" && r.Method == http.MethodPost:
+			handleRepertoireSave(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/import" && r.Method == http.MethodPost:
+			handleRepertoireImport(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/export" && r.Method == http.MethodGet:
+			handleRepertoireExport(w, r, mgr)
+		case r.URL.Path == "/api/repertoire/delete" && r.Method == http.MethodPost:
+			handleRepertoireDelete(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

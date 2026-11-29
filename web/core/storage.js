@@ -9,4 +9,23 @@
     localGet:key=>gs().safeStorageGet?gs().safeStorageGet(key):null,
     localSet:(key,value)=>gs().safeStorageSet&&gs().safeStorageSet(key,value)
   };
+  // Repertoires are authoritative on the server; IndexedDB is only a read
+  // cache for offline display. Never write back to the server from here.
+  const repKey=id=>'repertoire:'+(id||'');
+  core.storage.repertoire={
+    key:repKey,
+    getCached:id=>core.storage.get('games',repKey(id)),
+    setCached:(id,rep)=>core.storage.set('games',repKey(id),rep),
+    clearCached:id=>core.storage.del('games',repKey(id)),
+    sync:async()=>{
+      const api=gs().api;
+      if(!api) return [];
+      try{
+        const d=await api('/api/repertoire');
+        const list=(d&&d.repertoires)||[];
+        for(const rep of list) await core.storage.setCached(rep.id,rep);
+        return list;
+      }catch(e){ return []; }
+    }
+  };
 })();

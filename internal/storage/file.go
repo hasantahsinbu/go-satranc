@@ -32,6 +32,7 @@ type snapshotData struct {
 	Ratings     map[string]Rating           `json:"ratings"`
 	Tournaments map[string]TournamentRecord `json:"tournaments"`
 	Analyses    map[string]AnalysisRecord   `json:"analyses"`
+	Repertoires map[string]RepertoireRecord `json:"repertoires"`
 }
 
 func newSnapshotData() snapshotData {
@@ -39,7 +40,7 @@ func newSnapshotData() snapshotData {
 		Users: make(map[string]User), Sessions: make(map[string]Session),
 		Games: make(map[string]GameRecord), Events: make(map[string][]GameEvent),
 		Ratings: make(map[string]Rating), Tournaments: make(map[string]TournamentRecord),
-		Analyses: make(map[string]AnalysisRecord),
+		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
 	}
 }
 
@@ -95,6 +96,9 @@ func (d *snapshotData) ensureMaps() {
 	}
 	if d.Analyses == nil {
 		d.Analyses = make(map[string]AnalysisRecord)
+	}
+	if d.Repertoires == nil {
+		d.Repertoires = make(map[string]RepertoireRecord)
 	}
 }
 
@@ -185,6 +189,16 @@ func (s *FileStore) apply(ev logEvent) {
 		var id string
 		if json.Unmarshal(ev.Payload, &id) == nil {
 			delete(s.snap.Analyses, id)
+		}
+	case "repertoire.put":
+		var v RepertoireRecord
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Repertoires[v.ID] = v
+		}
+	case "repertoire.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.Repertoires, id)
 		}
 	}
 }
@@ -444,3 +458,27 @@ func (s *FileStore) DeleteAnalysis(id string) error {
 }
 
 var _ Store = (*FileStore)(nil)
+
+func (s *FileStore) PutRepertoire(v RepertoireRecord) error {
+	return s.commit("repertoire.put", v, func() { s.snap.Repertoires[v.ID] = v })
+}
+func (s *FileStore) GetRepertoire(id string) (RepertoireRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.Repertoires[id]
+	return v, ok, nil
+}
+func (s *FileStore) ListRepertoires(ownerID string) ([]RepertoireRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []RepertoireRecord{}
+	for _, v := range s.snap.Repertoires {
+		if v.OwnerID == ownerID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+func (s *FileStore) DeleteRepertoire(id string) error {
+	return s.commit("repertoire.delete", id, func() { delete(s.snap.Repertoires, id) })
+}

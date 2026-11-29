@@ -133,6 +133,28 @@ type AnalysisRepository interface {
 	DeleteAnalysis(id string) error
 }
 
+// RepertoireRecord is a named opening repertoire with its PGN kept verbatim
+// (including variations and comments) for a lossless round trip. Version is
+// used for optimistic concurrency: updates must carry the current version.
+type RepertoireRecord struct {
+	ID        string
+	OwnerID   string
+	Color     string // white | black
+	Name      string
+	PGN       string
+	Version   uint64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// RepertoireRepository stores opening repertoires.
+type RepertoireRepository interface {
+	PutRepertoire(RepertoireRecord) error
+	GetRepertoire(id string) (RepertoireRecord, bool, error)
+	ListRepertoires(ownerID string) ([]RepertoireRecord, error)
+	DeleteRepertoire(id string) error
+}
+
 // Store groups all repositories. A file-backed implementation and a future
 // pure-Go SQL implementation can both satisfy it.
 type Store interface {
@@ -143,5 +165,6 @@ type Store interface {
 	RatingRepository
 	TournamentRepository
 	AnalysisRepository
+	RepertoireRepository
 	Close() error
 }

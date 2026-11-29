@@ -37,6 +37,12 @@ func (memoryStore) GetAnalysis(string) (AnalysisRecord, bool, error) {
 }
 func (memoryStore) ListAnalyses(string) ([]AnalysisRecord, error) { return nil, nil }
 func (memoryStore) DeleteAnalysis(string) error                   { return nil }
+func (memoryStore) PutRepertoire(RepertoireRecord) error           { return nil }
+func (memoryStore) GetRepertoire(string) (RepertoireRecord, bool, error) {
+	return RepertoireRecord{}, false, nil
+}
+func (memoryStore) ListRepertoires(string) ([]RepertoireRecord, error) { return nil, nil }
+func (memoryStore) DeleteRepertoire(string) error                  { return nil }
 func (memoryStore) Close() error                                  { return nil }
 
 func TestStorageInterfacesAreImplementable(t *testing.T) {
