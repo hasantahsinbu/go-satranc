@@ -165,6 +165,62 @@ func TestAnalyzeMateAndForcedMovesEndToEnd(t *testing.T) {
 	}
 }
 
+// TestPostGameReport checks the additive post-game intelligence fields: a
+// deterministic phase breakdown, a review-mistakes action, and explicit
+// labelling that every accuracy figure is an estimate.
+func TestPostGameReport(t *testing.T) {
+	body := AnalyzeRequest{
+		FEN: "4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1",
+		Moves: []string{"e1f1", "d2d1"},
+		Variant: "standard", BudgetMS: 20,
+	}
+	run := func() AnalyzeResponse {
+		rec := httptest.NewRequest("POST", "/api/analyze", strings.NewReader(`{}`))
+		resp, status := analyzeGame(rec, body)
+		if status != http.StatusOK || !resp.OK {
+			t.Fatalf("analyze: status=%d resp=%+v", status, resp)
+		}
+		return resp
+	}
+	first := run()
+	if !first.AccuracyIsEstimate || !strings.Contains(first.AccuracyNote, "tahmin") {
+		t.Fatalf("accuracy not labelled as an estimate: %+v", first)
+	}
+	if first.ReviewMistakesURL != "/api/analyze/mistakes" {
+		t.Fatalf("review action missing: %q", first.ReviewMistakesURL)
+	}
+	if len(first.Phases) != 3 {
+		t.Fatalf("phase breakdown = %d phases, want 3", len(first.Phases))
+	}
+	wantPhases := []string{"opening", "middlegame", "endgame"}
+	for i, name := range wantPhases {
+		if first.Phases[i].Phase != name {
+			t.Fatalf("phase %d = %q, want %q", i, first.Phases[i].Phase, name)
+		}
+	}
+	if len(first.Blunders) == 0 {
+		t.Fatal("rook throw did not produce a blunder moment")
+	}
+	for i := 1; i < len(first.KeyMoments); i++ {
+		if first.KeyMoments[i-1].Loss < first.KeyMoments[i].Loss {
+			t.Fatalf("key moments not ordered by loss: %+v", first.KeyMoments)
+		}
+	}
+	second := run()
+	if len(first.Plies) != len(second.Plies) {
+		t.Fatalf("ply count changed between runs: %d vs %d", len(first.Plies), len(second.Plies))
+	}
+	for i := range first.Plies {
+		if first.Plies[i].Classification != second.Plies[i].Classification {
+			t.Fatalf("classification %d not deterministic: %q vs %q",
+				i+1, first.Plies[i].Classification, second.Plies[i].Classification)
+		}
+	}
+	if len(first.KeyMoments) != len(second.KeyMoments) {
+		t.Fatalf("key moments not deterministic: %d vs %d", len(first.KeyMoments), len(second.KeyMoments))
+	}
+}
+
 func TestClassifyMoveV2BasicBuckets(t *testing.T) {
 	cases := []struct {
 		loss int

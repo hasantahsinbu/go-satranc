@@ -422,6 +422,27 @@ type AnalyzePly struct {
 	BestAltSAN     string `json:"bestAltSan,omitempty"`
 	Classification string `json:"classification,omitempty"`
 	Loss           int    `json:"loss"`
+	Phase          string `json:"phase,omitempty"`
+}
+
+// AnalysisPhaseSummary is one phase of a reviewed game. Accuracy values are
+// estimates derived from a bounded-depth engine search, not objective skill.
+type AnalysisPhaseSummary struct {
+	Phase                 string  `json:"phase"`
+	Plies                 int     `json:"plies"`
+	WhiteAccuracyEstimate float64 `json:"whiteAccuracyEstimate"`
+	BlackAccuracyEstimate float64 `json:"blackAccuracyEstimate"`
+	Blunders              int     `json:"blunders"`
+}
+
+// AnalysisKeyMoment is a ply worth revisiting after the game.
+type AnalysisKeyMoment struct {
+	Ply            int    `json:"ply"`
+	SAN            string `json:"san"`
+	Color          string `json:"color"`
+	Classification string `json:"classification"`
+	Loss           int    `json:"loss"`
+	Note           string `json:"note"`
 }
 
 type AnalyzeResponse struct {
@@ -434,6 +455,15 @@ type AnalyzeResponse struct {
 	Result        string       `json:"result,omitempty"`
 	ResultReason  string       `json:"resultReason,omitempty"`
 	Truncated     bool         `json:"truncated,omitempty"`
+
+	// Post-game intelligence. All accuracy figures are explicitly estimates.
+	Phases             []AnalysisPhaseSummary `json:"phases,omitempty"`
+	MissedWins         []AnalysisKeyMoment    `json:"missedWins,omitempty"`
+	Blunders           []AnalysisKeyMoment    `json:"blunders,omitempty"`
+	KeyMoments         []AnalysisKeyMoment    `json:"keyMoments,omitempty"`
+	AccuracyIsEstimate bool                   `json:"accuracyIsEstimate"`
+	AccuracyNote       string                 `json:"accuracyNote,omitempty"`
+	ReviewMistakesURL  string                 `json:"reviewMistakesUrl,omitempty"`
 }
 
 // Mistake is one replayable inaccuracy from a game analysis. FEN is the

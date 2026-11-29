@@ -1040,12 +1040,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-60
-- **Task ID / Phase:** V21-60 / 10 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-60 / 10 · **Status:** DONE
 - **Title:** Add post-game analysis intelligence with explicit estimate labelling.
 - **Priority / Complexity:** Medium / Medium
 - **Dependencies:** V21-20, V21-37
 - **Target files:** `internal/server/analysis.go`, `internal/server/mistakes.go`, `web/analysis.js`, `internal/server/classification_test.go`
 - **Audit findings:** FE-07 (SOURCE-VERIFIED); Phase 10 requirement
+- **Evidence / Commit:** SOURCE-VERIFIED · `c7ea469` (deterministic `TestPostGameReport`; phase breakdown, missed wins, blunders, key moments, review action, all accuracy values labelled as estimates in API and UI)
 - **Regression tests first:** deterministic classifications for a fixed game; accuracy estimates labelled as estimates.
 - **Acceptance criteria:** phase breakdown, missed wins, blunders, key moments, review-mistakes action; no claims of objective skill measurement.
 - **Validation commands:** `CGO_ENABLED=0 go test ./internal/server -run 'TestPostGame' -count=1 -v`; `node --check web/analysis.js`

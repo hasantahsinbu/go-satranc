@@ -14,6 +14,7 @@
   // Analysis Studio (server engine + interactive review)
   // -------------------------------------------------------------------------
   let analysisResult=null;
+  let postGameReviewURL='/api/analyze/mistakes';
   let analysisGameResult='', analysisGameReason='';
   let evalGraphCache=new Map(), evalGraphData=[], evalGraphAbort=null, evalGraphTimer=null;
   let mistakesQueue=[], mistakeAbort=null;
@@ -273,6 +274,16 @@
       row.append(num,played,best,mistakeBadge(m.classification)); host.appendChild(row);
     });
   }
+  // Post-game report hook: shared.js calls this after rendering an analysis
+  // response so the review action and estimate wording stay in one place.
+  function onPostGameResult(r){
+    if(!r||!r.ok) return;
+    analysisResult=r;
+    if(r.reviewMistakesUrl) postGameReviewURL=r.reviewMistakesUrl;
+    const meta=$('mistakesReviewMeta');
+    if(meta) meta.textContent=(r.accuracyIsEstimate?'Tahmini hata kuyruğu':'Hata kuyruğu')+' · incelemek için düğmeye basın';
+  }
+  if(window.GS) window.GS.onAnalysisResult=onPostGameResult;
   async function loadMistakesQueue(){
     if(!analysis||GS.mode!=='analysis') return;
     if(mistakeAbort) mistakeAbort.abort();
@@ -281,7 +292,7 @@
     const meta=$('mistakesReviewMeta'); if(meta) meta.textContent='Hatalar hesaplanıyor…';
     const moves=analysisMainLine().map(n=>n.uci).filter(Boolean);
     try{
-      const d=await api('/api/analyze/mistakes',{
+      const d=await api(postGameReviewURL,{
         pgn:analysis.pgn||'',fen:analysis.startFen||'',moves:moves,
         variant:analysis.variant||'standard',budgetMs:20
       },{signal:ctrl.signal});

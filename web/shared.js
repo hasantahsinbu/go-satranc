@@ -1543,7 +1543,17 @@
     const summary=$('analysisSummary');
     if(!summary) return;
     if(!r||!r.ok){ summary.textContent=r&&r.error||'Analysis failed'; return; }
-    summary.textContent='White accuracy '+r.whiteAccuracy.toFixed(1)+'%  ·  Black accuracy '+r.blackAccuracy.toFixed(1)+'%  ·  '+(r.plies||[]).length+' plies';
+    summary.textContent='Beyaz doğruluk (tahmin) '+r.whiteAccuracy.toFixed(1)+'%  ·  Siyah doğruluk (tahmin) '+r.blackAccuracy.toFixed(1)+'%  ·  '+(r.plies||[]).length+' hamle';
+    if(r.accuracyNote) summary.title=r.accuracyNote;
+    if(r.blunders&&r.blunders.length) summary.textContent+='  ·  Büyük hatalar: '+r.blunders.length;
+    if(r.phases&&r.phases.length){
+      const parent=summary.parentNode;
+      let phase=parent.__postGamePhases;
+      if(!phase){ phase=document.createElement('div'); phase.className='muted'; parent.__postGamePhases=phase; }
+      phase.textContent=r.phases.map(p=>p.phase+': '+p.plies+' hamle').join('  ·  ');
+      parent.insertBefore(phase,summary.nextSibling);
+    }
+    if(window.GS&&typeof window.GS.onAnalysisResult==='function') window.GS.onAnalysisResult(r);
     const chart=$('analysisChart'); if(!chart) return;
     chart.innerHTML=''; chart.hidden=false;
     const max=Math.max(200,...(r.plies||[]).map(p=>Math.min(Math.abs(p.centipawns),800)));

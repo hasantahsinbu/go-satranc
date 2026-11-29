@@ -585,14 +585,21 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			Centipawns: cur, Mate: curEval.Mate,
 			BestMoveUCI: bestUCI, BestMoveSAN: bestSAN,
 			BestAltUCI: bestAltUCI, BestAltSAN: bestAltSAN,
-			Classification: classification, Loss: loss,
+			Classification: classification, Loss: loss, Phase: phase,
 		})
 	}
 	result, resultReason := decisiveResult(req.PGN, plies)
+	whiteAccuracy := accuracyFor(whiteLosses)
+	blackAccuracy := accuracyFor(blackLosses)
+	phases, missedWins, blunders, keyMoments := buildPostGameInsights(plies)
 	return AnalyzeResponse{
 		OK: true, Variant: variant, Plies: plies,
-		WhiteAccuracy: accuracyFor(whiteLosses), BlackAccuracy: accuracyFor(blackLosses),
+		WhiteAccuracy: whiteAccuracy, BlackAccuracy: blackAccuracy,
 		Result: result, ResultReason: resultReason, Truncated: truncated,
+		Phases: phases, MissedWins: missedWins, Blunders: blunders, KeyMoments: keyMoments,
+		AccuracyIsEstimate: true,
+		AccuracyNote: "Doğruluk ve kritik an değerlendirmeleri sınırlı derinlikteki motor analizine dayanan tahminlerdir; nesnel beceri ölçümü değildir.",
+		ReviewMistakesURL: "/api/analyze/mistakes",
 	}, http.StatusOK
 }
 
