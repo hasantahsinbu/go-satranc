@@ -1290,12 +1290,13 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence only; no
 - **Commit scope:** exactly this task.
 
 ### V21-74
-- **Task ID / Phase:** V21-74 / 13 · **Status:** NOT STARTED
+- **Task ID / Phase:** V21-74 / 13 · **Status:** DONE
 - **Title:** Enforce observability, performance gates and CI requirements.
 - **Priority / Complexity:** High / Medium
 - **Dependencies:** V21-45, V21-41
 - **Target files:** `.github/workflows/ci.yml`, `Makefile`, `internal/server/observability.go`, `docs/BENCHMARKS.md`
 - **Audit findings:** FE-02, FE-03, BE-10, Section 12 baseline
+- **Evidence / Commit:** SOURCE-VERIFIED · `279f00a` (make ci chains all gates; coverage floors re-baselined and enforced, live SSE and observability/redaction targets, CI steps added; local race step unavailable as documented)
 - **Regression tests first:** CI fails when any required gate is removed; redacted logs contain no token fields.
 - **Acceptance criteria:** test/vet/cover/all-JS/DOM/build/bench/race/live-SSE gates mandatory; metrics and redaction verified.
 - **Validation commands:** `make ci`; `CGO_ENABLED=0 go test ./...`; `go vet ./...`

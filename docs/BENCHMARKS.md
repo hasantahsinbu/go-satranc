@@ -262,3 +262,14 @@ backup (close/snapshot) ~12 ms, restore copy ~18 ms for a ~14.6 KB snapshot on
 the local 4-CPU arm64 machine. These are indicative single-run numbers, not a
 performance claim. `scripts/backup_verify.sh` adds SHA-256 verification and a
 restore guard that refuses to overwrite an existing store.
+
+## Mandatory CI gates (V21-74)
+
+`make ci` chains `check` (test, vet, all-JS `node --check`, static DOM/asset
+audit, build), `cover`, `sse-live`, `observability`, `race` and `bench`. CI also
+runs the benchmark threshold gate, the backup smoke and both race harnesses.
+`make cover` enforces the floors in `docs/COVERAGE.md`; `make sse-live` exercises
+all three SSE endpoints through the real wrapped server; `make observability`
+checks request counters and redaction. Locally in Termux, `make ci` stops at the
+`race` step because cgo headers are unavailable — CI runs that step on
+`ubuntu-latest` (see `docs/RACE_AUDIT.md`).

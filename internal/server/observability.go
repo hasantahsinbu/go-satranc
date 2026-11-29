@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// The CI observability gate (`make observability`) asserts that request
+// counters increment and that no credential-bearing field survives
+// StructuredLogLine, including nested fields and bearer tokens.
+
 // MetricsSnapshot is the JSON shape served by /api/metrics.
 type MetricsSnapshot struct {
 	OK            bool    `json:"ok"`

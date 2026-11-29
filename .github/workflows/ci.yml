@@ -19,6 +19,12 @@ jobs:
         run: make test
       - name: Vet
         run: make vet
+      - name: Coverage floors
+        run: make cover
+      - name: Live SSE through middleware
+        run: make sse-live
+      - name: Observability and redaction
+        run: make observability
       - name: JS syntax
         run: make js-check
       - name: Static asset/DOM audit
