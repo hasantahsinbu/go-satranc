@@ -24,27 +24,33 @@ Baseline findings (PHASE 0):
 
 | ID | Description | Priority | Status | Dependencies | Files | Validation | Result |
 |----|-------------|----------|--------|--------------|-------|------------|--------|
-| M4-01 | Enforce server-side authenticated identity for spectator registration and spectator SSE/Ably subscription | P0 | IN PROGRESS | M4-00 | `internal/server/lobby_handlers.go`, `room_handlers.go`, tests | `CGO_ENABLED=0 go test ./internal/server -run 'TestSpectat' -count=1 -v`; full suite | pending |
+| M4-01 | Enforce server-side authenticated identity for spectator registration and spectator SSE/Ably subscription | P0 | VERIFIED | M4-00 | `internal/server/lobby_handlers.go`, `room_handlers.go`, `session.go`, tests | `CGO_ENABLED=0 go test ./internal/server -run 'TestSpectat' -count=1 -v`; full suite | PASS; commit `4e0dede` |
 
 ## Phase 2 — Chess engine
 
 | ID | Description | Priority | Status | Dependencies | Files | Validation | Result |
 |----|-------------|----------|--------|--------------|-------|------------|--------|
-| M4-02 | Implement ten numeric difficulty levels with calibrated depth/time/noise/book/selection parameters | P1 | NOT STARTED | M4-00 | `internal/ai/difficulty.go`, `search*.go`, tests | `CGO_ENABLED=0 go test ./internal/ai -run 'TestLevel' -count=1 -v` | pending |
-| M4-03 | Live difficulty PATCH endpoint with safe cancellation, validation and no state corruption | P1 | NOT STARTED | M4-02 | `internal/server/handlers.go`, `game.go`, `manager.go`, `dto.go`, tests | `CGO_ENABLED=0 go test ./internal/server -run 'TestDifficulty' -count=1 -v` | pending |
+| M4-02 | Implement ten numeric difficulty levels with calibrated depth/time/noise/book/selection parameters | P1 | VERIFIED | M4-00 | `internal/ai/difficulty.go`, `search_id.go`, `difficulty_test.go` | `CGO_ENABLED=0 go test ./internal/ai -run 'TestTenLevel\|TestLevelSelection\|TestAllTenLevels' -count=1 -v`; full suite | PASS; commit `cd08dfd` |
+| M4-03 | Live difficulty PATCH endpoint with safe cancellation, validation and no state corruption | P1 | VERIFIED | M4-02 | `internal/server/difficulty.go`, `handlers.go`, `dto.go`, `game.go`, tests | `CGO_ENABLED=0 go test ./internal/server -run 'TestDifficulty' -count=1 -v`; full suite | PASS; commit `821e475` |
 
 ## Phase 4/5 — Frontend, UI/UX
 
 | ID | Description | Priority | Status | Dependencies | Files | Validation | Result |
 |----|-------------|----------|--------|--------------|-------|------------|--------|
-| M4-04 | Ten-step Pointer Events difficulty slider (ARIA, keyboard, 44px targets, tap-to-jump, no reload) | P2 | NOT STARTED | M4-03 | `web/index.html`, `web/shared.js`/`web/core`, `scripts` smoke | `node --check`, smoke test, static audit | pending |
-| M4-05 | Zero-reload enforcement audit + button in-flight locking where needed | P2 | NOT STARTED | M4-04 | `web/**/*.js` | repository grep + smoke tests | pending |
+| M4-04 | Ten-step Pointer Events difficulty slider (ARIA, keyboard, 44px targets, tap-to-jump, no reload) | P2 | VERIFIED | M4-03 | `web/index.html`, `web/core/difficulty.js`, `web/shared.css`, `web/shared.js`, `internal/server/web.go`, `scripts/difficulty_smoke.js` | `node --check`; `node scripts/difficulty_smoke.js`; `TestStaticAudit`; full suite | PASS; commit `483e32b` |
+| M4-05 | Zero-reload enforcement audit + button in-flight locking where needed | P2 | VERIFIED | M4-04 | `web/shared.js`, `scripts/zero_reload_smoke.js`, two flaky Go tests | `node scripts/zero_reload_smoke.js`; full suite | PASS; commit `6705e6d` |
 
 ## Phase 6 — Spectating and chat
 
 | ID | Description | Priority | Status | Dependencies | Files | Validation | Result |
 |----|-------------|----------|--------|--------------|-------|------------|--------|
-| M4-06 | Verify/complete spectator chat auth, ordering, rate limiting and moderation | P1 | NOT STARTED | M4-01 | `internal/server/chat_handlers.go`, tests | targeted tests | pending |
+| M4-06 | Verify/complete spectator chat auth, ordering, rate limiting and moderation | P1 | VERIFIED | M4-01 | `internal/server/chat_handlers.go`, `spectator_chat_test.go` | `CGO_ENABLED=0 go test ./internal/server -run 'TestSpectator' -count=1 -v`; full suite | PASS; commit `3dc09d8` |
+
+## Phase 3/7/8 — Backend, persistence and performance (baseline review)
+
+| ID | Description | Priority | Status | Notes |
+|----|-------------|----------|--------|-------|
+| M4-03x | Backend architecture, persistence and performance | P2 | VERIFIED (baseline) | PHASE 0 inspection confirmed committed v3/v4 implementation: segmented append-only storage + snapshots, graceful shutdown, cancellation-safe AI lifecycle, bounded SSE replay, rate limiting and audit log. No new defect found that justified a rewrite in this mission. Benchmarks added for the new ten-level ladder (see `docs/MISSION4_REPORT.md`). |
 
 ## Phase 9/10 — Verification and reporting
 
