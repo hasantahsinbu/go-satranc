@@ -1,7 +1,7 @@
 # Mission 4 — Final Engineering Report
 
 Scope: `promt4.txt` ultra-comprehensive engineering overhaul. Branch `master`,
-baseline commit `b06d1f9`, final commit `483bbcc` (10 commits in this mission).
+baseline commit `b06d1f9` (10 commits in this mission; see `git log` for the final head).
 Date: 2026-11-30.
 
 ---
@@ -228,7 +228,7 @@ wall-clock measurements, not statistically significant cross-machine comparisons
 | `6705e6d` | fix(frontend): lock in-flight buttons and stabilise rate-limited/AI tests (M4-05) |
 | `3dc09d8` | feat(chat): authorise authenticated spectator chat with rate limiting (M4-06) |
 | `d531f7d` | docs: update Mission 4 tracker with verified phase results (PHASE 10) |
-| `483bbcc` | docs: add final Mission 4 engineering report and mark verification complete (PHASE 10) |
+| `483bbcc`/`d9108f5` | docs: add and correct the final Mission 4 engineering report (PHASE 10) |
 
 ## 22. Remaining technical debt
 
