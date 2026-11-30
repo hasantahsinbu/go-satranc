@@ -20,4 +20,12 @@ const (
 
 	RoomStreamTick    = time.Second
 	RoomKeepaliveTick = 15 * time.Second
+
+	// RushDuration3Min / RushDuration5Min are the only server-authoritative
+	// timed Rush durations; client clocks cannot change them (V30-02).
+	RushDuration3Min = 180
+	RushDuration5Min = 300
+
+	// RushSurvivalStrikes is the terminal strike count for Survival (V30-05).
+	RushSurvivalStrikes = 3
 )

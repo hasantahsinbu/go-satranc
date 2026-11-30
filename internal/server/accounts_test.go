@@ -21,6 +21,19 @@ func authRequest(t *testing.T, h http.Handler, path, body string) *httptest.Resp
 	return rec
 }
 
+// authToken extracts the server-issued session credential from the
+// HttpOnly cookie. V21-22 forbids returning it in a JSON response body.
+func authToken(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookieName && c.Value != "" {
+			return c.Value
+		}
+	}
+	t.Fatalf("no session cookie in response: %s", rec.Header().Get("Set-Cookie"))
+	return ""
+}
+
 func authServer(t *testing.T, dir string) (*httptest.Server, *Manager, *storage.FileStore) {
 	t.Helper()
 	store, err := storage.Open(dir)
@@ -66,21 +79,18 @@ func TestLogoutRevokesAllUserSessions(t *testing.T) {
 	authRequest(t, h, "/api/auth/register", `{"username":"multi","password":"password123"}`)
 	first := authRequest(t, h, "/api/auth/login", `{"username":"multi","password":"password123"}`)
 	second := authRequest(t, h, "/api/auth/login", `{"username":"multi","password":"password123"}`)
-	var a, b AuthResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &a); err != nil {
-		t.Fatal(err)
+	aToken, bToken := authToken(t, first), authToken(t, second)
+	if !strings.Contains(first.Body.String(), `"ok":true`) || strings.Contains(first.Body.String(), `"token"`) {
+		t.Fatalf("login body must not contain a token: %s", first.Body.String())
 	}
-	if err := json.Unmarshal(second.Body.Bytes(), &b); err != nil {
-		t.Fatal(err)
-	}
-	if a.Token == b.Token {
+	if aToken == bToken {
 		t.Fatal("login did not rotate sessions")
 	}
-	logout := authRequest(t, h, "/api/auth/logout", `{"token":"`+a.Token+`"}`)
+	logout := authRequest(t, h, "/api/auth/logout", `{"token":"`+aToken+`"}`)
 	if logout.Code != http.StatusOK {
 		t.Fatalf("logout: %d", logout.Code)
 	}
-	for _, token := range []string{a.Token, b.Token} {
+	for _, token := range []string{aToken, bToken} {
 		me := authRequest(t, h, "/api/auth/me", `{"token":"`+token+`"}`)
 		if me.Code != http.StatusUnauthorized {
 			t.Fatalf("revoked token still valid: %d", me.Code)
@@ -113,9 +123,10 @@ func TestAuthRegisterLoginMeLogoutHTTP(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reg); err != nil {
 		t.Fatal(err)
 	}
-	if !reg.OK || reg.Token == "" || reg.User == nil {
-		t.Fatalf("bad register response: %+v", reg)
+	if !reg.OK || reg.User == nil || strings.Contains(rec.Body.String(), `"token"`) {
+		t.Fatalf("bad register response: %+v / %s", reg, rec.Body.String())
 	}
+	regToken := authToken(t, rec)
 	if reg.User.Username != "alice" || reg.User.ID == "" {
 		t.Fatalf("bad public user: %+v", reg.User)
 	}
@@ -150,11 +161,15 @@ func TestAuthRegisterLoginMeLogoutHTTP(t *testing.T) {
 	if err := json.Unmarshal(login.Body.Bytes(), &logged); err != nil {
 		t.Fatal(err)
 	}
-	if !logged.OK || logged.Token == "" || logged.Token == reg.Token {
-		t.Fatalf("bad login response: %+v", logged)
+	if !logged.OK || strings.Contains(login.Body.String(), `"token"`) {
+		t.Fatalf("bad login response: %+v / %s", logged, login.Body.String())
+	}
+	loggedToken := authToken(t, login)
+	if loggedToken == regToken {
+		t.Fatalf("login did not rotate the session token")
 	}
 
-	me := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+logged.Token+`"}`)
+	me := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+loggedToken+`"}`)
 	if me.Code != http.StatusOK {
 		t.Fatalf("me status %d: %s", me.Code, me.Body.String())
 	}
@@ -170,11 +185,11 @@ func TestAuthRegisterLoginMeLogoutHTTP(t *testing.T) {
 		t.Fatalf("anonymous me status %d", anon.Code)
 	}
 
-	logout := authRequest(t, srv.Config.Handler, "/api/auth/logout", `{"token":"`+logged.Token+`"}`)
+	logout := authRequest(t, srv.Config.Handler, "/api/auth/logout", `{"token":"`+loggedToken+`"}`)
 	if logout.Code != http.StatusOK {
 		t.Fatalf("logout status %d: %s", logout.Code, logout.Body.String())
 	}
-	after := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+logged.Token+`"}`)
+	after := authRequest(t, srv.Config.Handler, "/api/auth/me", `{"token":"`+loggedToken+`"}`)
 	if after.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked token still valid: %d", after.Code)
 	}
@@ -191,15 +206,16 @@ func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
 		t.Fatalf("register status %d: %s", reg.Code, reg.Body.String())
 	}
 	var auth AuthResponse
-	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil || auth.Token == "" {
+	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil || !auth.OK {
 		t.Fatalf("bad register response: %+v %v", auth, err)
 	}
+	authTokenValue := authToken(t, reg)
 
 	logout := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout",
-		strings.NewReader(`{"token":"`+auth.Token+`"}`))
+		strings.NewReader(`{"token":"`+authTokenValue+`"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
 	srv.Config.Handler.ServeHTTP(logout, req)
 	if logout.Code != http.StatusOK {
 		t.Fatalf("logout status %d: %s", logout.Code, logout.Body.String())
@@ -223,7 +239,7 @@ func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
 
 	me := httptest.NewRecorder()
 	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
 	srv.Config.Handler.ServeHTTP(me, meReq)
 	if me.Code != http.StatusOK {
 		t.Fatalf("me status %d: %s", me.Code, me.Body.String())
@@ -256,12 +272,13 @@ func TestAJAXLogoutEndpointClearsCookieAndGuestState(t *testing.T) {
 	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil {
 		t.Fatal(err)
 	}
+	authTokenValue := authToken(t, reg)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/logout", strings.NewReader(""))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
 	srv.Config.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("ajax logout = %d %s, want 200 ok", rec.Code, rec.Body.String())
@@ -278,7 +295,7 @@ func TestAJAXLogoutEndpointClearsCookieAndGuestState(t *testing.T) {
 
 	me := httptest.NewRecorder()
 	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: auth.Token})
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
 	srv.Config.Handler.ServeHTTP(me, meReq)
 	var state MeResponse
 	if err := json.Unmarshal(me.Body.Bytes(), &state); err != nil {

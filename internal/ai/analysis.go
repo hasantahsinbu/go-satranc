@@ -21,6 +21,9 @@ type PositionAnalysis struct {
 	EvalCp int             `json:"evalCp"`
 	MateIn int             `json:"mateIn"`
 	Lines  []CandidateLine `json:"lines"`
+	// CompletedDepth is the last fully completed search sweep. Zero means no
+	// sweep completed and the scores must not be published (V30-06/21).
+	CompletedDepth int `json:"completedDepth,omitempty"`
 }
 
 func moveUCI(m chess.Move) string {
@@ -92,6 +95,11 @@ type rootCandidate struct {
 // searchMultiPV runs one iterative deepening search and scores every root move
 // at each completed depth, so all returned lines are directly comparable.
 func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32, nodesOut *uint64) []rootCandidate {
+	return searchMultiPVDepth(p, cfg, deadline, cancel, multiPV, gen, nodesOut, nil)
+}
+
+// searchMultiPVDepth also reports the last fully completed sweep depth.
+func searchMultiPVDepth(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32, nodesOut *uint64, depthOut *int) []rootCandidate {
 	root := p.Clone()
 	moves := chess.GenerateLegalMoves(&root)
 	if len(moves) == 0 {
@@ -165,6 +173,9 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 			completed[i].score = score
 		}
 		candidates = completed
+		if depthOut != nil {
+			*depthOut = depth
+		}
 		if candidates[0].score >= mateThreshold || time.Now().After(s.deadline) {
 			break
 		}
@@ -232,21 +243,22 @@ func analyzePositionWithConfig(pos *chess.Position, cfg Profile, variant string,
 	cfg.MaxDepth = 6
 	cfg.TimeBudget = budget
 	deadline := time.Now().Add(budget)
+	completedDepth := 0
 	if cancel != nil {
 		select {
 		case <-cancel:
-			return PositionAnalysis{Lines: []CandidateLine{}}
+			return PositionAnalysis{CompletedDepth: completedDepth, Lines: []CandidateLine{}}
 		default:
 		}
 	}
 	gen := NewTTSearch()
-	candidates := searchMultiPV(p, cfg, deadline, cancel, multiPV, gen, nil)
+	candidates := searchMultiPVDepth(p, cfg, deadline, cancel, multiPV, gen, nil, &completedDepth)
 	lines := make([]CandidateLine, 0, len(candidates))
 	for _, c := range candidates {
 		if cancel != nil {
 			select {
 			case <-cancel:
-				return PositionAnalysis{Lines: lines}
+				return PositionAnalysis{CompletedDepth: completedDepth, Lines: lines}
 			default:
 			}
 		}
@@ -263,7 +275,7 @@ func analyzePositionWithConfig(pos *chess.Position, cfg Profile, variant string,
 	// Candidates were searched with side-to-move scores; after conversion to
 	// White's perspective the order reverses for Black-to-move positions.
 	sort.SliceStable(lines, func(i, j int) bool { return betterWhiteLine(lines[i], lines[j]) })
-	result := PositionAnalysis{Lines: lines}
+	result := PositionAnalysis{Lines: lines, CompletedDepth: completedDepth}
 	if len(lines) > 0 {
 		result.EvalCp = lines[0].ScoreCp
 		result.MateIn = lines[0].MateIn

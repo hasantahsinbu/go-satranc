@@ -937,6 +937,41 @@
     }
     void buildEvalGraph();
   }
-  window.LiveAnalysis={start:()=>{ void buildEvalGraph(); }};
+  function coachOutput(){ return $('coachOutput'); }
+  function currentFen(){
+    try{ return (analysis&&analysis.position&&analysis.position.fen)||(analysis&&analysis.fen)||''; }catch(e){ return ''; }
+  }
+  function showCoachPanel(text){
+    const panel=$('coachPanel'), out=coachOutput();
+    if(panel) panel.hidden=false;
+    if(out) out.textContent=text||'Tahmini analiz sonucu yok.';
+  }
+  function wireCoach(){
+    on('coachThreatsBtn','click',async()=>{
+      try{
+        const d=await api('/api/coach/threats',{fen:currentFen(),variant:(analysis&&analysis.variant)||'standard'});
+        showCoachPanel(d&&d.ok?((d.arrows||[]).map(a=>a.from+' → '+a.to+' ('+a.san+')').join(' · ')||d.noteTr):'Tehditler alınamadı');
+        if(d&&d.ok&&window.GSBoard&&window.GSBoard.drawArrows){
+          const svg=$('coachArrows');
+          if(svg) window.GSBoard.drawArrows(svg,(d.arrows||[]).map(a=>({from:a.from,to:a.to,color:'#e8b04b'})));
+        }
+      }catch(e){ showCoachPanel('Sunucuya ulaşılamadı'); }
+    });
+    on('coachRefutationBtn','click',async()=>{
+      try{
+        const d=await api('/api/coach/refutation',{fen:currentFen(),variant:(analysis&&analysis.variant)||'standard'});
+        showCoachPanel(d&&d.ok?((d.bestLine||[]).join(' · ')||d.noteTr):'Karşılık alınamadı');
+      }catch(e){ showCoachPanel('Sunucuya ulaşılamadı'); }
+    });
+    on('coachTurningBtn','click',async()=>{
+      try{
+        const points=(evalGraphData||[]).map(p=>({ply:p.ply||0,evalCp:p.evalCp||0,mateIn:p.mateIn||0,depth:p.depth||0,san:p.san||'',color:p.color||''}));
+        const d=await api('/api/coach/turning-points',{points:points});
+        showCoachPanel(d&&d.ok?((d.estimates||[]).join(' · ')||d.noteTr):'Dönüm noktaları alınamadı');
+      }catch(e){ showCoachPanel('Sunucuya ulaşılamadı'); }
+    });
+  }
+  wireCoach();
+  window.LiveAnalysis={start:()=>{ wireCoach(); void buildEvalGraph(); }};
   initAnalysis();
 })();

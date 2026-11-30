@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+	"sort"
 )
 
 const (
@@ -36,6 +38,13 @@ type snapshotData struct {
 	Reviews     map[string]ReviewRecord     `json:"reviews"`
 	PuzzleProgress map[string]PuzzleProgressRecord `json:"puzzleProgress"`
 	Studies map[string]StudyRecord `json:"studies"`
+	RushSessions map[string]RushSession `json:"rushSessions"`
+	RushBests    map[string]RushBest    `json:"rushBests"`
+	CustomPuzzles map[string]CustomPuzzle `json:"customPuzzles"`
+	Articles      map[string]Article      `json:"articles"`
+	ArticleReactions map[string]ArticleReaction `json:"articleReactions"`
+	ArticleComments  map[string]ArticleComment  `json:"articleComments"`
+	SegmentGen       uint64                     `json:"segmentGen,omitempty"`
 }
 
 func newSnapshotData() snapshotData {
@@ -46,6 +55,9 @@ func newSnapshotData() snapshotData {
 		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
 		Reviews: make(map[string]ReviewRecord), PuzzleProgress: make(map[string]PuzzleProgressRecord),
 		Studies: make(map[string]StudyRecord),
+		RushSessions: make(map[string]RushSession), RushBests: make(map[string]RushBest),
+		CustomPuzzles: make(map[string]CustomPuzzle), Articles: make(map[string]Article),
+		ArticleReactions: make(map[string]ArticleReaction), ArticleComments: make(map[string]ArticleComment),
 	}
 }
 
@@ -79,6 +91,16 @@ func Open(dir string) (*FileStore, error) {
 	if err := s.replay(s.snap.LogOffset); err != nil {
 		return nil, err
 	}
+	// Segments written after the snapshot are replayed in generation order;
+	// a partial segment is skipped by ReadSegments.
+	segmented, lastGen, err := ReadSegments(dir, s.snap.SegmentGen)
+	if err != nil {
+		return nil, err
+	}
+	for _, ev := range segmented {
+		s.apply(ev)
+	}
+	s.snap.SegmentGen = lastGen
 	return s, nil
 }
 
@@ -115,6 +137,24 @@ func (d *snapshotData) ensureMaps() {
 	}
 	if d.Studies == nil {
 		d.Studies = make(map[string]StudyRecord)
+	}
+	if d.RushSessions == nil {
+		d.RushSessions = make(map[string]RushSession)
+	}
+	if d.RushBests == nil {
+		d.RushBests = make(map[string]RushBest)
+	}
+	if d.CustomPuzzles == nil {
+		d.CustomPuzzles = make(map[string]CustomPuzzle)
+	}
+	if d.Articles == nil {
+		d.Articles = make(map[string]Article)
+	}
+	if d.ArticleReactions == nil {
+		d.ArticleReactions = make(map[string]ArticleReaction)
+	}
+	if d.ArticleComments == nil {
+		d.ArticleComments = make(map[string]ArticleComment)
 	}
 }
 
@@ -179,7 +219,7 @@ func (s *FileStore) apply(ev logEvent) {
 	case "event.append":
 		var v GameEvent
 		if json.Unmarshal(ev.Payload, &v) == nil {
-			s.snap.Events[v.GameID] = append(s.snap.Events[v.GameID], v)
+			s.snap.Events[v.GameID] = trimEvents(append(s.snap.Events[v.GameID], v))
 		}
 	case "rating.put":
 		var v Rating
@@ -241,10 +281,61 @@ func (s *FileStore) apply(ev logEvent) {
 		if json.Unmarshal(ev.Payload, &id) == nil {
 			delete(s.snap.Studies, id)
 		}
+	case "rushSession.put":
+		var v RushSession
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.RushSessions[v.ID] = v
+		}
+	case "rushBest.put":
+		var v RushBest
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.RushBests[rushBestKey(v.OwnerID, v.Mode)] = v
+		}
+	case "customPuzzle.put":
+		var v CustomPuzzle
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.CustomPuzzles[v.ID] = v
+		}
+	case "customPuzzle.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.CustomPuzzles, id)
+		}
+	case "article.put":
+		var v Article
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Articles[v.ID] = v
+		}
+	case "article.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.Articles, id)
+		}
+	case "articleReaction.put":
+		var v ArticleReaction
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.ArticleReactions[articleReactionKey(v.ArticleID, v.UserID, v.Kind)] = v
+		}
+	case "articleReaction.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.ArticleReactions, id)
+		}
+	case "articleComment.put":
+		var v ArticleComment
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.ArticleComments[v.ID] = v
+		}
 	}
 }
 
 func ratingKey(userID, variant string) string { return userID + "\x00" + variant }
+
+func articleReactionKey(articleID, userID, kind string) string {
+	return articleID + "\x00" + userID + "\x00" + kind
+}
+
+func rushBestKey(ownerID, mode string) string { return ownerID + "\x00" + mode }
 
 func (s *FileStore) appendEvent(kind string, value any) error {
 	payload, err := json.Marshal(value)
@@ -275,6 +366,7 @@ func (s *FileStore) commit(kind string, value any, apply func()) error {
 	}
 	apply()
 	s.writes++
+	s.trimMapsLocked()
 	s.maybeCompactLocked()
 	return nil
 }
@@ -486,8 +578,9 @@ func (s *FileStore) AppendGameEvent(v GameEvent) error {
 	if err := s.appendEvent("event.append", v); err != nil {
 		return err
 	}
-	s.snap.Events[v.GameID] = append(s.snap.Events[v.GameID], v)
+	s.snap.Events[v.GameID] = trimEvents(append(s.snap.Events[v.GameID], v))
 	s.writes++
+	s.trimMapsLocked()
 	s.maybeCompactLocked()
 	return nil
 }
@@ -524,7 +617,7 @@ func (s *FileStore) ListRatings(userID string) ([]Rating, error) {
 	defer s.mu.Unlock()
 	out := []Rating{}
 	for _, v := range s.snap.Ratings {
-		if v.UserID == userID {
+		if userID == "" || v.UserID == userID {
 			out = append(out, v)
 		}
 	}
@@ -593,7 +686,7 @@ func (s *FileStore) ListRepertoires(ownerID string) ([]RepertoireRecord, error) 
 	defer s.mu.Unlock()
 	out := []RepertoireRecord{}
 	for _, v := range s.snap.Repertoires {
-		if v.OwnerID == ownerID {
+		if ownerID == "" || v.OwnerID == ownerID {
 			out = append(out, v)
 		}
 	}
@@ -617,7 +710,7 @@ func (s *FileStore) ListReviews(ownerID string) ([]ReviewRecord, error) {
 	defer s.mu.Unlock()
 	out := []ReviewRecord{}
 	for _, v := range s.snap.Reviews {
-		if v.OwnerID == ownerID {
+		if ownerID == "" || v.OwnerID == ownerID {
 			out = append(out, v)
 		}
 	}
@@ -664,7 +757,7 @@ func (s *FileStore) ListStudies(ownerID string) ([]StudyRecord, error) {
 	defer s.mu.Unlock()
 	out := []StudyRecord{}
 	for _, v := range s.snap.Studies {
-		if v.OwnerID == ownerID {
+		if ownerID == "" || v.OwnerID == ownerID {
 			out = append(out, v)
 		}
 	}
@@ -672,4 +765,185 @@ func (s *FileStore) ListStudies(ownerID string) ([]StudyRecord, error) {
 }
 func (s *FileStore) DeleteStudy(id string) error {
 	return s.commit("study.delete", id, func() { delete(s.snap.Studies, id) })
+}
+
+
+// --- Rush/Survival sessions (V30-01) ---
+
+func (s *FileStore) PutRushSession(v RushSession) error {
+	return s.commit("rushSession.put", v, func() { s.snap.RushSessions[v.ID] = v })
+}
+
+func (s *FileStore) GetRushSession(id string) (RushSession, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.RushSessions[id]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListRushSessions(ownerID string) ([]RushSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []RushSession{}
+	for _, v := range s.snap.RushSessions {
+		if ownerID == "" || v.OwnerID == ownerID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (s *FileStore) PutRushBest(v RushBest) error {
+	return s.commit("rushBest.put", v, func() { s.snap.RushBests[rushBestKey(v.OwnerID, v.Mode)] = v })
+}
+
+func (s *FileStore) GetRushBest(ownerID, mode string) (RushBest, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.RushBests[rushBestKey(ownerID, mode)]
+	return v, ok, nil
+}
+
+func (s *FileStore) PutCustomPuzzle(v CustomPuzzle) error {
+	return s.commit("customPuzzle.put", v, func() { s.snap.CustomPuzzles[v.ID] = v })
+}
+
+func (s *FileStore) GetCustomPuzzle(id string) (CustomPuzzle, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.CustomPuzzles[id]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListCustomPuzzles(ownerID string) ([]CustomPuzzle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []CustomPuzzle{}
+	for _, v := range s.snap.CustomPuzzles {
+		if v.OwnerID == ownerID || v.Public {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (s *FileStore) DeleteCustomPuzzle(id string) error {
+	return s.commit("customPuzzle.delete", id, func() { delete(s.snap.CustomPuzzles, id) })
+}
+
+
+func (s *FileStore) PutArticle(v Article) error {
+	return s.commit("article.put", v, func() { s.snap.Articles[v.ID] = v })
+}
+
+func (s *FileStore) GetArticle(id string) (Article, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.Articles[id]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListArticles() ([]Article, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Article{}
+	for _, v := range s.snap.Articles {
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (s *FileStore) DeleteArticle(id string) error {
+	return s.commit("article.delete", id, func() { delete(s.snap.Articles, id) })
+}
+
+
+func (s *FileStore) PutArticleReaction(v ArticleReaction) error {
+	return s.commit("articleReaction.put", v, func() {
+		s.snap.ArticleReactions[articleReactionKey(v.ArticleID, v.UserID, v.Kind)] = v
+	})
+}
+
+func (s *FileStore) DeleteArticleReaction(articleID, userID, kind string) error {
+	id := articleReactionKey(articleID, userID, kind)
+	return s.commit("articleReaction.delete", id, func() { delete(s.snap.ArticleReactions, id) })
+}
+
+func (s *FileStore) HasArticleReaction(articleID, userID, kind string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.snap.ArticleReactions[articleReactionKey(articleID, userID, kind)]
+	return ok
+}
+
+func (s *FileStore) PutArticleComment(v ArticleComment) error {
+	return s.commit("articleComment.put", v, func() { s.snap.ArticleComments[v.ID] = v })
+}
+
+func (s *FileStore) GetArticleComment(id string) (ArticleComment, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.snap.ArticleComments[id]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListArticleComments(articleID string) ([]ArticleComment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []ArticleComment{}
+	for _, v := range s.snap.ArticleComments {
+		if v.ArticleID == articleID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// Bounded in-memory maps (V40-50). Attachments to a single game and stale
+// session identities cannot grow without limit; the oldest records are
+// dropped on insert, while snapshots and the append-only log retain history.
+const (
+	maxEventsPerGame = 2048
+	maxSessions      = 4096
+	maxRushSessions  = 4096
+	maxCustomPuzzles = 8192
+)
+
+func trimEvents(events []GameEvent) []GameEvent {
+	if len(events) <= maxEventsPerGame {
+		return events
+	}
+	return append([]GameEvent(nil), events[len(events)-maxEventsPerGame:]...)
+}
+
+func (s *FileStore) trimMapsLocked() {
+	if len(s.snap.Sessions) > maxSessions {
+		// Deterministic eviction: smallest creation time first.
+		type entry struct {
+			key string
+			at  time.Time
+		}
+		entries := []entry{}
+		for key, session := range s.snap.Sessions {
+			entries = append(entries, entry{key: key, at: session.CreatedAt})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
+		for _, e := range entries[:len(entries)-maxSessions] {
+			delete(s.snap.Sessions, e.key)
+		}
+	}
+	if len(s.snap.RushSessions) > maxRushSessions {
+		type entry struct {
+			key string
+			at  time.Time
+		}
+		entries := []entry{}
+		for key, session := range s.snap.RushSessions {
+			entries = append(entries, entry{key: key, at: session.StartedAt})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
+		for _, e := range entries[:len(entries)-maxRushSessions] {
+			delete(s.snap.RushSessions, e.key)
+		}
+	}
 }

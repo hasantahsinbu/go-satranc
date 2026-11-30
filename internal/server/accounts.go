@@ -34,6 +34,19 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	})
 }
 
+// requestToken returns the explicit body token when present, otherwise the
+// session cookie. Cookie-only clients (V21-22) authenticate without ever
+// exposing the credential in a JSON response body or localStorage.
+func requestToken(r *http.Request, explicit string) string {
+	if token := strings.TrimSpace(explicit); token != "" {
+		return token
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		return strings.TrimSpace(cookie.Value)
+	}
+	return ""
+}
+
 func expireSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName, Value: "", Path: "/",
@@ -276,8 +289,11 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.register", map[string]any{"username": user.Username})
+	Audit(user.Username, "auth.register", map[string]any{"result": "ok", "userId": user.ID})
 	setSessionCookie(w, r, sess.Token)
-	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
+	// V21-22: the credential is delivered only through the HttpOnly cookie.
+	// Echoing it in a JSON body exposes it to logs, intermediaries and scripts.
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user})
 }
 
 func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -295,8 +311,9 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	LogEvent("info", "auth.login", map[string]any{"username": user.Username})
+	Audit(user.Username, "auth.login", map[string]any{"result": "ok", "userId": user.ID})
 	setSessionCookie(w, r, sess.Token)
-	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user, Token: sess.Token})
+	writeJSON(w, http.StatusOK, AuthResponse{OK: true, User: &user})
 }
 
 func handleAuthMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -308,7 +325,7 @@ func handleAuthMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
 		return
 	}
-	user, err := mgr.Accounts().Current(req.Token)
+	user, err := mgr.Accounts().Current(requestToken(r, req.Token))
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -337,6 +354,7 @@ func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		_ = mgr.Accounts().Logout(token)
 	}
 	LogEvent("info", "auth.logout", map[string]any{"result": "ok"})
+	Audit("client", "auth.logout", map[string]any{"result": "ok"})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, AuthResponse{OK: true})
 }

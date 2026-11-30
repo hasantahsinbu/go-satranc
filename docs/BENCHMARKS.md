@@ -273,3 +273,7 @@ all three SSE endpoints through the real wrapped server; `make observability`
 checks request counters and redaction. Locally in Termux, `make ci` stops at the
 `race` step because cgo headers are unavailable — CI runs that step on
 `ubuntu-latest` (see `docs/RACE_AUDIT.md`).
+
+## Pinned baseline metadata (V21-45)
+
+Commit, toolchain, platform and CPU metadata for the executed benchmark baseline are recorded in `docs/BENCHMARK_BASELINE.md`; CI archives the authoritative `bench-metadata.txt` and `bench-results.log` artifacts.

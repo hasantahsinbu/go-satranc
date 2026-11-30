@@ -186,6 +186,106 @@ func APIHandler(mgr *Manager) http.Handler {
 			handleRoomPremove(w, r, mgr, true)
 		case r.URL.Path == "/api/room/takeback" && r.Method == http.MethodPost:
 			handleRoomTakeback(w, r, mgr)
+		case r.URL.Path == "/api/room/spectator-eval" && r.Method == http.MethodPost:
+			handleSpectatorEvalToggle(w, r, mgr)
+		case r.URL.Path == "/api/room/spectator-eval" && r.Method == http.MethodGet:
+			handleSpectatorEvalRead(w, r, mgr)
+		case r.URL.Path == "/api/clipboard/import" && r.Method == http.MethodPost:
+			handleClipboardImport(w, r)
+		case r.URL.Path == "/api/traps" && r.Method == http.MethodPost:
+			handleTrapNotes(w, r)
+		case r.URL.Path == "/api/preferences" && r.Method == http.MethodPost:
+			handlePlayerPrefs(w, r)
+		case r.URL.Path == "/api/rematch/offer" && r.Method == http.MethodPost:
+			handleRematchOfferAPI(w, r, mgr)
+		case r.URL.Path == "/api/rematch/accept" && r.Method == http.MethodPost:
+			handleRematchAcceptAPI(w, r, mgr)
+		case r.URL.Path == "/api/rematch/decline" && r.Method == http.MethodPost:
+			handleRematchDeclineAPI(w, r, mgr)
+		case r.URL.Path == "/api/rematch/state" && r.Method == http.MethodGet:
+			handleRematchStateAPI(w, r, mgr)
+		case r.URL.Path == "/api/articles" && r.Method == http.MethodPost:
+			handleArticleCreate(w, r, mgr)
+		case r.URL.Path == "/api/articles" && r.Method == http.MethodGet:
+			handleArticleList(w, r, mgr)
+		case r.URL.Path == "/api/articles/get" && r.Method == http.MethodGet:
+			handleArticleGet(w, r, mgr)
+		case r.URL.Path == "/api/articles/update" && r.Method == http.MethodPost:
+			handleArticleUpdate(w, r, mgr)
+		case r.URL.Path == "/api/articles/delete" && r.Method == http.MethodPost:
+			handleArticleDelete(w, r, mgr)
+		case r.URL.Path == "/api/articles/bookmark" && r.Method == http.MethodPost:
+			handleArticleReact(w, r, mgr, "bookmark")
+		case r.URL.Path == "/api/articles/unbookmark" && r.Method == http.MethodPost:
+			handleArticleReact(w, r, mgr, "unbookmark")
+		case r.URL.Path == "/api/articles/upvote" && r.Method == http.MethodPost:
+			handleArticleReact(w, r, mgr, "upvote")
+		case r.URL.Path == "/api/articles/comment" && r.Method == http.MethodPost:
+			handleArticleReact(w, r, mgr, "comment")
+		case r.URL.Path == "/api/articles/comments" && r.Method == http.MethodGet:
+			handleArticleComments(w, r, mgr)
+		case r.URL.Path == "/api/articles/moderate" && r.Method == http.MethodPost:
+			handleArticleModerate(w, r, mgr)
+		case r.URL.Path == "/api/articles/moderation" && r.Method == http.MethodGet:
+			handleArticleModerationQueue(w, r, mgr)
+		case r.URL.Path == "/api/studio/parse" && r.Method == http.MethodPost:
+			handleStudioParse(w, r)
+		case r.URL.Path == "/api/analysis/save" && r.Method == http.MethodPost:
+			handleAnalysisSave(w, r, mgr)
+		case r.URL.Path == "/api/analysis/list" && r.Method == http.MethodGet:
+			handleAnalysisList(w, r, mgr)
+		case r.URL.Path == "/api/analysis/delete" && r.Method == http.MethodPost:
+			handleAnalysisDelete(w, r, mgr)
+		case r.URL.Path == "/api/backup/export" && r.Method == http.MethodGet:
+			handleBackupExport(w, r, mgr)
+		case r.URL.Path == "/api/backup/import" && r.Method == http.MethodPost:
+			handleBackupImport(w, r, mgr)
+		case r.URL.Path == "/api/h2h" && r.Method == http.MethodGet:
+			handleHeadToHead(w, r, mgr)
+		case r.URL.Path == "/api/leaderboard" && r.Method == http.MethodGet:
+			handleLeaderboard(w, r, mgr)
+		case r.URL.Path == "/api/challenge/create" && r.Method == http.MethodPost:
+			handleChallengeCreate(w, r)
+		case r.URL.Path == "/api/challenge/accept" && r.Method == http.MethodPost:
+			handleChallengeAccept(w, r, mgr)
+		case r.URL.Path == "/api/coach/threats" && r.Method == http.MethodPost:
+			handleCoachThreats(w, r)
+		case r.URL.Path == "/api/coach/refutation" && r.Method == http.MethodPost:
+			handleCoachRefutation(w, r)
+		case r.URL.Path == "/api/coach/curve" && r.Method == http.MethodPost:
+			handleCoachCurve(w, r)
+		case r.URL.Path == "/api/coach/turning-points" && r.Method == http.MethodPost:
+			handleCoachTurningPoints(w, r)
+		case r.URL.Path == "/api/coach/session" && r.Method == http.MethodPost:
+			handleCoachSession(w, r)
+		case r.URL.Path == "/api/lessons" && r.Method == http.MethodGet:
+			handleLessonList(w, r)
+		case r.URL.Path == "/api/lesson/step" && r.Method == http.MethodPost:
+			handleLessonStep(w, r)
+		case r.URL.Path == "/api/lesson/hint" && r.Method == http.MethodPost:
+			handleLessonHint(w, r)
+		case r.URL.Path == "/api/badges" && r.Method == http.MethodGet:
+			handleBadgeCatalog(w, r)
+		case r.URL.Path == "/api/badges/evaluate" && r.Method == http.MethodPost:
+			handleBadgeEvaluate(w, r, mgr)
+		case r.URL.Path == "/api/rush/start" && r.Method == http.MethodPost:
+			handleRushStart(w, r, mgr)
+		case r.URL.Path == "/api/rush/event" && r.Method == http.MethodPost:
+			handleRushEvent(w, r, mgr)
+		case r.URL.Path == "/api/rush/finish" && r.Method == http.MethodPost:
+			handleRushFinish(w, r, mgr)
+		case r.URL.Path == "/api/rush/state" && r.Method == http.MethodGet:
+			handleRushState(w, r, mgr)
+		case r.URL.Path == "/api/puzzle-code/encode" && r.Method == http.MethodPost:
+			handlePuzzleCodeEncode(w, r)
+		case r.URL.Path == "/api/puzzle-code/decode" && r.Method == http.MethodPost:
+			handlePuzzleCodeDecode(w, r)
+		case r.URL.Path == "/api/custom-puzzle" && r.Method == http.MethodPost:
+			handleCustomPuzzleCreate(w, r, mgr)
+		case r.URL.Path == "/api/custom-puzzle" && r.Method == http.MethodGet:
+			handleCustomPuzzleList(w, r, mgr)
+		case r.URL.Path == "/api/custom-puzzle/delete" && r.Method == http.MethodPost:
+			handleCustomPuzzleDelete(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
 			handleRandomPuzzle(w, r)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:

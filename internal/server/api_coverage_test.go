@@ -84,9 +84,76 @@ var apiRouteCases = []apiRouteCase{
 	{"POST /api/rooms/{id}/gift-time", "handleGiftTime(w, r, mgr)", "TestGiftTimeRequiresActiveRoom"},
 	{"GET /api/room/events", "handleRoomEvents(w, r, mgr)", "TestRoomEventsSSE"},
 	{"GET /api/rooms/{id}/stream", "handleRoomStream(w, r, mgr)", "TestRoomStreamEndpoint"},
+	{"GET /api/analytics", "handleAnalytics(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/auth/logout (router arm)", `"/api/auth/logout"`, "TestAPIRouteCoverageRequests"},
+	{"GET /api/export", "handleExport(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/tactics/motifs", "handleTacticsMotifs(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/tactics/puzzles", "handleTacticsPuzzles(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/tactics/result", "handlePuzzleResult(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/tactics/progress", "handlePuzzleProgress(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/repertoire", "handleRepertoireList(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/repertoire", "handleRepertoireSave(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/repertoire/import", "handleRepertoireImport(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/repertoire/export", "handleRepertoireExport(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/repertoire/delete", "handleRepertoireDelete(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/repertoire/review", "handleReviewSubmit(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/repertoire/review", "handleReviewList(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/repertoire/hint", "handleReviewHint(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/study", "handleStudyList(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/study", "handleStudySave(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/study/share", "handleStudyShare(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/study/shared", "handleStudyShared(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/study/delete", "handleStudyDelete(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/room/premove", "handleRoomPremove(w, r, mgr, false)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/room/premove/cancel", "handleRoomPremove(w, r, mgr, true)", "TestAPIRouteCoverageRequests"},
+	{"POST /api/room/takeback", "handleRoomTakeback(w, r, mgr)", "TestAPIRouteCoverageRequests"},
 }
 
 var reTestFunc = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
+
+// TestAPIRouteCoverageRequests closes V21-38: every routed /api/ endpoint is
+// actually reachable through the HTTP multiplexer. A handler may answer 4xx
+// for missing state, but the router must never answer "unknown endpoint".
+func TestAPIRouteCoverageRequests(t *testing.T) {
+	h := APIHandler(newTestManager())
+	requests := []struct{ method, path, body string }{
+		{http.MethodGet, "/api/analytics", ""},
+		{http.MethodPost, "/api/auth/logout", `{}`},
+		{http.MethodGet, "/api/export", ""},
+		{http.MethodGet, "/api/tactics/motifs", ""},
+		{http.MethodGet, "/api/tactics/puzzles", ""},
+		{http.MethodPost, "/api/tactics/result", `{}`},
+		{http.MethodGet, "/api/tactics/progress", ""},
+		{http.MethodGet, "/api/repertoire", ""},
+		{http.MethodPost, "/api/repertoire", `{}`},
+		{http.MethodPost, "/api/repertoire/import", `{}`},
+		{http.MethodGet, "/api/repertoire/export", ""},
+		{http.MethodPost, "/api/repertoire/delete", `{}`},
+		{http.MethodPost, "/api/repertoire/review", `{}`},
+		{http.MethodGet, "/api/repertoire/review", ""},
+		{http.MethodGet, "/api/repertoire/hint", ""},
+		{http.MethodGet, "/api/study", ""},
+		{http.MethodPost, "/api/study", `{}`},
+		{http.MethodPost, "/api/study/share", `{}`},
+		{http.MethodGet, "/api/study/shared", ""},
+		{http.MethodPost, "/api/study/delete", `{}`},
+		{http.MethodPost, "/api/room/premove", `{}`},
+		{http.MethodPost, "/api/room/premove/cancel", `{}`},
+		{http.MethodPost, "/api/room/takeback", `{}`},
+	}
+	for _, tc := range requests {
+		var rec *httptest.ResponseRecorder
+		if tc.body == "" {
+			rec = httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		} else {
+			rec = postJSON(t, h, tc.path, tc.body)
+		}
+		if strings.Contains(rec.Body.String(), "unknown endpoint") {
+			t.Errorf("%s %s was not routed", tc.method, tc.path)
+		}
+	}
+}
 
 // TestAPIRouteInventory is the coverage gate: every /api/ case must still be
 // routed and must still have a named request test in this package.

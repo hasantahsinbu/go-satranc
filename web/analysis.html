@@ -42,7 +42,15 @@
         <button id="analysisArrowsCycleBtn" class="secondary small">Oklar: 3</button>
         <button id="analysisSoundBtn" class="secondary small">Ses</button>
         <button id="analysisSettingsBtn" class="small">Ayarlar</button>
+        <button id="coachThreatsBtn" class="secondary small" aria-label="Tehdit oklarını göster">Tehditler</button>
+        <button id="coachRefutationBtn" class="secondary small" aria-label="En iyi karşılığı göster">Karşılık</button>
+        <button id="coachTurningBtn" class="secondary small" aria-label="Dönüm noktalarını göster">Dönüm Noktaları</button>
       </div>
+      <section id="coachPanel" class="panel" hidden aria-live="polite">
+        <h2>Koç Paneli</h2>
+        <div id="coachOutput" class="muted">Tahmini analiz sonuçları burada görünür.</div>
+        <svg id="coachArrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </section>
       <div id="analysisSettingsPanel" class="panel" hidden style="margin-top:8px">
         <label>Motor Okları / Hamle Sayısı
           <select id="analysisArrows">

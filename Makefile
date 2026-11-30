@@ -1,10 +1,12 @@
 GO ?= go
 NODE ?= node
 
-.PHONY: test vet build bench race js-check static-audit cover sse-live observability check ci
+.PHONY: test vet build bench race js-check js-smoke static-audit cover sse-live observability tuning corpus check ci v3-gates
 
 test:
-	CGO_ENABLED=0 $(GO) test ./...
+	# Engine evaluations are wall-clock sensitive; serialise packages so a
+	# loaded CI runner cannot turn a bounded search into a false negative.
+	CGO_ENABLED=0 $(GO) test -p 1 ./...
 
 vet:
 	$(GO) vet ./...
@@ -33,8 +35,33 @@ sse-live:
 observability:
 	CGO_ENABLED=0 $(GO) test ./internal/server -run 'TestStructuredLogRedactsSecrets|TestMetricsMiddlewareCountsRequests' -count=1
 
-check: test vet js-check static-audit build
+js-smoke:
+	@node scripts/page_smoke.js
+	@node scripts/analysis_state_smoke.js
+	@node scripts/sw_cache_smoke.js
+	@node scripts/audio_smoke.js
+	@node scripts/theme_smoke.js
+	@node scripts/keyboard_studio_smoke.js
+	@node scripts/coach_dom_smoke.js
+	@node scripts/rush_studio_smoke.js
+	@node scripts/studio_mobile_smoke.js
+	@node scripts/studio_smoke.js
+	@node scripts/chat_smoke.js
+	@node scripts/rematch_smoke.js
+	@node scripts/archive_filter_smoke.js
+	@node scripts/qol_smoke.js
+	@node scripts/v40_journey_smoke.js
+
+tuning:
+	CGO_ENABLED=0 $(GO) run ./cmd/match --games 1 --knobs LMRMinMove=2
+
+corpus:
+	CGO_ENABLED=0 $(GO) test ./internal/ai -run 'TestCorpus|TestTuning|TestMatchHarness' -count=1 -v
+
+check: test vet js-check js-smoke static-audit build
 
 # Every mandatory gate is listed here, so `make ci` cannot pass with a gate
 # silently removed. CI also runs the race job and benchmark threshold step.
-ci: check cover sse-live observability race bench
+v3-gates: tuning corpus
+
+ci: check v3-gates cover sse-live observability race bench

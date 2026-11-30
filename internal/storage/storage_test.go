@@ -62,6 +62,33 @@ func (memoryStore) FindStudyByShareToken(string) (StudyRecord, bool, error) {
 }
 func (memoryStore) ListStudies(string) ([]StudyRecord, error) { return nil, nil }
 func (memoryStore) DeleteStudy(string) error                  { return nil }
+func (memoryStore) PutRushSession(RushSession) error { return nil }
+func (memoryStore) GetRushSession(string) (RushSession, bool, error) {
+	return RushSession{}, false, nil
+}
+func (memoryStore) ListRushSessions(string) ([]RushSession, error) { return nil, nil }
+func (memoryStore) PutRushBest(RushBest) error                     { return nil }
+func (memoryStore) GetRushBest(string, string) (RushBest, bool, error) {
+	return RushBest{}, false, nil
+}
+func (memoryStore) PutCustomPuzzle(CustomPuzzle) error { return nil }
+func (memoryStore) GetCustomPuzzle(string) (CustomPuzzle, bool, error) {
+	return CustomPuzzle{}, false, nil
+}
+func (memoryStore) ListCustomPuzzles(string) ([]CustomPuzzle, error) { return nil, nil }
+func (memoryStore) DeleteCustomPuzzle(string) error                  { return nil }
+func (memoryStore) PutArticle(Article) error                          { return nil }
+func (memoryStore) GetArticle(string) (Article, bool, error)          { return Article{}, false, nil }
+func (memoryStore) ListArticles() ([]Article, error)                  { return nil, nil }
+func (memoryStore) DeleteArticle(string) error                        { return nil }
+func (memoryStore) PutArticleReaction(ArticleReaction) error            { return nil }
+func (memoryStore) DeleteArticleReaction(string, string, string) error  { return nil }
+func (memoryStore) HasArticleReaction(string, string, string) bool      { return false }
+func (memoryStore) PutArticleComment(ArticleComment) error              { return nil }
+func (memoryStore) GetArticleComment(string) (ArticleComment, bool, error) {
+	return ArticleComment{}, false, nil
+}
+func (memoryStore) ListArticleComments(string) ([]ArticleComment, error) { return nil, nil }
 func (memoryStore) Close() error                                  { return nil }
 
 func TestStorageInterfacesAreImplementable(t *testing.T) {

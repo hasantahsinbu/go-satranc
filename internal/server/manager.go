@@ -30,6 +30,8 @@ type Manager struct {
 	ratings   *RatingService
 	match     *MatchmakingService
 	metrics   *Metrics
+	rush      *RushService
+	rematch   *RematchService
 }
 
 func NewManager() *Manager {
@@ -57,7 +59,9 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		match:     NewMatchmakingService(),
 		metrics:   NewMetrics(),
 	}
+	m.rush = NewRushService(m)
 	m.rooms = NewRoomManager(t)
+	m.rematch = NewRematchService(m.rooms)
 	m.arenas = NewArenaManager(t, m.rooms)
 	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
 		m.arenas.recordRoomResult(room.ID, result)
@@ -366,6 +370,8 @@ func (m *Manager) GameCount() int {
 func (m *Manager) RoomCount() int       { return m.rooms.Count() }
 func (m *Manager) ArenaCount() int      { return m.arenas.Count() }
 func (m *Manager) Store() storage.Store { return m.store }
+func (m *Manager) Rush() *RushService { return m.rush }
+func (m *Manager) Rematch() *RematchService { return m.rematch }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store

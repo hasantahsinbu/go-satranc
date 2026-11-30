@@ -9,13 +9,14 @@ const root = path.resolve(__dirname, '..');
 const pagesDir = path.join(root, 'web', 'pages');
 const expected = [
   'play', 'analysis', 'puzzles', 'endgame', 'tournaments',
-  'editor', 'archive', 'account', 'settings',
+  'editor', 'archive', 'account', 'settings', 'export', 'lessons', 'explorer', 'leaderboard', 'studio', 'articles',
 ];
 
 const initNames = {
   play: 'initPlayPage', analysis: 'initAnalysisPage', puzzles: 'initPuzzlesPage',
   endgame: 'initEndgamePage', tournaments: 'initTournamentsPage', editor: 'initEditorPage',
   archive: 'initArchivePage', account: 'initAccountPage', settings: 'initSettingsPage',
+  export: 'initExportPage', lessons: 'initLessonsPage', explorer: 'initExplorerPage', leaderboard: 'initLeaderboardPage', studio: 'initStudioPage', articles: 'initArticlesPage',
 };
 
 const files = fs.readdirSync(pagesDir).filter(f => f.endsWith('.js')).sort();

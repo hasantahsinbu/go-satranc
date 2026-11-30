@@ -5,6 +5,7 @@ import (
 
 	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 )
 
 type NewGameRequest struct {
@@ -654,4 +655,53 @@ func colorName(c chess.Color) string {
 		return "w"
 	}
 	return "b"
+}
+
+// V30-01..05: authoritative Rush/Survival contract. Note that the requests
+// deliberately contain no trusted score or strike fields; any client fields
+// with those names are ignored by the handlers.
+type RushStartRequest struct {
+	Mode        string `json:"mode"`
+	DurationSec int    `json:"durationSec"`
+	ClientID    string `json:"clientId,omitempty"`
+	SessionToken string `json:"sessionToken,omitempty"`
+}
+
+type RushEventRequest struct {
+	SessionID string `json:"sessionId"`
+	EventID   string `json:"eventId"`
+	PuzzleID  string `json:"puzzleId"`
+	Outcome   string `json:"outcome"`
+	FEN       string `json:"fen,omitempty"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	Promo     string `json:"promo,omitempty"`
+	// Untrusted fields retained for backwards compatibility with clients
+	// that still send them; they are never read by the server.
+	ClientScore   int `json:"score,omitempty"`
+	ClientStrikes int `json:"strikes,omitempty"`
+	ClientTime    int64 `json:"timestamp,omitempty"`
+}
+
+type RushFinishRequest struct {
+	SessionID string `json:"sessionId"`
+	ClientScore int `json:"score,omitempty"`
+	ClientStrikes int `json:"strikes,omitempty"`
+	ClientTime int64 `json:"timestamp,omitempty"`
+}
+
+type RushResponse struct {
+	OK          bool                   `json:"ok"`
+	Error       string                 `json:"error,omitempty"`
+	SessionID   string                 `json:"sessionId,omitempty"`
+	Mode        string                 `json:"mode,omitempty"`
+	DurationSec int                    `json:"durationSec,omitempty"`
+	StartedAt   string                 `json:"startedAt,omitempty"`
+	EndedAt     string                 `json:"endedAt,omitempty"`
+	Status      string                 `json:"status,omitempty"`
+	Score       int                    `json:"score"`
+	Strikes     int                    `json:"strikes"`
+	Best        int                    `json:"best,omitempty"`
+	RemainingSec int                   `json:"remainingSec,omitempty"`
+	Session     *storage.RushSession   `json:"session,omitempty"`
 }

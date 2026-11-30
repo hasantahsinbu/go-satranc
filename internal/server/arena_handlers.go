@@ -216,6 +216,7 @@ func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manag
 		writeJSON(w, status, ArenaResponse{Error: err.Error()})
 		return
 	}
+	Audit(req.HostIdentity, "tournament.settings", map[string]any{"arenaId": id, "result": "ok"})
 	state, _ := mgr.Arenas().State(id)
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: id, State: &state})
 }
@@ -240,10 +241,12 @@ func handleTournamentAction(w http.ResponseWriter, r *http.Request, mgr *Manager
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrArenaUnauthorized) {
 			status = http.StatusForbidden
+			Audit(req.HostIdentity, "tournament.action.denied", map[string]any{"arenaId": parts[0], "action": req.Action})
 		}
 		writeJSON(w, status, ArenaResponse{Error: err.Error()})
 		return
 	}
+	Audit(req.HostIdentity, "tournament.action", map[string]any{"arenaId": parts[0], "action": req.Action})
 	state, _ := mgr.Arenas().State(parts[0])
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: parts[0], State: &state})
 }

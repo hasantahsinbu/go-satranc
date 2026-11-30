@@ -1,2 +1,17 @@
+# Runtime data and generated build artifacts
 /data/
 satranc
+
+# Local editor/agent tooling and scratch files
+.commandcode/
+promt*.txt
+*.tmp
+*.bak
+*~
+.DS_Store
+
+# Gate output written by Makefile / CI
+bench-metadata.txt
+bench-results.log
+race-*.log
+coverage.out

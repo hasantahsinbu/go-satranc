@@ -54,3 +54,14 @@ newly detected race is not silently archived.
 artifact `race-logs`)"; a report with a stack trace permits "CONFIRMED" and
 requires a follow-up fix task. The earlier note that races fixed by V21-07 or
 V21-68 may change locking is still valid; re-run the job after those changes.
+
+## Local evidence record (V21-41 partial gap closure)
+
+`CGO_ENABLED=1 go test -race ./...` cannot build in the Termux shell used for
+this repository: the cgo toolchain cannot find `pthread.h`, `stdlib.h`,
+`stdint.h` and `errno.h`. Therefore no race result is claimed locally. The
+authoritative `-race` logs are produced by the `race` job in
+`.github/workflows/ci.yml` and uploaded as the `race-logs` artifact via
+`actions/upload-artifact@v4`; the harness targets are
+`TestRace*`, `TestConcurrentTT` and the full suite. Static findings remain
+`SUSPECTED` until those linked CI logs say otherwise.

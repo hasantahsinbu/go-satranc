@@ -1,0 +1,54 @@
+[
+  {
+    "id": "acilis-ilk-adim",
+    "version": 1,
+    "titleTr": "Açılışta merkez ve gelişim",
+    "source": "Yerel müfredat — go-satranc v3.0 açılış dersleri",
+    "steps": [
+      {
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "move": "e2e4",
+        "narrationTr": "Merkez karesini tutmak ve fili açmak için şah piyonunu iki kare ileri sürün.",
+        "hint": "e2 karesindeki piyonu e4 karesine oynayın."
+      },
+      {
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+        "move": "e7e5",
+        "narrationTr": "Siyah da merkede yer alır; simetrik bir yanıt verin.",
+        "hint": "e7 karesindeki piyonu e5 karesine oynayın."
+      },
+      {
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+        "move": "g1f3",
+        "narrationTr": "Atı geliştirin; bu hamle merkeze baskı yapar ve roke hazırlar.",
+        "hint": "g1 karesindeki atı f3 karesine oynayın."
+      }
+    ]
+  },
+  {
+    "id": "sah-kanadi-roke",
+    "version": 1,
+    "titleTr": "Şah kanadına roke",
+    "source": "Yerel müfredat — go-satranc v3.0 güvenli şah dersleri",
+    "steps": [
+      {
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "move": "f1c4",
+        "narrationTr": "Filı geliştirip roke yolunu açın; fil c4 karesinde merkeze baskı yapar.",
+        "hint": "f1 karesindeki fili c4 karesine oynayın."
+      },
+      {
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+        "move": "g8f6",
+        "narrationTr": "Siyah da atını geliştirir ve merkezi sorgular.",
+        "hint": "g8 karesindeki atı f6 karesine oynayın."
+      },
+      {
+        "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+        "move": "e1g1",
+        "narrationTr": "Şahı güvenliğe alın ve kaleyi merkezî dosyaya bağlayın.",
+        "hint": "e1 karesindeki şahı g1 karesine oynayın."
+      }
+    ]
+  }
+]

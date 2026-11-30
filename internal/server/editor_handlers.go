@@ -18,13 +18,16 @@ func handleValidateFEN(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ValidateFENResponse{OK: false, Error: "enter a FEN"})
 		return
 	}
+	// Strict validation always runs: FromFEN is permissive about stale
+	// en-passant and castling fields, and a custom-puzzle creator must never
+	// publish such a position (V30-07).
 	pos, err := chess.FromFEN(fen)
 	if err != nil {
-		if verr := chess.ValidateFEN(fen); verr != nil {
-			writeJSON(w, http.StatusOK, ValidateFENResponse{OK: false, Error: verr.Error()})
-			return
-		}
 		writeJSON(w, http.StatusOK, ValidateFENResponse{OK: false, Error: err.Error()})
+		return
+	}
+	if verr := chess.ValidateFEN(fen); verr != nil {
+		writeJSON(w, http.StatusOK, ValidateFENResponse{OK: false, Error: verr.Error()})
 		return
 	}
 	variant := pos.Variant
@@ -45,7 +48,7 @@ func handleStartFromFEN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, StartFromFENResponse{Error: "enter a FEN"})
 		return
 	}
-	if _, err := chess.FromFEN(fen); err != nil {
+	if err := chess.ValidateFEN(fen); err != nil {
 		writeJSON(w, http.StatusBadRequest, StartFromFENResponse{Error: "invalid FEN: " + err.Error()})
 		return
 	}

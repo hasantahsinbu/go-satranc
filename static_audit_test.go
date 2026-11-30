@@ -16,6 +16,8 @@ var knownDynamicIDs = map[string]bool{
 	"connText": true, "lobbyList": true, "mobileMenuBtn": true,
 	"mobileNav": true, "onlineControls": true, "openingBadge": true,
 	"toast": true,
+	"analysisPostBtn": true, "commandPalette": true, "commandPaletteList": true,
+	"commandPaletteInput": true,
 }
 
 var htmlIDRE = regexp.MustCompile(`\bid\s*=\s*["']([^"']+)["']`)

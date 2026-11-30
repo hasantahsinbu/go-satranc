@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1015">
+<title>Makaleler · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="articles">
+<div id="sharedShell"></div>
+<div class="app">
+  <main class="view">
+    <h1>Topluluk Makaleleri</h1>
+    <nav class="row" aria-label="Makale bölümleri">
+      <button id="articlesListBtn" type="button" class="small">Liste</button>
+      <button id="articlesNewBtn" type="button" class="secondary small">Yeni Makale</button>
+      <button id="articlesModerationBtn" type="button" class="secondary small">Yorum Moderasyonu</button>
+    </nav>
+    <section id="articlesList" class="panel">
+      <label for="articleCategory">Kategori</label>
+      <select id="articleCategory"><option value="">Tümü</option><option value="Açılış">Açılış</option><option value="Taktik">Taktik</option><option value="Oyun Sonu">Oyun Sonu</option></select>
+      <label for="articleTag">Etiket</label><input id="articleTag" type="text" maxlength="32">
+      <div id="articlesGrid" aria-live="polite"></div>
+    </section>
+    <section id="articleEditor" class="panel" hidden>
+      <h2>Makale Yaz</h2>
+      <label for="articleTitle">Başlık</label><input id="articleTitle" type="text" maxlength="120">
+      <label for="articleSummary">Özet</label><input id="articleSummary" type="text" maxlength="240">
+      <label for="articleCategoryInput">Kategori</label><input id="articleCategoryInput" type="text" maxlength="40">
+      <label for="articleTags">Etiketler (virgülle)</label><input id="articleTags" type="text">
+      <div id="articleBlocks"></div>
+      <div class="row">
+        <button id="articleAddParagraphBtn" type="button" class="small">Paragraf Ekle</button>
+        <button id="articleAddBoardBtn" type="button" class="secondary small">Tahta Ekle</button>
+        <button id="articleSaveBtn" type="button">Yayınla</button>
+      </div>
+      <div id="articleEditorStatus" class="muted" aria-live="polite"></div>
+    </section>
+    <section id="articleView" class="panel" hidden aria-live="polite">
+      <h2 id="articleTitleView"></h2>
+      <div id="articleBody"></div>
+      <div class="row">
+        <button id="articleBookmarkBtn" type="button" class="small">Yer İmi</button>
+        <button id="articleUpvoteBtn" type="button" class="secondary small">Beğen</button>
+        <button id="articleToAnalysisBtn" type="button" class="secondary small">Analiz Tahtasında Aç</button>
+        <button id="articleToRepertoireBtn" type="button" class="secondary small">Repertuara Aktar</button>
+      </div>
+      <label for="articleCommentInput">Yorum</label><input id="articleCommentInput" type="text" maxlength="2000">
+      <button id="articleCommentBtn" type="button" class="small">Yorum Gönder</button>
+      <div id="articleModerationList"></div>
+    </section>
+  </main>
+</div>
+<script src="/shared-shell.js"></script><script src="/shared.js"></script>
+<script src="/board/render.js"></script><script src="/pages/articles.js"></script>
+</body>
+</html>

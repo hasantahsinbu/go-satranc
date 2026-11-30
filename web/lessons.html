@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1015">
+<title>Dersler · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="lessons">
+<div id="sharedShell"></div>
+<div class="app">
+  <main class="view">
+    <h1> Satranç Dersleri</h1>
+    <div id="lessonList" class="panel" aria-live="polite"></div>
+    <section id="lessonPanel" class="panel" hidden>
+      <h2 id="lessonTitle"></h2>
+      <p id="lessonNarration" class="muted" aria-live="polite"></p>
+      <div id="lessonBoard" class="editor-board"></div>
+      <div class="row">
+        <label for="lessonFrom">Başlangıç</label><input id="lessonFrom" maxlength="2" aria-label="Başlangıç karesi">
+        <label for="lessonTo">Varış</label><input id="lessonTo" maxlength="2" aria-label="Varış karesi">
+        <button id="lessonMoveBtn" type="button">Hamleyi Kontrol Et</button>
+        <button id="lessonHintBtn" type="button" class="secondary">İpucu</button>
+      </div>
+      <div id="lessonStatus" class="muted" aria-live="polite"></div>
+      <div id="lessonBadges" class="pill" hidden></div>
+    </section>
+  </main>
+</div>
+<script src="/shared-shell.js"></script><script src="/shared.js"></script><script src="/board/render.js"></script><script src="/pages/lessons.js"></script>
+</body>
+</html>

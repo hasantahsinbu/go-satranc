@@ -25,8 +25,11 @@ func TestAnalyzeMistakesEndpointReplaysBlunder(t *testing.T) {
 	srv := httptest.NewServer(APIHandler(mgr))
 	defer srv.Close()
 
-	startFEN := "4k3/8/8/8/8/8/8/R3K3 w - - 0 1"
-	body := `{"fen":"` + startFEN + `","moves":["a1a2"],"variant":"standard","budgetMs":20}`
+	// Use a position where the played move drops a rook against an adjacent
+	// queen: the loss is large at every search depth, so the regression is
+	// deterministic even on a loaded CI runner.
+	startFEN := "4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1"
+	body := `{"fen":"` + startFEN + `","moves":["e1f1"],"variant":"standard","budgetMs":20}`
 	resp, err := http.Post(srv.URL+"/api/analyze/mistakes", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +46,7 @@ func TestAnalyzeMistakesEndpointReplaysBlunder(t *testing.T) {
 		t.Fatalf("no mistakes reported: %+v", out)
 	}
 	m := out.Mistakes[0]
-	if m.Ply != 1 || m.PlayedUCI != "a1a2" {
+	if m.Ply != 1 || m.PlayedUCI != "e1f1" {
 		t.Fatalf("bad mistake header: %+v", m)
 	}
 	if m.Classification != "Inaccuracy" && m.Classification != "Mistake" && m.Classification != "Blunder" &&

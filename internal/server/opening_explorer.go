@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,14 +22,27 @@ type OpeningMoveStats struct {
 	White int    `json:"white"`
 	Draw  int    `json:"draw"`
 	Black int    `json:"black"`
+	// Continuations are traced to real archived game records; no invented
+	// line or ECO code is ever published (V30-16).
+	Continuations []ContinuationStats `json:"continuations,omitempty"`
+}
+
+type ContinuationStats struct {
+	UCI     string   `json:"uci"`
+	SAN     string   `json:"san"`
+	Games   int      `json:"games"`
+	GameIDs []string `json:"gameIds,omitempty"`
 }
 
 // OpeningExplorerResponse is the opening explorer payload.
 type OpeningExplorerResponse struct {
-	OK    bool               `json:"ok"`
-	Error string             `json:"error,omitempty"`
-	FEN   string             `json:"fen"`
-	Moves []OpeningMoveStats `json:"moves"`
+	OK         bool               `json:"ok"`
+	Error      string             `json:"error,omitempty"`
+	FEN        string             `json:"fen"`
+	Code       string             `json:"code,omitempty"`
+	Name       string             `json:"name,omitempty"`
+	SampleSize int                `json:"sampleSize"`
+	Moves      []OpeningMoveStats `json:"moves"`
 }
 
 func fenPrefix(fen string) string {
@@ -133,6 +147,25 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 					stats[next] = s
 				}
 				s.Games++
+				if len(parsed.Moves) > ply+1 {
+					contUCI := moveToUCI(parsed.Moves[ply+1])
+					found := false
+					for i := range s.Continuations {
+						if s.Continuations[i].UCI == contUCI {
+							s.Continuations[i].Games++
+							if len(s.Continuations[i].GameIDs) < 16 {
+								s.Continuations[i].GameIDs = append(s.Continuations[i].GameIDs, rec.ID)
+							}
+							found = true
+							break
+						}
+					}
+					if !found {
+						s.Continuations = append(s.Continuations, ContinuationStats{
+							UCI: contUCI, Games: 1, GameIDs: []string{rec.ID},
+						})
+					}
+				}
 				bucket := resultBucket(rec.Result)
 				switch bucket {
 				case "white":
@@ -149,9 +182,23 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	for _, s := range stats {
 		out = append(out, *s)
 	}
-	response := OpeningExplorerResponse{OK: true, FEN: fen, Moves: out}
+	for _, s := range out {
+		sort.Slice(s.Continuations, func(i, j int) bool {
+			return s.Continuations[i].Games > s.Continuations[j].Games
+		})
+	}
+	sample := 0
+	for _, s := range out {
+		sample += s.Games
+	}
+	response := OpeningExplorerResponse{OK: true, FEN: fen, Moves: out, SampleSize: sample}
+	// ECO metadata comes only from the verified local lookup table.
+	if opening, ok := ai.LookupOpening(fen); ok {
+		response.Code = opening.Code
+		response.Name = opening.Name
+	}
 	explorerMu.Lock()
-	if len(explorerCache) > 128 {
+	if len(explorerCache) > 64 {
 		explorerCache = make(map[string]OpeningExplorerResponse)
 	}
 	explorerCache[cacheKey] = response

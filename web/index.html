@@ -11,7 +11,7 @@
 <div id="sharedShell"></div>
 <div class="app">
   <div id="menuView" class="view">
-    <div id="expiredNotice" class="banner" hidden>Room expired or closed</div>
+    <div id="expiredNotice" class="banner" hidden>Oda süresi doldu veya kapandı</div>
     <section id="setup" class="panel">
       <h2>Yeni oyun</h2>
       <label for="timeControl">Time control</label>
@@ -20,65 +20,65 @@
         <option value="3+0" selected>Blitz 3+0</option>
         <option value="3+2">Blitz 3+2</option>
         <option value="10+0">Rapid 10+0</option>
-        <option value="custom">Custom…</option>
+        <option value="custom">Özel…</option>
         <option value="casual">Unlimited / Casual</option>
       </select>
       <div class="row" id="customTimeRow" hidden>
-        <label style="margin:0;flex:1">Base (sec)<input id="baseSeconds" type="number" min="1" max="86400" value="180"></label>
-        <label style="margin:0;flex:1">Increment (sec)<input id="incrementSeconds" type="number" min="0" max="600" value="0"></label>
+        <label style="margin:0;flex:1">Taban (sn)<input id="baseSeconds" type="number" min="1" max="86400" value="180"></label>
+        <label style="margin:0;flex:1">Artış (sn)<input id="incrementSeconds" type="number" min="0" max="600" value="0"></label>
       </div>
-      <label for="side">Play as (vs AI)</label>
+      <label for="side">Oyun tarafı (yapay zekâya karşı)</label>
       <select id="side">
-        <option value="white" selected>White</option>
-        <option value="black">Black</option>
-        <option value="random">Random</option>
+        <option value="white" selected>Beyaz</option>
+        <option value="black">Siyah</option>
+        <option value="random">Rastgele</option>
       </select>
-      <label for="difficulty">Difficulty</label>
+      <label for="difficulty">Zorluk</label>
       <select id="difficulty">
-        <option value="easy">Easy</option>
-        <option value="medium" selected>Medium</option>
-        <option value="hard">Hard</option>
+        <option value="easy">Kolay</option>
+        <option value="medium" selected>Orta</option>
+        <option value="hard">Zor</option>
       </select>
       <label for="variant">Variant</label>
       <select id="variant">
-        <option value="standard" selected>Standard</option>
+        <option value="standard" selected>Standart</option>
         <option value="chess960">Chess960 (Fischer Random)</option>
         <option value="threecheck">Three-Check</option>
-        <option value="koth">King of the Hill</option>
+        <option value="koth">Tepe Kralı</option>
         <option value="atomic">Atomic</option>
       </select>
       <div class="row" style="margin-top:6px"><span id="accountRatingLobby" class="pill" hidden></span></div>
       <button id="startBtn">Yapay zekâya karşı oyna</button>
-      <button id="editorBtn" class="secondary">Board Editor</button>
+      <button id="editorBtn" class="secondary">Tahta Editörü</button>
       <button id="puzzleBtn" class="secondary">Tactical Puzzles</button>
-      <button id="puzzleRushBtn" class="secondary">Puzzle Rush (3 min)</button>
+      <button id="puzzleRushBtn" class="secondary">Puzzle Rush (3 dk)</button>
       <button id="menuAnalysisBtn" class="secondary">Analiz</button>
 
       <div class="divider"></div>
       <h2>Arkadaşla oyna (Çevrimiçi)</h2>
       <label for="onlineSide">Your colour (friend gets the opposite)</label>
       <select id="onlineSide">
-        <option value="white" selected>White</option>
-        <option value="black">Black</option>
+        <option value="white" selected>Beyaz</option>
+        <option value="black">Siyah</option>
       </select>
       <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
         <input id="publicRoom" type="checkbox" style="width:auto"> List this table in the public lobby
       </label>
-      <label for="roomBestOf">Match series (private tables)</label>
-      <select id="roomBestOf"><option value="1">Single game</option><option value="3">Best of 3</option><option value="5">Best of 5</option></select>
-      <button id="createRoomBtn" class="secondary">Create online table</button>
-      <button id="menuThemeBtn" class="secondary">Customize appearance</button>
+      <label for="roomBestOf">Maç serisi (özel masalar)</label>
+      <select id="roomBestOf"><option value="1">Tek maç</option><option value="3">3 maçlık seri</option><option value="5">5 maçlık seri</option></select>
+      <button id="createRoomBtn" class="secondary">Çevrimiçi masa oluştur</button>
+      <button id="menuThemeBtn" class="secondary">Görünümü özelleştir</button>
 
       <details style="margin-top:10px">
-        <summary style="cursor:pointer;color:var(--muted);font-size:13px">Connection settings</summary>
-        <label for="ablyKey">Ably authentication uses the server-configured key</label>
+        <summary style="cursor:pointer;color:var(--muted);font-size:13px">Bağlantı ayarları</summary>
+        <label for="ablyKey">Ably kimlik doğrulaması sunucu anahtarını kullanır</label>
         <input id="ablyKey" type="password" readonly placeholder="Configured on server">
-        <p class="muted">Realtime transport: <span id="transportLabel">detecting...</span></p>
+        <p class="muted">Gerçek zamanlı aktarım: <span id="transportLabel">detecting...</span></p>
       </details>
 
       <details style="margin-top:10px">
         <summary style="cursor:pointer;color:var(--muted);font-size:13px">Load FEN position</summary>
-        <label for="fenInput">Paste a FEN to play from a custom position</label>
+        <label for="fenInput">Özel pozisyon için FEN yapıştırın</label>
         <textarea id="fenInput" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
         <button id="fenBtn" class="secondary small" style="margin-top:8px">Start from FEN</button>
       </details>
@@ -87,23 +87,23 @@
   <!-- Active Game View: the ONLY visible view once a game starts. -->
   <main id="game" class="view" hidden>
     <section id="roomPanel" class="panel" hidden>
-      <h2>Online table <span id="roomCodePill" class="pill"></span></h2>
+      <h2>Çevrimiçi masa <span id="roomCodePill" class="pill"></span></h2>
       <div id="friendBanner" class="banner" hidden>Your friend has joined the table!</div>
-      <label>Share this invite link</label>
+      <label>Davet bağlantısını paylaş</label>
       <div class="row">
         <input id="inviteUrl" readonly>
-        <button id="copyInvite" class="secondary small">Copy Invite Link</button>
+        <button id="copyInvite" class="secondary small">Davet Bağlantısını Kopyala</button>
       </div>
       <div id="waitingText" class="muted" style="margin-top:10px">Waiting for your friend to open the link...</div>
       <button id="startMatchBtn" hidden>Start Match</button>
       <div style="margin-top:10px"><span id="oppDot" class="dot"></span><span id="oppStatus" class="muted">Waiting for opponent</span></div>
-      <button id="leaveRoomBtn" class="secondary small" style="margin-top:10px">Back to menu</button>
+      <button id="leaveRoomBtn" class="secondary small" style="margin-top:10px">Menüye Dön</button>
     </section>
 
     <div class="game-surface">
       <div class="player-bar">
         <div class="player-left">
-          <span id="roleTop" class="player-role">Opponent</span>
+          <span id="roleTop" class="player-role">Rakip</span>
           <span id="capturedTop" class="captured"></span>
           <span id="advTop" class="mat-adv"></span>
           <span id="checkPipsTop" class="check-pips" hidden></span>
@@ -133,80 +133,94 @@
     <div id="moveNavCompact" class="compact-toolbar" aria-label="Hamle gezinme"></div>
     <div id="boardToolsCompact" class="compact-toolbar" aria-label="Tahta araçları"></div>
 
-    <div id="puzzlePrompt" class="outcome-strip" aria-live="polite" hidden><span id="puzzlePromptText">Find the best move</span></div>
+    <div id="puzzlePrompt" class="outcome-strip" aria-live="polite" hidden><span id="puzzlePromptText">En iyi hamleyi bul</span></div>
     <div class="board-dock">
       <div id="outcomeStrip" class="outcome-strip" aria-live="polite"><span id="outcomeText">White to move</span></div>
       <div class="action-dock">
         <div id="inGameControls" class="action-row active">
-          <button id="resignBtn" class="secondary">Resign</button>
-          <button id="drawBtn" class="secondary">Offer Draw</button>
-          <button id="flipBtn" class="secondary">Flip</button>
-          <button id="arrowModeBtn" class="secondary" aria-pressed="false" title="Draw arrows on the board">Arrows: Off</button>
-          <button id="soundToggleBtn" class="secondary" aria-pressed="true" title="Toggle sound">Sound: On</button>
+          <button id="resignBtn" class="secondary">Pes et</button>
+          <button id="drawBtn" class="secondary">Berabere Teklif Et</button>
+          <button id="flipBtn" class="secondary">Tahtayı Çevir</button>
+          <button id="arrowModeBtn" class="secondary" aria-pressed="false" title="Draw arrows on the board">Oklar: Kapalı</button>
+          <button id="soundToggleBtn" class="secondary" aria-pressed="true" title="Toggle sound">Ses: Açık</button>
           <button id="giftTimeBtn" class="secondary" hidden title="Give your opponent 15 seconds">+15s</button>
           <button id="berserkBtn" class="secondary" hidden title="Halve your clock for a tournament win bonus">Berserk</button>
           <span id="seriesBadge" class="pill" hidden></span>
-          <button id="arenaBackBtn" class="secondary" hidden>Back to Arena</button>
-          <button id="leaveTableBtn" class="secondary">Leave Table</button>
-          <button id="newGameBtn" class="secondary">Menu</button>
+          <button id="arenaBackBtn" class="secondary" hidden>Arenaya Dön</button>
+          <button id="leaveTableBtn" class="secondary">Masayı Terket</button>
+          <button id="newGameBtn" class="secondary">Menü</button>
         </div>
         <div id="postGameControls" class="action-row">
-          <button id="rematchBtn" class="primary-action">Rematch</button>
+          <button id="rematchBtn" class="primary-action">Rövanş</button>
+          <button id="rematchAcceptBtn" class="secondary small" hidden>Rövanşı Kabul Et</button>
+          <button id="rematchDeclineBtn" class="secondary small" hidden>Rövanşı Reddet</button>
+          <span id="rematchStatus" class="muted" aria-live="polite"></span>
           <button id="analyzePostBtn" class="secondary">Analiz Et</button>
-          <button id="copyPgnPostBtn" class="secondary">Copy PGN</button>
-          <button id="downloadPgnBtn" class="secondary">Download .pgn</button>
-          <button id="newGamePostBtn" class="secondary">New Game</button>
-          <button id="flipPostBtn" class="secondary">Flip</button>
+          <button id="copyPgnPostBtn" class="secondary">PGN Kopyala</button>
+          <button id="downloadPgnBtn" class="secondary">.pgn İndir</button>
+          <button id="newGamePostBtn" class="secondary">Yeni Oyun</button>
+          <button id="flipPostBtn" class="secondary">Tahtayı Çevir</button>
         </div>
       </div>
       <div id="puzzleBar" class="review-bar" hidden>
-        <button id="puzzleHintBtn" class="secondary">Hint</button>
-        <span id="puzzleStats" class="review-label">0 solved</span>
+        <button id="puzzleHintBtn" class="secondary">İpucu</button>
+        <span id="puzzleStats" class="review-label">0 çözüldü</span>
         <span id="rushStats" class="pill" hidden>3:00 · 0/3 ✕</span>
-        <button id="puzzleRetryBtn" class="secondary small">Retry</button>
-        <button id="puzzleNextBtn" class="small">Next Puzzle</button>
+        <button id="puzzleRetryBtn" class="secondary small">Tekrar</button>
+        <button id="puzzleNextBtn" class="small">Sonraki Bulmaca</button>
       </div>
       <div class="review-bar" id="reviewBar">
-        <button id="reviewFirst" class="secondary" title="First move">|&lt;</button>
-        <button id="reviewPrev" class="secondary" title="Previous move">&lt;</button>
-        <span id="reviewLabel" class="review-label">Move review</span>
+        <button id="reviewFirst" class="secondary" title="İlk hamle">|&lt;</button>
+        <button id="reviewPrev" class="secondary" title="Önceki hamle">&lt;</button>
+        <span id="reviewLabel" class="review-label">Hamle inceleme</span>
         <button id="reviewNext" class="secondary" title="Next move">&gt;</button>
-        <button id="reviewLast" class="secondary" title="Last move">&gt;|</button>
-        <button id="reviewToggle" class="secondary small">Review</button>
-        <button id="copyPgnBtn" class="secondary small">Copy PGN</button>
+        <button id="reviewLast" class="secondary" title="Son hamle">&gt;|</button>
+        <button id="reviewToggle" class="secondary small">İncele</button>
+        <button id="copyPgnBtn" class="secondary small">PGN Kopyala</button>
+      </div>
+      <div id="keyboardMoveBar" class="review-bar" hidden>
+        <label for="keyboardMoveInput">Cebirsel hamle</label>
+        <input id="keyboardMoveInput" type="text" maxlength="8" placeholder="örn. Af3 veya g1f3" aria-label="Cebirsel hamle girişi">
+        <button id="keyboardMoveSubmit" type="button" class="small">Hamleyi Oyna</button>
+        <span id="keyboardMoveStatus" class="muted" aria-live="polite"></span>
       </div>
     </div>
     <div id="reactionBar" class="reaction-bar" hidden>
-      <button data-emoji="👏" aria-label="applause">👏</button>
-      <button data-emoji="🔥" aria-label="fire">🔥</button>
-      <button data-emoji="😱" aria-label="shock">😱</button>
-      <button data-emoji="🤔" aria-label="thinking">🤔</button>
-      <button data-emoji="😂" aria-label="laugh">😂</button>
+      <button data-emoji="👏" aria-label="Alkış">👏</button>
+      <button data-emoji="🔥" aria-label="Ateş">🔥</button>
+      <button data-emoji="😱" aria-label="Şaşkınlık">😱</button>
+      <button data-emoji="🤔" aria-label="Düşünüyor">🤔</button>
+      <button data-emoji="😂" aria-label="Gülme">😂</button>
     </div>
     <div id="chatPills" class="chat-pills" hidden>
-      <button data-chat="Good luck!">Good luck!</button>
-      <button data-chat="Nice move!">Nice move!</button>
-      <button data-chat="Good game">Good game</button>
-      <button data-chat="Rematch?">Rematch?</button>
+      <button data-chat="Good luck!">İyi şanslar!</button>
+      <button data-chat="Nice move!">Güzel hamle!</button>
+      <button data-chat="Good game">İyi oyun</button>
+      <button data-chat="Rematch?">Rövanş?</button>
       <button data-chat="👏">👏</button>
       <button data-chat="😅">😅</button>
     </div>
     <div id="chatBox" class="chat-box" hidden>
       <div id="chatLog" class="chat-log"></div>
       <div class="row" style="margin-top:6px">
-        <input id="chatInput" type="text" maxlength="240" placeholder="Say something…">
-        <button id="chatSendBtn" class="small">Send</button>
+        <input id="chatInput" type="text" maxlength="240" placeholder="Bir şey yazın…">
+        <button id="chatSendBtn" class="small">Gönder</button>
+      </div>
+      <div class="row" aria-label="Hızlı mesaj ayarları">
+        <label><input type="checkbox" id="quickChatOnlyToggle" style="width:auto"> Sadece hızlı mesaj</label>
+        <button id="chatMuteBtn" class="secondary small" type="button">Oyuncuyu Sessize Al</button>
+        <label for="chatHotkeyHint">Kısayol: 1-6</label>
       </div>
     </div>
     <div id="floatLayer" class="float-layer"></div>
     <section class="panel" style="margin-top:12px">
-      <h2>Moves</h2>
+      <h2>Hamleler</h2>
       <div id="history" class="history"></div>
     </section>
     <details class="panel">
       <summary>PGN</summary>
       <textarea id="pgn" readonly></textarea>
-      <button id="copyPgn" class="secondary small">Copy PGN</button>
+      <button id="copyPgn" class="secondary small">PGN Kopyala</button>
     </details>
 
 
@@ -216,22 +230,22 @@
 
 <div id="promoModal" class="modal" hidden>
   <div class="card">
-    <h2>Promote pawn</h2>
+    <h2>Piyonu terfi ettir</h2>
     <div class="promo-grid">
       <button data-promo="q" aria-label="Queen">Q</button>
       <button data-promo="r" aria-label="Rook">R</button>
       <button data-promo="b" aria-label="Bishop">B</button>
       <button data-promo="n" aria-label="Knight">N</button>
     </div>
-    <button id="promoCancelBtn" class="secondary small">Cancel</button>
+    <button id="promoCancelBtn" class="secondary small">İptal</button>
   </div>
 </div>
 <div id="drawModal" class="modal" hidden>
   <div class="card">
-    <h2>Draw offer</h2>
+    <h2>Berabere teklifi</h2>
     <div class="row">
-      <button id="acceptDrawBtn">Accept</button>
-      <button id="declineDrawBtn" class="secondary">Decline</button>
+      <button id="acceptDrawBtn">Kabul Et</button>
+      <button id="declineDrawBtn" class="secondary">Reddet</button>
     </div>
   </div>
 </div>

@@ -7,13 +7,25 @@ import (
 )
 
 // PGNGame is the parsed main line of a PGN.
+// PGNAnnotation is the additive annotation payload retained alongside the
+// main line. Keys in PGNGame.Annotations are ply numbers as decimal strings.
+type PGNAnnotation struct {
+	Comment    string   `json:"comment,omitempty"`
+	NAGs       []string `json:"nags,omitempty"`
+	Highlights []string `json:"highlights,omitempty"`
+}
+
 type PGNGame struct {
-	Tags  map[string]string
-	Moves []Move
-	SANs  []string
+	Tags        map[string]string
+	Moves       []Move
+	SANs        []string
+	Annotations map[string]PGNAnnotation `json:"annotations,omitempty"`
+	Variant     string                   `json:"variant,omitempty"`
+	StartFEN    string                   `json:"startFen,omitempty"`
 }
 
 var (
+	cslTagRE  = regexp.MustCompile(`\[%csl ([^\]]+)\]`)
 	pgnTagRE  = regexp.MustCompile(`\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\]`)
 	pgnNAGRE  = regexp.MustCompile(`^\$\d+$`)
 	pgnMoveNo = regexp.MustCompile(`^\d+\.(\.\.)?$`)
@@ -83,11 +95,13 @@ func findSANMove(p *Position, san string) (Move, bool) {
 // ParsePGN parses tags and main-line SAN moves. Variations and comments are
 // tolerated but skipped; the returned SANs reflect the replayed main line.
 func ParsePGN(pgn string) (PGNGame, error) {
-	game := PGNGame{Tags: make(map[string]string), Moves: []Move{}, SANs: []string{}}
+	game := PGNGame{Tags: make(map[string]string), Moves: []Move{}, SANs: []string{}, Annotations: retainPGNAnnotations(pgn)}
 	for _, match := range pgnTagRE.FindAllStringSubmatch(pgn, -1) {
 		value := strings.ReplaceAll(match[2], `\"`, `"`)
 		game.Tags[match[1]] = value
 	}
+	game.Variant = game.Tags["Variant"]
+	game.StartFEN = game.Tags["FEN"]
 	body := pgnTagRE.ReplaceAllString(pgn, " ")
 	body = stripPGNAnnotations(body)
 
@@ -125,4 +139,91 @@ func ParsePGN(pgn string) (PGNGame, error) {
 		MakeMove(&pos, mv)
 	}
 	return game, nil
+}
+
+
+// retainPGNAnnotations collects comments, NAGs and csl/cal tags by ply from
+// the original movetext before the main line is stripped for replay.
+func retainPGNAnnotations(pgn string) map[string]PGNAnnotation {
+	out := map[string]PGNAnnotation{}
+	body := pgnTagRE.ReplaceAllString(pgn, " ")
+	ply := 0
+	inComment := false
+	variation := 0
+	var comment strings.Builder
+	flush := func() {
+		text := strings.TrimSpace(comment.String())
+		comment.Reset()
+		if ply < 1 || text == "" {
+			return
+		}
+		key := fmt.Sprint(ply)
+		entry := out[key]
+		for _, match := range cslTagRE.FindAllStringSubmatch(text, -1) {
+			entry.Highlights = append(entry.Highlights, strings.Split(match[1], ",")...)
+		}
+		clean := cslTagRE.ReplaceAllString(text, "")
+		for _, field := range strings.Fields(clean) {
+			if pgnNAGRE.MatchString(field) {
+				entry.NAGs = append(entry.NAGs, field)
+			} else {
+				if entry.Comment != "" {
+					entry.Comment += " "
+				}
+				entry.Comment += field
+			}
+		}
+		out[key] = entry
+	}
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		if inComment {
+			if ch == '}' {
+				flush()
+				inComment = false
+			} else {
+				comment.WriteByte(ch)
+			}
+			continue
+		}
+		if variation > 0 {
+			if ch == '(' {
+				variation++
+			} else if ch == ')' {
+				variation--
+			}
+			continue
+		}
+		switch {
+		case ch == '{':
+			inComment = true
+		case ch == '(':
+			variation = 1
+		case ch == '$':
+			j := i
+			for j < len(body) && body[j] != ' ' && body[j] != '}' && body[j] != '(' {
+				j++
+			}
+			if ply >= 1 {
+				key := fmt.Sprint(ply)
+				entry := out[key]
+				entry.NAGs = append(entry.NAGs, body[i:j])
+				out[key] = entry
+			}
+			i = j - 1
+		case ch == ' ' || ch == '\n':
+			continue
+		default:
+			j := i
+			for j < len(body) && body[j] != ' ' && body[j] != '{' && body[j] != '}' && body[j] != '(' && body[j] != ')' {
+				j++
+			}
+			tok := body[i:j]
+			if !pgnMoveNo.MatchString(tok) && tok != "*" && tok != "1-0" && tok != "0-1" && tok != "1/2-1/2" && !pgnSuffix.MatchString(tok) {
+				ply++
+			}
+			i = j - 1
+		}
+	}
+	return out
 }

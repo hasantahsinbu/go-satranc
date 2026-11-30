@@ -14,12 +14,14 @@ import (
 // pageRoutes maps clean URLs and their .html aliases to embedded file names.
 var webAssetFiles = []string{
 	"index.html", "analysis.html", "puzzles.html", "tournaments.html",
-	"editor.html", "archive.html", "settings.html", "endgame.html", "account.html", "shared.css", "shared.js",
+	"editor.html", "archive.html", "settings.html", "endgame.html", "account.html",
+	"lessons.html", "explorer.html", "leaderboard.html", "studio.html", "articles.html", "shared.css", "shared.js",
 	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "sw.js",
 	"board/render.js", "core/dom.js", "core/api.js",
 	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
 	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js", "pages/account.js",
+	"pages/lessons.js", "pages/explorer.js", "pages/leaderboard.js", "pages/studio.js", "pages/articles.js", "pages/export.js",
 }
 
 func assetManifest(fsys fs.FS) (map[string]any, error) {
@@ -60,6 +62,17 @@ var pageRoutes = map[string]string{
 	"/account.html":     "account.html",
 	"/endgame":          "endgame.html",
 	"/endgame.html":     "endgame.html",
+	"/lessons":          "lessons.html",
+	"/lessons.html":     "lessons.html",
+	"/explorer":         "explorer.html",
+	"/explorer.html":    "explorer.html",
+	"/leaderboard":      "leaderboard.html",
+	"/leaderboard.html": "leaderboard.html",
+	"/studio":           "studio.html",
+	"/studio.html":      "studio.html",
+	"/articles":         "articles.html",
+	"/articles.html":    "articles.html",
+	"/articles/new":     "articles.html",
 }
 
 // NewWebRouter serves the embedded web/ directory. The caller provides the
@@ -93,6 +106,12 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 			p = "/"
 		}
 		name, ok := pageRoutes[p]
+		if !ok && strings.HasPrefix(p, "/articles/") {
+			// Article detail routes share one controller which reads the id
+			// from the path; no user content is used as a file name.
+			name = "articles.html"
+			ok = true
+		}
 		if !ok {
 			name = strings.TrimPrefix(path.Clean(p), "/")
 			if name == "" || strings.Contains(name, "..") || strings.HasPrefix(name, ".") {

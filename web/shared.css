@@ -259,3 +259,14 @@ a.nav-item:hover { filter:brightness(1.12); }
    transform:translateX(-50%); border-left:4px solid transparent; border-right:4px solid transparent;
    border-top:5px solid var(--accent); }
  .eval-graph .bar:hover { filter:brightness(1.3); }
+
+
+/* V30-36/37/40: themed board colours, safe areas and touch targets. */
+:root{--board-light:#eeeed2;--board-dark:#769656;--board-highlight:#f6f669;}
+.board{--light:var(--board-light);--dark:var(--board-dark);}
+@media (max-width:720px){
+  button,select,input[type=text],input[type=checkbox]{min-height:44px;}
+  .app{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom));}
+  #keyboardMoveBar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;}}

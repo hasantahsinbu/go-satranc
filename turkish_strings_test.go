@@ -1,4 +1,4 @@
-package scripts
+package main
 
 import (
 	"os"
@@ -15,7 +15,7 @@ func TestTurkishStrings(t *testing.T) {
 		"White Wins", "Black Wins", "Checkmate", "Arrows: On/Off",
 		"Skip to content", "Connecting", "Game Over",
 	}
-	for _, base := range []string{"../web"} {
+	for _, base := range []string{"web"} {
 		err := filepath.Walk(base, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
 				return err
@@ -39,7 +39,7 @@ func TestTurkishStrings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dom, err := os.ReadFile("../web/core/dom.js")
+	dom, err := os.ReadFile("web/core/dom.js")
 	if err != nil {
 		t.Fatal(err)
 	}

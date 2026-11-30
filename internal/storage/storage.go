@@ -75,6 +75,10 @@ type AnalysisRecord struct {
 	Name      string
 	Variant   string
 	Tree      string
+	// Tags and Version are additive (V40-11): tags power search and
+	// duplicate detection; Version is an optimistic-concurrency guard.
+	Tags      []string  `json:"tags,omitempty"`
+	Version   uint64    `json:"version,omitempty"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -249,5 +253,64 @@ type Store interface {
 	ReviewRepository
 	PuzzleProgressRepository
 	StudyRepository
+	RushSessionRepository
+	RushBestRepository
+	CustomPuzzleRepository
+	ArticleRepository
 	Close() error
+}
+
+// ContentBlock is one structured article block. Raw HTML is never accepted:
+// text is plain, and diagrams carry FEN/PGN data validated by the server.
+type ContentBlock struct {
+	Type    string `json:"type"`
+	Text    string `json:"text,omitempty"`
+	FEN     string `json:"fen,omitempty"`
+	PGN     string `json:"pgn,omitempty"`
+	Caption string `json:"caption,omitempty"`
+}
+
+// Article is a community-authored chess article.
+type Article struct {
+	ID        string         `json:"id"`
+	OwnerID   string         `json:"ownerId"`
+	Title     string         `json:"title"`
+	Summary   string         `json:"summary,omitempty"`
+	Category  string         `json:"category,omitempty"`
+	Tags      []string       `json:"tags,omitempty"`
+	Blocks    []ContentBlock `json:"blocks"`
+	Status    string         `json:"status"`
+	CreatedAt time.Time      `json:"createdAt"`
+	UpdatedAt time.Time      `json:"updatedAt"`
+}
+
+// ArticleReaction is one deduplicated bookmark or upvote.
+type ArticleReaction struct {
+	ArticleID string    `json:"articleId"`
+	UserID    string    `json:"userId"`
+	Kind      string    `json:"kind"`
+	At        time.Time `json:"at"`
+}
+
+// ArticleComment is a user comment awaiting owner moderation.
+type ArticleComment struct {
+	ID        string    `json:"id"`
+	ArticleID string    `json:"articleId"`
+	AuthorID  string    `json:"authorId"`
+	Text      string    `json:"text"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type ArticleRepository interface {
+	PutArticle(Article) error
+	GetArticle(id string) (Article, bool, error)
+	ListArticles() ([]Article, error)
+	DeleteArticle(id string) error
+	PutArticleReaction(ArticleReaction) error
+	DeleteArticleReaction(articleID, userID, kind string) error
+	HasArticleReaction(articleID, userID, kind string) bool
+	PutArticleComment(ArticleComment) error
+	GetArticleComment(id string) (ArticleComment, bool, error)
+	ListArticleComments(articleID string) ([]ArticleComment, error)
 }

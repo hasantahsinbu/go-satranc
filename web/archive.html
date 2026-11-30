@@ -11,13 +11,27 @@
 <div id="sharedShell"></div>
 <div class="app">
   <div id="menuView" class="view">
-    <section class="panel">
-      <h2>Recent games <span id="archiveCount" class="muted"></span></h2>
-      <div id="archiveList" class="muted">Loading…</div>
+    <section class="panel" role="group" aria-label="Arşiv filtreleri">
+      <h2>Filtreler</h2>
+      <div class="row">
+        <label for="archiveVariant">Varyant</label>
+        <select id="archiveVariant"><option value="">Tümü</option><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option></select>
+        <label for="archiveResult">Sonuç</label>
+        <select id="archiveResult"><option value="">Tümü</option><option value="1-0">Beyaz kazandı</option><option value="0-1">Siyah kazandı</option><option value="1/2-1/2">Berabere</option></select>
+        <label for="archiveTime">Süre</label>
+        <select id="archiveTime"><option value="">Tümü</option><option value="3+0">3+0</option><option value="10+0">10+0</option></select>
+        <label for="archiveEco">ECO</label><input id="archiveEco" type="text" maxlength="8">
+        <label for="archiveDate">Tarih</label><input id="archiveDate" type="date">
+        <button id="archiveFilterBtn" type="button" class="small">Filtrele</button>
+      </div>
     </section>
     <section class="panel">
-      <h2>ECO Opening Statistics</h2>
-      <div id="ecoStatsTable" class="muted">No games recorded yet</div>
+      <h2>Son Oyunlar <span id="archiveCount" class="muted"></span></h2>
+      <div id="archiveList" class="muted">Yükleniyor…</div>
+    </section>
+    <section class="panel">
+      <h2>ECO Açılış İstatistikleri</h2>
+      <div id="ecoStatsTable" class="muted">Henüz oyun kaydı yok</div>
     </section>
   </div>
 </div>

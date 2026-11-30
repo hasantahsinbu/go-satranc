@@ -15,12 +15,17 @@ type MatchResult struct {
 	Losses int
 	Score  float64 // S = (W + 0.5D) / N
 	Plies  int
+	// Aborted games (illegal engine move or deadline) are discarded before
+	// scoring; they are recorded for diagnostics only (V30-42/43).
+	IllegalMoves int
+	Timeouts     int
 }
 
 // String renders the record with an explicit sample size; no ELO is claimed
 // from a small sample.
 func (r MatchResult) String() string {
-	return fmt.Sprintf("games=%d W=%d D=%d L=%d score=%.3f plies=%d", r.Games, r.Wins, r.Draws, r.Losses, r.Score, r.Plies)
+	return fmt.Sprintf("games=%d W=%d D=%d L=%d score=%.3f plies=%d illegal=%d timeouts=%d",
+		r.Games, r.Wins, r.Draws, r.Losses, r.Score, r.Plies, r.IllegalMoves, r.Timeouts)
 }
 
 // RunMatch plays a balanced, deterministic match between two profiles using
@@ -38,7 +43,7 @@ func RunMatch(a, b Profile, games int) MatchResult {
 	}
 	a, b = fixed(a), fixed(b)
 	SetSearchSeed(1)
-	result := MatchResult{Games: games}
+	result := MatchResult{}
 	for game := 0; game < games; game++ {
 		pos := chess.NewGame()
 		white, black := a, b
@@ -46,6 +51,7 @@ func RunMatch(a, b Profile, games int) MatchResult {
 			white, black = b, a
 		}
 		plies := 0
+		aborted := false
 		for plies < 160 {
 			terminal := chess.VariantWinner(&pos)
 			if terminal != 0 || pos.NoLegalMoves() || chess.InsufficientMaterial(&pos) {
@@ -55,17 +61,30 @@ func RunMatch(a, b Profile, games int) MatchResult {
 			if pos.STM == chess.Black {
 				profile = black
 			}
-			mv := Search(pos, profile, time.Now().Add(profile.TimeBudget))
+			deadline := time.Now().Add(profile.TimeBudget)
+			mv := Search(pos, profile, deadline)
 			if mv.From == mv.To {
+				result.Timeouts++
+				aborted = true
 				break
 			}
 			if !legalInPosition(&pos, mv) {
-				result.Losses++
+				result.IllegalMoves++
+				aborted = true
+				break
+			}
+			if time.Now().After(deadline) {
+				result.Timeouts++
+				aborted = true
 				break
 			}
 			chess.MakeMove(&pos, mv)
 			plies++
 		}
+		if aborted {
+			continue // never counted as a loss or a game
+		}
+		result.Games++
 		result.Plies += plies
 		winner := chess.VariantWinner(&pos)
 		switch {

@@ -63,9 +63,10 @@ func TestRatingsAPIExposure(t *testing.T) {
 	if err := json.Unmarshal(reg.Body.Bytes(), &auth); err != nil {
 		t.Fatal(err)
 	}
+	token := authToken(t, reg)
 	mgr.Ratings().Record(auth.User.ID, "chess960", rating.Outcome{Opponent: rating.New(), Score: 1})
 
-	me := authRequest(t, srv.Config.Handler, "/api/ratings/me", `{"token":"`+auth.Token+`"}`)
+	me := authRequest(t, srv.Config.Handler, "/api/ratings/me", `{"token":"`+token+`"}`)
 	if me.Code != http.StatusOK {
 		t.Fatalf("me ratings status %d: %s", me.Code, me.Body.String())
 	}

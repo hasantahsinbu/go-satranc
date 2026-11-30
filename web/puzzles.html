@@ -13,6 +13,14 @@
   <main id="game" class="view">
     <div class="game-surface">
       <div class="player-bar"><span class="player-role">Bulmaca</span><span id="rushStats" class="pill" hidden></span></div>
+      <div class="hrow" role="group" aria-label="Bulmaca modu">
+        <label for="rushDuration">Süre</label>
+        <select id="rushDuration" aria-label="Puzzle Rush süresi">
+          <option value="180">3 dakika</option>
+          <option value="300">5 dakika</option>
+        </select>
+        <button id="puzzleSurvivalBtn" type="button">Hayatta Kalma (3 hak)</button>
+      </div>
       <div class="board-area"><div class="board-wrap">
         <div id="board" class="board"></div><svg id="boardOverlay" viewBox="0 0 8 8" preserveAspectRatio="none"></svg>
       </div></div>

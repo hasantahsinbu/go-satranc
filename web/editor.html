@@ -19,22 +19,30 @@
       <select id="difficulty" hidden><option value="easy" selected>easy</option></select>
       <h2>Tahta Editörü</h2>
       <div id="editorBoard" class="editor-board"></div>
-      <label>Piece<input id="editorPiece" hidden></label>
+      <label>Taş<input id="editorPiece" hidden></label>
       <div id="editorPalette" class="editor-palette"></div>
-      <label>Tahta<input id="editorFen" type="text" spellcheck="false"></label>
+      <label>Tahta (FEN)<input id="editorFen" type="text" spellcheck="false"></label>
       <div id="editorStatus" class="muted"></div>
-      <label>Side<select id="editorSide"><option value="w">White</option><option value="b">Black</option></select></label>
-      <label>Variant<select id="editorVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">King of the Hill</option><option value="atomic">Atomic</option></select></label>
+      <label>Sıra<select id="editorSide"><option value="w">Beyaz</option><option value="b">Siyah</option></select></label>
+      <label>Varyant<select id="editorVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option></select></label>
       <div id="editorCastling" class="editor-castling"></div>
-      <div class="row"><button id="editorClearBtn" class="secondary small">Clear</button><button id="editorStartBtn" class="secondary small">Start position</button></div>
+      <div class="row"><button id="editorClearBtn" class="secondary small">Temizle</button><button id="editorStartBtn" class="secondary small">Başlangıç</button></div>
       <div class="row"><button id="editorPlayBtn" class="small">Oyna</button><button id="editorAnalyzeBtn" class="secondary small">Analiz Et</button></div>
+      <fieldset id="puzzleCreator">
+        <legend>Özel Bulmaca Oluşturucu</legend>
+        <label>Çözüm (UCI, virgülle)<input id="customPuzzleSolution" type="text" spellcheck="false" placeholder="e2e4,e7e5"></label>
+        <label><input id="customPuzzlePublic" type="checkbox"> Herkese açık</label>
+        <div class="row"><button id="customPuzzleSaveBtn" class="small" type="button">Bulmacayı Kaydet</button><button id="customPuzzleCodeBtn" class="secondary small" type="button">Paylaşım Kodu</button></div>
+        <div id="customPuzzleStatus" class="muted" aria-live="polite"></div>
+        <input id="customPuzzleCode" type="text" hidden readonly>
+      </fieldset>
     </section>
   </div>
   <main id="game" class="view" hidden>
     <div class="game-surface">
       <div class="player-bar"><span class="player-role">Oyun</span><div id="clockTop" class="clock">3:00</div><span class="pill"></span></div>
       <div class="board-area"><div class="board-wrap"><div id="board" class="board"></div><svg id="boardOverlay" viewBox="0 0 8 8" preserveAspectRatio="none"></svg></div></div>
-      <div class="player-bar"><span class="player-role">You</span><div id="clockBottom" class="clock">3:00</div></div>
+      <div class="player-bar"><span class="player-role">Siz</span><div id="clockBottom" class="clock">3:00</div></div>
       <div id="history" class="history" hidden></div>
       <textarea id="pgn" hidden></textarea>
     </div>

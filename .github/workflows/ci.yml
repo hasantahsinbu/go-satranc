@@ -27,8 +27,12 @@ jobs:
         run: make observability
       - name: JS syntax
         run: make js-check
+      - name: VM frontend smoke gates
+        run: make js-smoke
       - name: Static asset/DOM audit
         run: make static-audit
+      - name: Deterministic tuning and corpus gates
+        run: make v3-gates
       - name: Backup verification smoke
         run: |
           set -euo pipefail

@@ -375,7 +375,9 @@
   };
   const BOARD_ORDER=['classic','green','marble','walnut','ice','newspaper'];
   const BG_PRESETS={deep:'#0e1015',slate:'linear-gradient(160deg,#1b2230,#0e1015)',oled:'#000000'};
-  const SOUND_SLOTS=[{key:'move',label:'Move'},{key:'capture',label:'Capture'},
+  // V30-34: six zero-asset sound kinds are synthesized with Web Audio only.
+  const SOUND_KINDS=['move','capture','check','castle','end','tick'];
+  const SOUND_SLOTS=[{key:'move',label:'Hamle'},{key:'capture',label:'Yeme'},
                      {key:'check',label:'Şah'},{key:'end',label:'Oyun bitti'}];
   const ALLOWED={
     image:{extensions:['.png','.jpg','.jpeg','.webp','.svg','.ico'],maxBytes:8*1024*1024},
@@ -473,6 +475,7 @@
     pieces:PIECE_KEYS.map(key=>({key:key,code:(key[0]==='w'?1:-1)*PIECE_TYPES[key[1]]})),
     pieceSets:PIECE_SETS,
     sounds:SOUND_PACKS,
+    soundKinds:SOUND_KINDS,
     soundSlots:SOUND_SLOTS,
     files:ALLOWED,
     times:TIME_PRESETS
@@ -520,7 +523,7 @@
         resolve(db);
       };
       try{
-        const req=indexedDB.open('go-satranc-theme',4);
+        const req=indexedDB.open('go-satranc-theme',5);
         req.onupgradeneeded=()=>{
           const db=req.result;
           // v1 -> v2 stores are created only if absent; existing data survives.
@@ -532,6 +535,9 @@
           if(!db.objectStoreNames.contains('puzzleRush')) db.createObjectStore('puzzleRush',{keyPath:'id'});
           // v4: named analysis sessions.
           if(!db.objectStoreNames.contains('saved_analyses')) db.createObjectStore('saved_analyses',{keyPath:'id'});
+          // v5: puzzleRush keeps its keyPath:'id' so legacy {id:'best'}
+          // records remain readable; server sessions add sessionId fields.
+          if(!db.objectStoreNames.contains('puzzleRush')) db.createObjectStore('puzzleRush',{keyPath:'id'});
         };
         req.onblocked=()=>finish(null);
         req.onsuccess=()=>{
@@ -603,6 +609,10 @@
     await dbDelete('assets',key); // free the Blob from IndexedDB too
   }
   let saveTimer=null;
+  function publishSettings(key,value){
+    try{ if(window.GSCore&&window.GSCore.events&&window.GSCore.events.publishSettings)
+      window.GSCore.events.publishSettings(key,value); }catch(e){}
+  }
   function scheduleSave(){
     clearTimeout(saveTimer);
     saveTimer=setTimeout(()=>dbSet('settings','appearance',appearance),CONFIG.timers.saveDebounce);
@@ -882,16 +892,18 @@
       label.className='muted'; label.textContent=slot.label;
       const choose=document.createElement('button');
       choose.className='secondary small';
-      choose.textContent=appearance.customSounds[slot.key]?'Replace MP3':'Choose MP3';
+      choose.textContent='Yüklenen ses (salt okunur)';
+      choose.disabled=true;
       const test=document.createElement('button');
       test.className='small'; test.textContent='▶ Test';
       const input=document.createElement('input');
       input.type='file'; input.accept=acceptOf('audio'); input.hidden=true;
       input.addEventListener('click',e=>e.stopPropagation());
-      choose.onclick=e=>{ e.stopPropagation(); input.click(); };
-      input.onchange=()=>{ if(input.files&&input.files[0]) uploadSound(slot,input.files[0]); };
-      makeDropZone(row,ALLOWED.audio.extensions,file=>uploadSound(slot,file));
-      test.onclick=e=>{ e.stopPropagation(); if(appearance.customSounds[slot.key]) playCustom(slot.key); else synth(slot.key); };
+      // Uploads are disabled by default: legacy assets remain readable but
+      // no new user audio is stored (V30-35).
+      choose.onclick=e=>e.stopPropagation();
+      input.onchange=()=>{};
+      test.onclick=e=>{ e.stopPropagation(); synth(slot.key); };
       row.append(label,choose,test,input);
       host.appendChild(row);
     });
@@ -1005,11 +1017,7 @@
   }
   function sound(kind){
     if(appearance.muted||appearance.soundPreset==='silent') return;
-    const slot=(kind==='castle'||kind==='promote'||kind==='notify')?null:kind;
-    if(slot&&appearance.customSounds[slot]){
-      playCustom(slot).then(ok=>{ if(!ok) synth(kind); });
-      return;
-    }
+    // Zero-asset by default: never fetch an uploaded file for a game sound.
     synth(kind);
   }
   function haptic(pattern){
@@ -1916,6 +1924,77 @@
     }finally{ moveInFlight=false; }
   }
 
+  // V30-38: algebraic keyboard move entry. Turkish SAN letters (Ş, V, K, F, A)
+  // and UCI both resolve through the same legal-move list the board uses, so
+  // ambiguous notation is rejected deterministically.
+  const SAN_TR={Ş:'K',V:'Q',K:'R',F:'B',A:'N'};
+  function normalizeSANTR(token){
+    const t=String(token||'').trim();
+    if(!t) return t;
+    // Only the leading piece letter is translated; file letters (a-h) stay
+    // untouched so a pawn move such as a4 is not mistaken for a knight.
+    return (SAN_TR[t[0]]||t[0])+t.slice(1);
+  }
+  function resolveAlgebraicMove(token){
+    if(!state||!state.legalMoves) return null;
+    const t=String(token||'').trim();
+    if(!t) return null;
+    // UCI: e2e4 / g1f3 / e7e8q
+    if(/^[a-h][1-8][a-h][1-8][qrbnQRBN]?$/.test(t)){
+      const from=t.slice(0,2), to=t.slice(2,4), promo=(t[4]||'').toLowerCase();
+      return state.legalMoves.find(m=>m.from===from&&m.to===to&&(m.promotion||'').toLowerCase()===promo)||null;
+    }
+    const san=normalizeSANTR(t);
+    const matches=state.legalMoves.filter(m=>m.san===san);
+    return matches.length===1?matches[0]:null;
+  }
+  async function submitKeyboardMove(){
+    const input=$('keyboardMoveInput'), status=$('keyboardMoveStatus');
+    const move=resolveAlgebraicMove(input&&input.value);
+    if(!move){ if(status) status.textContent='Hamle belirsiz veya yasal değil'; return false; }
+    const ok=await sendMove(move.from,move.to,move.promotion||'');
+    if(status) status.textContent=ok?'Hamle oynandı':'Hamle reddedildi';
+    if(input&&ok) input.value='';
+    return ok;
+  }
+  function initKeyboardMoveEntry(){
+    const bar=$('keyboardMoveBar');
+    const enabled=safeStorageGet('satranc-keyboard-entry')==='1';
+    if(bar) bar.hidden=!enabled;
+    on('keyboardMoveSubmit','click',submitKeyboardMove);
+    on('keyboardMoveInput','keydown',e=>{
+      if(e.key==='Enter'){ e.preventDefault(); submitKeyboardMove(); }
+      if(e.key==='Escape'&&$('keyboardMoveInput')) $('keyboardMoveInput').value='';
+    });
+    const toggle=$('keyboardEntryToggle');
+    if(toggle){
+      toggle.checked=enabled;
+      toggle.addEventListener('change',()=>{
+        safeStorageSet('satranc-keyboard-entry',toggle.checked?'1':'0'); publishSettings('keyboardEntry',toggle.checked);
+        if(bar) bar.hidden=!toggle.checked;
+      });
+    }
+    ['autoQueenToggle','timePulseToggle'].forEach(id=>{
+      const el=$(id);
+      if(el) el.checked=safeStorageGet('satranc-'+id)==='1';
+      if(el) el.addEventListener('change',()=>{ safeStorageSet('satranc-'+id,el.checked?'1':'0'); publishSettings(id,el.checked); });
+    });
+    const pieceSet=$('pieceSetSelect');
+    if(pieceSet) pieceSet.addEventListener('change',()=>{ safeStorageSet('satranc-piece-set',pieceSet.value); publishSettings('pieceSet',pieceSet.value); });
+  }
+  initKeyboardMoveEntry();
+  try{
+    if(window.GSCore&&window.GSCore.events&&window.GSCore.events.subscribeSettings){
+      window.GSCore.events.subscribeSettings(msg=>{
+        if(!msg||!msg.key) return;
+        if(msg.key==='keyboardEntry'){
+          const bar=$('keyboardMoveBar'); if(bar) bar.hidden=!msg.value;
+        }
+        if(msg.key==='pieceSet'||msg.key==='appearance') applyTheme();
+      });
+    }
+  }catch(e){}
+
   // -------------------------------------------------------------------------
   // Board input
   // -------------------------------------------------------------------------
@@ -2567,29 +2646,29 @@
     editorValidateTimer=setTimeout(async()=>{
       const fen=$('editorFen').value.trim();
       const status=$('editorStatus');
-      if(!fen){ status.textContent='Enter a FEN or place pieces.'; status.style.color=''; return; }
+      if(!fen){ status.textContent='FEN girin veya taşları yerleştirin.'; status.style.color=''; return; }
       try{
         const d=await api('/api/editor/validate-fen',{fen:fen});
         if(d.ok){
-          status.textContent='Valid FEN · '+(d.variant||'standard');
+          status.textContent='Geçerli FEN · '+(d.variant||'standart');
           status.style.color='var(--good)';
           if(d.variant&&d.variant!=='standard') $('editorVariant').value=d.variant;
         }else{
-          status.textContent='Invalid: '+(d.error||'unknown error');
+          status.textContent='Geçersiz: '+(d.error||'bilinmeyen hata');
           status.style.color='var(--bad)';
         }
-      }catch(e){ status.textContent='Validation unavailable'; }
+      }catch(e){ status.textContent='Doğrulama kullanılamıyor'; }
     },300);
   }
   function editorStart(kind){
     const fen=$('editorFen').value.trim();
-    if(!fen){ toast('Enter a FEN first'); return; }
+    if(!fen){ toast('Önce FEN girin'); return; }
     const variant=$('editorVariant').value;
     const tc=timeControl();
     const payload={fen:fen,variant:variant,baseSeconds:tc.baseSeconds,incrementSeconds:tc.incrementSeconds,
       side:$('editorSide').value,difficulty:$('difficulty').value,createRoom:kind==='room'};
     api('/api/editor/start-from-fen',payload).then(d=>{
-      if(!d.ok){ toast(d.error||'Could not start from FEN'); return; }
+      if(!d.ok){ toast(d.error||'FEN ile başlatılamadı'); return; }
       $('editorModal').hidden=true;
       if(kind==='room'){
         const rs=d.room;
@@ -2620,37 +2699,88 @@
   let puzzleStats=loadPuzzleStats();
   let puzzleRush=null;
   const RUSH_SECONDS=180, RUSH_STRIKES=3;
+  // V30-01..05: the server owns the clock, score and strikes. The local timer
+  // is a display-only countdown; a hidden tab or altered client clock cannot
+  // extend a run because /api/rush/state and /api/rush/finish use server time.
+  function rushDuration(){
+    const sel=$('rushDuration');
+    const value=sel&&parseInt(sel.value,10);
+    return value===300?300:180;
+  }
   function renderRush(){
     const el=$('rushStats'); if(!el) return;
     el.hidden=!puzzleRush;
     if(!puzzleRush) return;
-    const left=Math.max(0,RUSH_SECONDS-Math.floor((Date.now()-puzzleRush.started)/1000));
-    el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · '+puzzleRush.score+' pts · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
+    const duration=puzzleRush.duration||RUSH_SECONDS;
+    const left=Math.max(0,puzzleRush.remaining!==undefined?puzzleRush.remaining:duration-Math.floor((Date.now()-puzzleRush.started)/1000));
+    el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · '+puzzleRush.score+' puan · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
   }
-  async function saveRushScore(score){
+  async function saveRushScore(score,sessionId){
     try{
       const key='best';
       const prev=await dbGet('puzzleRush',key);
-      if(!prev||score>prev.score) await dbSet('puzzleRush',key,{id:key,score:score,at:Date.now()});
+      if(!prev||score>prev.score) await dbSet('puzzleRush',key,{id:key,score:score,sessionId:sessionId||'',at:Date.now()});
     }catch(e){}
   }
-  function endPuzzleRush(){
-    if(!puzzleRush) return;
+  async function syncRushState(){
+    if(!puzzleRush||!puzzleRush.sessionId) return;
+    try{
+      const d=await api('/api/rush/state?sessionId='+encodeURIComponent(puzzleRush.sessionId));
+      if(d&&d.ok){
+        puzzleRush.score=d.score; puzzleRush.strikes=d.strikes; puzzleRush.remaining=d.remainingSec;
+        puzzleRush.started=Date.parse(d.startedAt)||Date.now();
+        if(d.status!=='active'){ applyRushVerdict(d); return; }
+        renderRush();
+      }
+    }catch(e){}
+  }
+  function applyRushVerdict(d){
+    if(!d) return;
+    puzzleRush.score=d.score; puzzleRush.strikes=d.strikes;
+    saveRushScore(d.score,d.sessionId);
+    toast('Puzzle Rush tamamlandı · '+d.score+' puan');
     if(window.GSTimers&&puzzleRush.timer==='rush') GSTimers.clear('rush'); else clearInterval(puzzleRush.timer);
-    saveRushScore(puzzleRush.score);
-    toast('Puzzle Rush ended · '+puzzleRush.score+' points');
     puzzleRush=null; puzzle=null; renderRush();
   }
-  function startPuzzleRush(){
-    puzzleRush={started:Date.now(),score:0,strikes:0,streak:0,timer:null};
+  async function endPuzzleRush(){
+    if(!puzzleRush) return;
+    if(!puzzleRush.sessionId){ applyRushVerdict(puzzleRush); return; }
+    try{
+      const d=await api('/api/rush/finish',{sessionId:puzzleRush.sessionId,score:puzzleRush.score,strikes:puzzleRush.strikes});
+      applyRushVerdict(d&&d.ok?d:puzzleRush);
+    }catch(e){ applyRushVerdict(puzzleRush); }
+  }
+  async function startPuzzleRush(mode){
+    mode=mode||'rush';
+    const duration=mode==='rush'?rushDuration():0;
+    let sessionId='', started=Date.now();
+    try{
+      const d=await api('/api/rush/start',{mode:mode,durationSec:duration,clientId:safeStorageGet('gs-client')||'guest'});
+      if(d&&d.ok){ sessionId=d.sessionId; started=Date.parse(d.startedAt)||started; }
+    }catch(e){}
+    puzzleRush={started:started,score:0,strikes:0,streak:0,timer:null,sessionId:sessionId,duration:duration||RUSH_SECONDS,mode:mode};
     puzzleRush.timer='rush';
     if(window.GSTimers) GSTimers.add('rush',()=>{
+      if(puzzleRush) puzzleRush.remaining=Math.max(0,puzzleRush.duration-Math.floor((Date.now()-puzzleRush.started)/1000));
       renderRush();
-      if(Date.now()-puzzleRush.started>=RUSH_SECONDS*1000) endPuzzleRush();
+      if(puzzleRush&&puzzleRush.duration&&Date.now()-puzzleRush.started>=puzzleRush.duration*1000) endPuzzleRush();
     },250,['play','puzzles']);
     puzzleIndex=0;
     startPuzzle(puzzleList[puzzleIndex]);
     renderRush();
+    if(sessionId) await syncRushState();
+  }
+  async function reportRushEvent(outcome,correct){
+    if(!puzzleRush||!puzzleRush.sessionId||!puzzle) return;
+    const id='ev-'+(puzzleRush.eventCount=(puzzleRush.eventCount||0)+1);
+    try{
+      const d=await api('/api/rush/event',{
+        sessionId:puzzleRush.sessionId,eventId:id,puzzleId:puzzle.id,
+        outcome:outcome==='solved'||correct?'solved':'failed',
+        fen:puzzle.currentFen||'',score:0,strikes:0,timestamp:0
+      });
+      if(d&&d.ok){ puzzleRush.score=d.score; puzzleRush.strikes=d.strikes; renderRush(); }
+    }catch(e){}
   }
   function renderPuzzleStats(){
     $('puzzleStats').textContent=puzzleStats.solved+' çözüldü · seri '+puzzleStats.streak;
@@ -2729,8 +2859,8 @@
       if(!d.ok){ toast(d.error||'Puzzle error'); return; }
       if(!d.correct){
         if(puzzleRush){
-          puzzleRush.strikes++; puzzleRush.streak=0; renderRush();
-          if(puzzleRush.strikes>=RUSH_STRIKES){ endPuzzleRush(); return; }
+          await reportRushEvent('failed',false);
+          if(puzzleRush&&puzzleRush.strikes>=RUSH_STRIKES){ await endPuzzleRush(); return; }
         }
         toast('Yanlış hamle, tekrar dene'); renderBoard(); return;
       }
@@ -2744,11 +2874,7 @@
           puzzleStats.best=Math.max(puzzleStats.best,puzzleStats.streak);
           safeStorageSet(PUZZLE_KEY,JSON.stringify(puzzleStats));
         }
-        if(puzzleRush){
-          puzzleRush.streak++;
-          puzzleRush.score+=10+Math.min(puzzleRush.streak,10)*2;
-          renderRush();
-        }
+        if(puzzleRush) await reportRushEvent('solved',true);
         $('puzzlePromptText').textContent='Bulmaca çözüldü! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
         renderPuzzleStats(); toast('Bulmaca çözüldü!');
       }else if(d.autoMove&&d.autoFen){
@@ -2918,8 +3044,14 @@
   on('puzzleRushBtn', 'click',async()=>{
     try{
       if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
-      startPuzzleRush();
-    }catch(e){ toast('Puzzles unavailable offline'); }
+      await startPuzzleRush('rush');
+    }catch(e){ toast('Puzzles çevrimdışı kullanılamıyor'); }
+  });
+  on('puzzleSurvivalBtn', 'click',async()=>{
+    try{
+      if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+      await startPuzzleRush('survival');
+    }catch(e){ toast('Puzzles çevrimdışı kullanılamıyor'); }
   });
   on('arenaCreateBtn', 'click',createArena);
   on('arenaJoinBtn', 'click',()=>joinArena());
@@ -3009,7 +3141,7 @@
   });
   on('fenBtn', 'click',()=>{
     const fen=$('fenInput').value.trim();
-    if(!fen){ toast('Enter a FEN first'); return; }
+    if(!fen){ toast('Önce FEN girin'); return; }
     startGame(false,fen);
   });
   on('createRoomBtn', 'click',createRoom);
@@ -3045,15 +3177,50 @@
 
   on('newGameBtn', 'click',returnToMenu);
   on('newGamePostBtn', 'click',returnToMenu);
+  // V40-35..39: the server owns the rematch state machine. The UI offers,
+  // accepts or declines through explicit endpoints and shows the nonce-bound
+  // status; automatic color reversal happens on the server.
+  async function rematchRequest(path,extra){
+    try{
+      const d=await api(path,Object.assign({roomId:roomId,clientId:seatToken||clientId,sessionToken:''},extra||{}));
+      const status=$('rematchStatus');
+      if(status) status.textContent=d&&d.ok?('Rövanş: '+((d.offer&&d.offer.status)||'gönderildi')):(d&&d.error||'İşlem başarısız');
+      return d;
+    }catch(e){ const status=$('rematchStatus'); if(status) status.textContent='Sunucuya ulaşılamadı'; return null; }
+  }
   on('rematchBtn', 'click',async()=>{
     if(mode==='online'){
-      exitReview();
-      await roomAction('rematch');
-      setDock(false);
+      const d=await rematchRequest('/api/rematch/offer');
+      if(d&&d.ok){
+        const accept=$('rematchAcceptBtn'), decline=$('rematchDeclineBtn');
+        if(accept) accept.hidden=false; if(decline) decline.hidden=false;
+      }
     }else{
       await startGame(true);
     }
   });
+  on('rematchAcceptBtn','click',async()=>{
+    const offer=window.GSRematchOffer;
+    const d=await rematchRequest('/api/rematch/accept',{nonce:offer&&offer.nonce||''});
+    if(d&&d.ok){ exitReview(); setDock(false); refreshRematchState(); }
+  });
+  on('rematchDeclineBtn','click',async()=>{
+    await rematchRequest('/api/rematch/decline');
+    refreshRematchState();
+  });
+  async function refreshRematchState(){
+    if(!roomId||mode!=='online') return;
+    try{
+      const d=await api('/api/rematch/state?roomId='+encodeURIComponent(roomId));
+      window.GSRematchOffer=d&&d.offer||null;
+      const badge=$('seriesBadge');
+      if(badge&&d.series){ badge.hidden=false; badge.textContent='Seri '+d.series.winsHost+'-'+d.series.winsGuest+'-'+d.series.draws; }
+      const accept=$('rematchAcceptBtn'), decline=$('rematchDeclineBtn');
+      const canAccept=!!(d.offer&&d.offer.status==='offered');
+      if(accept) accept.hidden=!canAccept; if(decline) decline.hidden=!canAccept;
+    }catch(e){}
+  }
+  window.GSRematchState=refreshRematchState;
   function flipBoard(){ orientation=orientation==='w'?'b':'w'; renderBoard(); renderEval(); renderCaptured(); setClockColorText(); updateClocks(); }
   on('flipBtn', 'click',flipBoard);
   on('arrowModeBtn', 'click',()=>{
@@ -3366,6 +3533,28 @@
   }
   function initEditorPage(){
     if($('editorModal')) openEditor();
+    on('customPuzzleSaveBtn','click',async()=>{
+      const status=$('customPuzzleStatus');
+      const fen=($('editorFen')&&$('editorFen').value||'').trim();
+      const raw=($('customPuzzleSolution')&&$('customPuzzleSolution').value||'').trim();
+      const solution=raw.split(/[\s,]+/).filter(Boolean);
+      if(!fen||!solution.length){ if(status) status.textContent='FEN ve çözüm gerekli'; return; }
+      try{
+        const d=await api('/api/custom-puzzle',{fen:fen,solution:solution,public:!!($('customPuzzlePublic')&&$('customPuzzlePublic').checked)});
+        if(status) status.textContent=d.ok?('Bulmaca kaydedildi · '+(d.code||'')):(d.error||'Kaydedilemedi');
+        if(d.ok&&d.code&&$('customPuzzleCode')) $('customPuzzleCode').value=d.code;
+      }catch(e){ if(status) status.textContent='Sunucuya ulaşılamadı'; }
+    });
+    on('customPuzzleCodeBtn','click',async()=>{
+      const status=$('customPuzzleStatus');
+      const fen=($('editorFen')&&$('editorFen').value||'').trim();
+      const solution=(($('customPuzzleSolution')&&$('customPuzzleSolution').value||'').trim().split(/[\s,]+/)).filter(Boolean);
+      try{
+        const d=await api('/api/puzzle-code/encode',{fen:fen,solution:solution});
+        if(status) status.textContent=d.ok?d.code:(d.error||'Kod üretilemedi');
+        if(d.ok&&$('customPuzzleCode')) $('customPuzzleCode').value=d.code;
+      }catch(e){ if(status) status.textContent='Kod üretilemedi'; }
+    });
     on('editorAnalyzeBtn','click',()=>{
       const fen=$('editorFen').value.trim();
       if(!fen){ toast('FEN gerekli'); return; }
@@ -3398,8 +3587,187 @@
     initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
     initPlayPage: initPlayPage, initTournamentsPage: initTournamentsPage, initArchivePage: initArchivePage,
     syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,
+    resolveAlgebraicMove: resolveAlgebraicMove, submitKeyboardMove: submitKeyboardMove,
+    normalizeSANTR: normalizeSANTR,
     get orientation(){ return orientation; }, set orientation(v){ orientation=v; },
     get mode(){ return mode; }, set mode(v){ mode=v; },
     get appearance(){ return appearance; }
   };
+})();
+
+// V40-30/31: quick-chat shortcuts, hotkeys, per-player mute and quick-only
+// mode. All state is device-local and never leaves the browser.
+(function(){
+  const $=id=>document.getElementById(id);
+  const key='satranc-chat-prefs';
+  let prefs={quickOnly:false,muted:[]};
+  try{ prefs=Object.assign(prefs,JSON.parse(safeStorageGet(key)||'{}')); }catch(e){}
+  function save(){
+    safeStorageSet(key,JSON.stringify(prefs));
+    try{
+      if(window.GSCore&&window.GSCore.events&&window.GSCore.events.publishSettings)
+        window.GSCore.events.publishSettings('chatPrefs',prefs);
+    }catch(e){}
+  }
+  function muted(id){ return prefs.muted.indexOf(id)>=0; }
+  function setMuted(id,value){
+    const at=prefs.muted.indexOf(id);
+    if(value&&at<0) prefs.muted.push(id);
+    if(!value&&at>=0) prefs.muted.splice(at,1);
+    save();
+  }
+  function sendQuick(text){
+    if(!text) return;
+    const input=$('chatInput');
+    if(input) input.value=text;
+    const btn=$('chatSendBtn');
+    if(btn) btn.click();
+  }
+  const pills=$('chatPills');
+  if(pills) pills.addEventListener('click',e=>{
+    const btn=e.target&&e.target.closest&&e.target.closest('[data-chat]');
+    if(btn) sendQuick(btn.getAttribute('data-chat'));
+  });
+  const only=$('quickChatOnlyToggle');
+  if(only){
+    only.checked=!!prefs.quickOnly;
+    only.addEventListener('change',()=>{ prefs.quickOnly=only.checked; save(); });
+  }
+  const send=$('chatSendBtn'), input=$('chatInput');
+  if(send&&input){
+    send.addEventListener('click',()=>{
+      if(prefs.quickOnly&&input.value&&!isQuickText(input.value)){
+        toast('Sadece hızlı mesajlara izin verilir');
+        input.value='';
+      }
+    });
+  }
+  function isQuickText(text){
+    const pillsEl=$('chatPills');
+    if(!pillsEl) return false;
+    return Array.from(pillsEl.querySelectorAll('[data-chat]')).some(b=>b.getAttribute('data-chat')===text);
+  }
+  const muteBtn=$('chatMuteBtn');
+  if(muteBtn) muteBtn.addEventListener('click',()=>{
+    const target=window.GS&&window.GS.lastChatFrom||'';
+    if(!target){ toast('Sessize alınacak oyuncu yok'); return; }
+    setMuted(target,!muted(target));
+    toast(muted(target)?'Oyuncu sessize alındı':'Oyuncu sesi açıldı');
+  });
+  document.addEventListener('keydown',e=>{
+    if(!pills||pills.hidden||e.altKey||e.ctrlKey||e.metaKey) return;
+    if(document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    const idx=parseInt(e.key,10)-1;
+    const buttons=pills.querySelectorAll('[data-chat]');
+    if(idx>=0&&idx<buttons.length){ e.preventDefault(); sendQuick(buttons[idx].getAttribute('data-chat')); }
+  });
+  window.GSChatPrefs={muted:muted,setMuted:setMuted,quickOnly:()=>!!prefs.quickOnly,sendQuick:sendQuick,isQuickText:isQuickText};
+})();
+
+// V40-42/43: clipboard FEN/PGN auto-detect and Ctrl+K command palette.
+(function(){
+  const $=id=>document.getElementById(id);
+  const api=p=>(window.GS&&window.GS.api?window.GS.api(p):Promise.resolve({ok:false}));
+  const commands=[
+    {label:'Yeni oyun',run:()=>{const el=$('newGameBtn');if(el)el.click();}},
+    {label:'Analiz et',run:()=>{const el=$('analysisPostBtn');if(el)el.click();}},
+    {label:'PGN kopyala',run:()=>{const el=$('copyPgnPostBtn')||$('copyPgnBtn');if(el)el.click();}},
+    {label:'Tahtayı çevir',run:()=>{const el=$('flipPostBtn')||$('flipBtn');if(el)el.click();}},
+    {label:'Rövanş',run:()=>{const el=$('rematchBtn');if(el)el.click();}},
+    {label:'Ayarlar',run:()=>{window.location.href='/settings';}}
+  ];
+  function palette(){
+    let host=$('commandPalette');
+    if(!host){
+      host=document.createElement('div'); host.id='commandPalette'; host.className='panel';
+      host.setAttribute('role','dialog'); host.setAttribute('aria-label','Komut paleti');
+      const input=document.createElement('input'); input.id='commandPaletteInput'; input.type='text';
+      input.setAttribute('aria-label','Komut ara'); input.placeholder='Komut yazın…';
+      const list=document.createElement('div'); list.id='commandPaletteList';
+      host.append(input,list);
+      const app=document.querySelector('.app')||document.body; app.appendChild(host);
+      input.addEventListener('input',()=>render(input.value));
+      input.addEventListener('keydown',e=>{
+        if(e.key==='Escape'){ host.hidden=true; }
+        if(e.key==='Enter'){
+          const first=list.querySelector('button'); if(first){ first.click(); host.hidden=true; }
+        }
+      });
+    }
+    host.hidden=!host.hidden;
+    if(!host.hidden) render('');
+  }
+  function render(query){
+    const list=$('commandPaletteList'); if(!list) return;
+    list.innerHTML='';
+    commands.filter(c=>!query||c.label.toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')))
+      .forEach(c=>{
+        const b=document.createElement('button'); b.type='button'; b.className='small';
+        b.textContent=c.label; b.addEventListener('click',()=>{hostHidden();c.run();});
+        list.appendChild(b);
+      });
+  }
+  function hostHidden(){ const host=$('commandPalette'); if(host) host.hidden=true; }
+  document.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); palette(); }
+    if(e.key==='Escape') hostHidden();
+  });
+  async function importClipboard(){
+    try{
+      const text=await navigator.clipboard.readText();
+      const d=await api('/api/clipboard/import',{text:text});
+      if(d&&d.ok&&d.kind==='fen'&&d.fen){
+        const input=$('fenInput')||$('editorFen')||$('studioFen');
+        if(input) input.value=d.fen;
+      }
+      toast(d&&d.noteTr||'Panodaki içerik algılanamadı');
+      return d;
+    }catch(e){ toast('Pano erişimi yok'); return null; }
+  }
+  window.GSCommandPalette={palette:palette,commands:commands,importClipboard:importClipboard};
+})();
+
+// V40-47: advanced archive filtering. Rows are re-derived from the server
+// export on every filter change so a stale cached row can never survive.
+(function(){
+  const $=id=>document.getElementById(id);
+  const api=p=>(window.GS&&window.GS.api?window.GS.api(p):Promise.resolve({ok:false}));
+  let archiveCache=[];
+  function value(id){ const el=$(id); return el?(el.value||'').trim():''; }
+  function filtered(){
+    const variant=value('archiveVariant'), result=value('archiveResult'), tc=value('archiveTime');
+    const eco=value('archiveEco').toLocaleLowerCase('tr'), date=value('archiveDate');
+    return archiveCache.filter(row=>{
+      if(variant&&row.variant!==variant) return false;
+      if(result&&row.result!==result) return false;
+      if(tc&&row.timeControl!==tc) return false;
+      if(eco&&!(row.eco||'').toLocaleLowerCase('tr').includes(eco)) return false;
+      if(date&&!(row.createdAt||'').startsWith(date)) return false;
+      return true;
+    }).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+  }
+  function render(rows){
+    const host=$('archiveList'); if(!host) return;
+    host.innerHTML='';
+    rows.forEach(row=>{
+      const el=document.createElement('div'); el.className='hrow'; el.tabIndex=0;
+      el.textContent=[row.createdAt||'',row.variant||'',row.result||'',row.eco||''].filter(Boolean).join(' · ');
+      host.appendChild(el);
+    });
+    const count=$('archiveCount'); if(count) count.textContent=rows.length+' oyun';
+  }
+  async function load(){
+    const d=await api('/api/export?format=json');
+    archiveCache=((d&&d.games)||[]).map(g=>({
+      variant:g.variant,result:g.result,timeControl:g.timeControl,eco:g.eco||'',
+      createdAt:g.createdAt||'',id:g.id
+    }));
+    render(filtered());
+    return archiveCache;
+  }
+  const btn=$('archiveFilterBtn'); if(btn) btn.addEventListener('click',load);
+  ['archiveVariant','archiveResult','archiveTime','archiveEco','archiveDate'].forEach(id=>{
+    const el=$(id); if(el) el.addEventListener('change',load);
+  });
+  window.GSArchiveFilters={load:load,filtered:filtered,render:render};
 })();

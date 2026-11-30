@@ -92,3 +92,31 @@ SIGINT/SIGTERM triggers an orderly drain: HTTP requests (including SSE) finish, 
 dependency closure V21-01…V21-75. See `docs/RELEASE_CHECKLIST.md` for the gate
 list, rollback tag and verification evidence. No remote push is performed by
 the release task.
+
+## v3.0 / v4.0 implementation record
+
+This working tree implements the V30 and V40 task registers in `docs/TASKS.md`:
+
+- **Phase 14 (Rush/Survival/Studio):** server-authoritative timed sessions,
+  pure deterministic scoring, localized custom puzzle creator, versioned
+  checksummed share codes and an owner-scoped custom puzzle catalog.
+- **Phase 15–16 (Learning/Coach):** embedded versioned lessons, legal-move
+  step validation, opening-explorer W/D/L aggregation and drill-down, plus a
+  cancellation-aware coach with threat arrows, refutations, win-probability
+  estimates and turning-point explanations.
+- **Phase 17–18 (Social/Studio UX):** signed expiring challenge links bound
+  to authenticated seats, H2H scorecards, deterministic badges, per-variant
+  leaderboards, zero-asset Web Audio, CSS-variable themes, Turkish/UCI
+  keyboard move entry and cross-tab settings sync.
+- **Phase 19–26 (Tuning, backup, studio, articles, chat, rematch, hardening):**
+  guarded engine knob registry with deterministic sweeps, versioned checksummed
+  backup/restore with isolated targets, lossless PGN tree codec with a
+  `/studio` page, structured article platform, profanity-filtered quick chat,
+  idempotent server-authoritative rematches with automatic colour reversal,
+  segmented checksummed storage with bounded maps, and new fuzz/gate suites.
+
+All routes and behaviours are additive; the existing API/UI facades and
+English PGN SAN export are preserved. The annotated `v3.0.0`/`v4.0.0` tags are
+planned only — they are not created during planning and no push is performed.
+See `docs/RELEASE_CHECKLIST.md`, `docs/A11Y_CHECKLIST.md`, `docs/MEMORY_PROFILE.md`
+and `docs/adr/` for the architecture decisions and honest evidence status.

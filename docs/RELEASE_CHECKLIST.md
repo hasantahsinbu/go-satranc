@@ -45,3 +45,50 @@ git tag -n
 git diff --check
 CGO_ENABLED=0 go test ./...
 ```
+
+---
+
+# v3.0.0 release checklist (V30-50)
+
+All V30 tasks V30-01 through V30-50 are recorded `DONE` in `TASKS.md`; the
+four formerly BLOCKED tasks (V30-26, V30-27, V30-33, V30-47) were unblocked by
+closing the V21-22 partial gap (cookie-only credential delivery).
+
+## Gates executed for this plan
+
+| Gate | Command | Result |
+|---|---|---|
+| Tests (serialised) | `CGO_ENABLED=0 go test -p 1 ./...` | PASS |
+| Vet | `go vet ./...` | PASS |
+| JS syntax | `make js-check` | PASS |
+| VM frontend smokes | `make js-smoke` | PASS (device-only mobile matrix UNVERIFIED) |
+| Static audit | `make static-audit` | PASS |
+| Coverage floors | `bash scripts/cover_gate.sh` | PASS |
+| Backup verification | `scripts/backup_verify.sh create/verify/restore/verify-json` | PASS |
+| Deterministic tuning + corpus | `make v3-gates` | PASS |
+| Build | `CGO_ENABLED=0 go build ./...` | PASS |
+| Race | `make race` | CI-only (cgo headers absent locally) |
+
+## Tagging policy
+
+The annotated `v3.0.0` tag is **planned, not created** by this run. It must be
+created only during release execution, after a final clean gate run and a
+local `v3.0.0-rollback` tag at the last pre-release commit. No `git push` is
+performed. The gate-integrity test (`TestV3GateIntegrity`) prevents a gate from
+being silently removed from `Makefile` or CI.
+
+---
+
+# v4.0.0 release checklist (V40-64)
+
+All V40 tasks V40-01 through V40-64 are recorded `DONE` in `TASKS.md`. The
+two originally BLOCKED tasks (V40-46, V40-48) were unblocked by implementing
+their prerequisites in this run (spectator evaluation toggle and the QoL
+regression suite) with explicit authz and accessibility tests.
+
+Gates: `make ci`, `make js-smoke` (all VM smokes), `make v3-gates`,
+`bash scripts/cover_gate.sh`, `make static-audit`, the new fuzz targets
+(PGN/diagram, sanitizer, rematch, profanity) and `scripts/backup_verify.sh`.
+The annotated `v4.0.0` tag is **planned, not created** by this run; no push
+is performed. Device-only mobile checks are recorded as UNVERIFIED with exact
+steps rather than claimed as passed.

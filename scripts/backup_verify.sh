@@ -14,6 +14,8 @@ commands:
       Archive the data directory and write <archive.tar.gz>.sha256.
   verify <archive.tar.gz>
       Recompute the SHA-256 and compare it with the .sha256 sidecar.
+  verify-json <manifest.json>
+      Verify a versioned full-backup manifest checksum sidecar (V30-46).
   restore <archive.tar.gz> <target-dir>
       Verify first, then extract into an explicit, non-live target directory.
       Refuses to overwrite a directory that already contains events.jsonl or
@@ -54,6 +56,16 @@ case "$command" in
     (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256") \
       || fail "checksum mismatch"
     echo "backup verify: PASS checksum"
+    ;;
+  verify-json)
+    manifest=${1:?manifest path required}
+    [[ -f "$manifest" ]] || fail "manifest missing: $manifest"
+    [[ -f "$manifest.sha256" ]] || fail "manifest checksum sidecar missing"
+    (cd "$(dirname "$manifest")" && sha256sum -c "$(basename "$manifest").sha256") \
+      || fail "manifest checksum mismatch"
+    node -e 'const fs=require("node:fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!m.version||m.version>2)process.exit(1);if(!/^[0-9a-f]{64}$/.test(m.checksum||""))process.exit(1)' "$manifest" \
+      || fail "manifest version or checksum invalid"
+    echo "backup verify: PASS versioned manifest"
     ;;
   restore)
     archive=${1:?archive path required}

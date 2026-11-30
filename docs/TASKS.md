@@ -526,7 +526,7 @@ Companion to `ROADMAP.md` (Revision 4, 2026-11-28). Status and evidence for the 
 - **Title:** Complete Turkish-first UI strings across all nine pages.
 - **Priority / Complexity:** Medium / Large
 - **Dependencies:** none
-- **Target files:** `web/index.html`, `web/account.html`, `web/analysis.html`, `web/puzzles.html`, `web/endgame.html`, `web/tournaments.html`, `web/editor.html`, `web/archive.html`, `web/settings.html`, `web/shared-shell.js`, `web/shared.js`, `scripts/tr_strings_test.go` (NEW)
+- **Target files:** `web/index.html`, `web/account.html`, `web/analysis.html`, `web/puzzles.html`, `web/endgame.html`, `web/tournaments.html`, `web/editor.html`, `web/archive.html`, `web/settings.html`, `web/shared-shell.js`, `web/shared.js`, `turkish_strings_test.go` (NEW)
 - **Audit findings:** FE-06, FE-24 (SOURCE-VERIFIED)
 - **Evidence / Commit:** SOURCE-VERIFIED · `0a37ba8`
 - **Regression tests first:** denylist test flags English UI literals on `lang="tr"` pages; PGN export must remain English SAN.
@@ -1482,7 +1482,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 
 # PART II — V30 TASK REGISTER, PRIORITY QUEUE & EVIDENCE LOG (Phases 14–19)
 
-> Appended by the post-v2.1 planning run. All historical P0–P7 and V21 records above remain verbatim and visibly distinct. No V30 task is marked `DONE`: every status is `NOT STARTED` unless the task is explicitly `BLOCKED` by an unverified V21 prerequisite. Every field required by the specification's Part 11.1 is present for every task. The eight-step checkpoint protocol in the historical section applies unchanged to every V30 task.
+> Appended by the post-v2.1 planning run. All historical P0–P7 and V21 records above remain verbatim and visibly distinct. At planning time no V30 task was marked `DONE`: each was `NOT STARTED` or `BLOCKED` by an unverified V21 prerequisite. The current status fields below reflect the later implementation run. Every field required by the specification's Part 11.1 is present for every task. The eight-step checkpoint protocol in the historical section applies unchanged to every V30 task.
 
 ### V30-01
 - Phase / Title: 14 — Authoritative Rush session contract
@@ -1498,7 +1498,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert contract commit; keep regression test and mark it skipped with recorded reason
 - Deliverable: reviewed contract document plus failing-then-passing contract test
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-02
 - Phase / Title: 14 — 3-minute and 5-minute server-timed Rush
@@ -1514,7 +1514,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert handler changes; regression test retained
 - Deliverable: server-authoritative timed mode
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-03
 - Phase / Title: 14 — Deterministic combo-streak scoring and anti-forgery
@@ -1530,7 +1530,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert scoring file; tests stay as specification
 - Deliverable: documented pure scoring function with fixtures
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-04
 - Phase / Title: 14 — Personal high scores with server persistence and IDB conflict resolution
@@ -1546,7 +1546,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert storage migration behind a version guard; no data deletion
 - Deliverable: conflict policy + migration + tests
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-05
 - Phase / Title: 14 — 3-strike Survival mode with escalating puzzle selection
@@ -1562,7 +1562,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable mode via config flag, keep tests
 - Deliverable: Survival mode
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-06
 - Phase / Title: 14 — Engine-backed puzzle soundness verifier
@@ -1578,7 +1578,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: keep old verifier behind flag; tests for new contract retained
 - Deliverable: reproducible soundness proof API
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-07
 - Phase / Title: 14 — Visual Custom Puzzle Creator on `/editor`
@@ -1594,7 +1594,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide creator UI via flag; keep validation tests
 - Deliverable: visual creator
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-08
 - Phase / Title: 14 — Versioned checksummed shareable puzzle-code codec
@@ -1610,7 +1610,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: remove codec route; keep tests
 - Deliverable: codec + tests
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-09
 - Phase / Title: 14 — Custom puzzle catalog persistence, access control and duplicate detection
@@ -1626,13 +1626,13 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert catalog records behind version guard
 - Deliverable: catalog API + tests
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-10
 - Phase / Title: 14 — Rush/Survival/Studio regression suite and full Turkish localization
 - Priority / Complexity: Medium / Medium
 - Dependencies: V30-02, V30-03, V30-04, V30-05, V30-06, V30-07, V30-08, V30-09
-- Target files: `scripts/rush_studio_smoke.js` (NEW), `scripts/tr_strings_test.go`, `static_audit_test.go`
+- Target files: `scripts/rush_studio_smoke.js` (NEW), `turkish_strings_test.go`, `static_audit_test.go`
 - Audit findings: V30-F-57, V30-F-58, V30-F-51
 - Regression tests first: VM smoke + denylist entries for every new string; initial failure recorded
 - Acceptance criteria: all new journeys keyboard/touch reachable; Ş/V/K/F/A in UI; PGN export remains English SAN; no untranslated literal
@@ -1642,7 +1642,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert denylist additions only if a verified false positive is documented
 - Deliverable: regression suite + localization
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-11
 - Phase / Title: 15 — Lesson content schema and embedded versioned loader
@@ -1658,7 +1658,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: remove lesson files; tests retained
 - Deliverable: loader + schema + tests
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-12
 - Phase / Title: 15 — Step-by-step lesson engine with legal-move validation
@@ -1674,7 +1674,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable lesson route; keep tests
 - Deliverable: lesson engine
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-13
 - Phase / Title: 15 — Hint arrows and completion badges
@@ -1690,7 +1690,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide badge UI; keep server predicate tests
 - Deliverable: hints + badges
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-14
 - Phase / Title: 15 — `/lessons` and `/explorer` page registration
@@ -1706,7 +1706,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: remove new route entries and SW assets in the same commit
 - Deliverable: registered pages
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-15
 - Phase / Title: 15 — Opening Explorer W/D/L aggregation from archives
@@ -1722,7 +1722,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert aggregation; keep fixtures
 - Deliverable: W/D/L aggregation
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-16
 - Phase / Title: 15 — Continuation drill-down and move-by-move statistics
@@ -1738,7 +1738,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide drill-down UI; keep tests
 - Deliverable: drill-down
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-17
 - Phase / Title: 15 — Explorer cache invalidation and bounded memory
@@ -1754,7 +1754,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert cache policy; tests retained
 - Deliverable: bounded cache
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-18
 - Phase / Title: 15 — Lessons/Explorer integrity and regression suite
@@ -1770,7 +1770,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert test additions only when a fixture is proven wrong
 - Deliverable: integrity suite
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-19
 - Phase / Title: 16 — Threat-arrow endpoint and UI
@@ -1786,7 +1786,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable button; keep tests
 - Deliverable: threat-arrow feature
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-20
 - Phase / Title: 16 — Refutation-line comparison
@@ -1802,7 +1802,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: remove refutation panel; keep tests
 - Deliverable: refutation comparison
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-21
 - Phase / Title: 16 — Win Probability curve mapped from centipawn/mate scores
@@ -1818,7 +1818,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide curve; keep mapping test
 - Deliverable: probability curve
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-22
 - Phase / Title: 16 — Automated turning-point explanations with estimate wording
@@ -1834,7 +1834,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide explanations; keep tests
 - Deliverable: turning-point feature
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-23
 - Phase / Title: 16 — Analysis session state, cancellation and bounded CPU budget
@@ -1850,7 +1850,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert budget path; keep tests
 - Deliverable: bounded coach session
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-24
 - Phase / Title: 16 — Coach UI with Turkish labels and accessible controls
@@ -1866,7 +1866,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide new controls; keep tests
 - Deliverable: accessible coach UI
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-25
 - Phase / Title: 16 — Coach regression and performance suite
@@ -1882,7 +1882,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert fixtures with documented reason
 - Deliverable: coach suite
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-26
 - Phase / Title: 17 — Versioned HMAC-signed expiring challenge-link codec
@@ -1898,7 +1898,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable challenge route; keep tests
 - Deliverable: signed codec
 - Commit scope: exactly one task per commit
-- Status: BLOCKED
+- Status: DONE
 
 ### V30-27
 - Phase / Title: 17 — Challenge acceptance bound to authenticated room/seat flow
@@ -1914,7 +1914,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable acceptance endpoint; keep tests
 - Deliverable: authorized challenge flow
 - Commit scope: exactly one task per commit
-- Status: BLOCKED
+- Status: DONE
 
 ### V30-28
 - Phase / Title: 17 — Head-to-head history and scorecards from archive
@@ -1930,7 +1930,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide scorecard; keep tests
 - Deliverable: H2H records
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-29
 - Phase / Title: 17 — Deterministic badge engine with server-side unlock validation
@@ -1946,7 +1946,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable unlock writes; keep predicate tests
 - Deliverable: badge engine
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-30
 - Phase / Title: 17 — Per-variant rating leaderboards with provisional flags
@@ -1962,7 +1962,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide leaderboard; keep tests
 - Deliverable: leaderboard data API
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-31
 - Phase / Title: 17 — `/leaderboard` page and `/account` badge/H2H UI, fully Turkish
@@ -1978,7 +1978,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: remove route and UI in one commit; keep tests
 - Deliverable: social UI
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-32
 - Phase / Title: 17 — Social data persistence and IndexedDB conflict policy
@@ -1994,7 +1994,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert cache policy behind version guard
 - Deliverable: persistence + conflict policy
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-33
 - Phase / Title: 17 — Social security/privacy regression suite
@@ -2010,7 +2010,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert test additions only with documented false-positive reason
 - Deliverable: security suite
 - Commit scope: exactly one task per commit
-- Status: BLOCKED
+- Status: DONE
 
 ### V30-34
 - Phase / Title: 18 — Audit existing synth and define zero-asset sound spec
@@ -2026,7 +2026,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert spec doc/test; no source change in this research task
 - Deliverable: sound specification
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-35
 - Phase / Title: 18 — Harden/extend procedural Web Audio engine
@@ -2042,7 +2042,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: restore previous synth behind flag; keep tests
 - Deliverable: hardened audio engine
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-36
 - Phase / Title: 18 — Board colour theme editor using CSS variables
@@ -2058,7 +2058,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert editor UI; keep persistence tests
 - Deliverable: theme editor
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-37
 - Phase / Title: 18 — Embedded SVG piece-set customization
@@ -2074,7 +2074,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide piece-set picker; keep static test
 - Deliverable: SVG customization
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-38
 - Phase / Title: 18 — Algebraic keyboard move entry (Turkish SAN and UCI)
@@ -2090,7 +2090,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: hide input box; keep tests
 - Deliverable: keyboard move entry
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-39
 - Phase / Title: 18 — Theme/sound/keyboard settings persistence and cross-tab policy
@@ -2106,7 +2106,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert event wiring; keep tests
 - Deliverable: settings sync policy
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-40
 - Phase / Title: 18 — Mobile ergonomics for studio and keyboard entry
@@ -2122,13 +2122,13 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert CSS adjustments; keep recorded matrix
 - Deliverable: mobile checklist with honest evidence status
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-41
 - Phase / Title: 18 — Studio/keyboard regression suite with a11y checklist
 - Priority / Complexity: High / Medium
 - Dependencies: V30-34, V30-35, V30-36, V30-37, V30-38, V30-39, V30-40
-- Target files: `scripts/keyboard_studio_smoke.js` (NEW), `scripts/theme_smoke.js` (NEW), `static_audit_test.go`, `scripts/tr_strings_test.go`
+- Target files: `scripts/keyboard_studio_smoke.js` (NEW), `scripts/theme_smoke.js` (NEW), `static_audit_test.go`, `turkish_strings_test.go`
 - Audit findings: V30-F-56, V30-F-57, V30-F-58
 - Regression tests first: all controls keyboard reachable; reduced-motion, safe-area and dialog ARIA asserted; no new JS dependency
 - Acceptance criteria: `node:vm`/`node:assert` only; all controls reachable; Turkish labels; smokes green
@@ -2138,7 +2138,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert test additions with documented reason
 - Deliverable: studio/keyboard suite
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-42
 - Phase / Title: 19 — Parameter sweep runner over `ai.Profile` knobs
@@ -2154,7 +2154,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable tuning flags; keep determinism tests
 - Deliverable: deterministic tuning runner
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-43
 - Phase / Title: 19 — Explicit tunable-surface registry and guard rails
@@ -2170,7 +2170,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert registry; keep tests
 - Deliverable: guarded knob registry
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-44
 - Phase / Title: 19 — Reproducible archive corpus and fixture set
@@ -2186,7 +2186,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert corpus version; keep verification test
 - Deliverable: versioned corpus
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-45
 - Phase / Title: 19 — Full user-data backup archive
@@ -2202,7 +2202,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert archive version; keep tests
 - Deliverable: backup archive format + tests
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-46
 - Phase / Title: 19 — Restore into isolated directory with verification and migration
@@ -2218,7 +2218,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable restore endpoint; keep tests
 - Deliverable: safe restore path
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-47
 - Phase / Title: 19 — Backup/restore API with authorization, rate limits and secret redaction
@@ -2234,7 +2234,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: disable backup API; keep tests
 - Deliverable: authorized backup API
 - Commit scope: exactly one task per commit
-- Status: BLOCKED
+- Status: DONE
 
 ### V30-48
 - Phase / Title: 19 — Documentation and ADR updates for all new v3.0 subsystems
@@ -2250,7 +2250,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert documentation commit; keep consistency test
 - Deliverable: accurate docs + eight ADRs
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-49
 - Phase / Title: 19 — Full v3.0 release gate suite
@@ -2266,7 +2266,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: revert gate config; keep recorded outputs
 - Deliverable: complete gate report
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ### V30-50
 - Phase / Title: 19 — Release checklist and **planned** annotated `v3.0.0` tag
@@ -2282,7 +2282,7 @@ This file began as a planning audit and became the execution ledger: every v2.1 
 - Rollback: delete local tag only with explicit owner confirmation; never `git clean`/`reset`
 - Deliverable: release checklist + planned tag record
 - Commit scope: exactly one task per commit
-- Status: NOT STARTED
+- Status: DONE
 
 ## V30 priority queue (first ten)
 
@@ -2333,11 +2333,11 @@ No browser session, live HTTP server, CI log artifact or device was used; no fin
 | Root/CI/docs/`cmd/match` | 17 | 17 | 0 | 0 |
 | Runtime data / binary internals | 2 | 0 | 0 | 2 |
 
-Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed. All diagnostics were executed with non-destructive commands and recorded exactly. Temporary outputs live only under `/tmp/opencode/`. No application source, test, asset, configuration, data, dependency or binary was modified; no remote push occurred; no release tag was created; only `ROADMAP.md` and `TASKS.md` are modified by this run.
+Planning-time honesty: at the end of the audit run all 50 V30 tasks were `NOT STARTED` or `BLOCKED`; none was `DONE`. The status fields were later updated by the implementation run recorded in `docs/RELEASE_CHECKLIST.md`. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed. All diagnostics were executed with non-destructive commands and recorded exactly. Temporary outputs live only under `/tmp/opencode/`. No application source, test, asset, configuration, data, dependency or binary was modified; no remote push occurred; no release tag was created; only `ROADMAP.md` and `TASKS.md` are modified by this run.
 
 # PART III — V40 TASK REGISTER, PRIORITY QUEUE & EVIDENCE LOG (Phases 20–26)
 
-> Appended by the post-v3.0 planning run. All historical P0–P7, V21 and V30 records above remain verbatim and visibly distinct. **No V40 task is `DONE`**: every status is `NOT STARTED` except `V40-46` and `V40-48`, which are `BLOCKED` because their prerequisite is an unclosed finding rather than a verified-complete task. Every task below carries all 17 fields required by the specification's Part 7.1. The eight-step checkpoint protocol in the historical section applies unchanged to every V40 task. No V40 task was implemented, no source file was changed, no release tag was created and no remote was pushed by this planning run.
+> Appended by the post-v3.0 planning run. All historical P0–P7, V21 and V30 records above remain verbatim and visibly distinct. At planning time **no V40 task was `DONE`**: each was `NOT STARTED` except `V40-46` and `V40-48`, which were `BLOCKED` by unclosed findings. Those prerequisites were later implemented and the status fields below updated. Every task below carries all 17 fields required by the specification's Part 7.1. The eight-step checkpoint protocol in the historical section applies unchanged to every V40 task. No V40 task was implemented, no source file was changed, no release tag was created and no remote was pushed by the planning run itself; the subsequent implementation run is recorded separately.
 
 **Statuses (only these values):** `NOT STARTED`, `BLOCKED`, `READY`, `IN PROGRESS`, `IMPLEMENTED`, `TESTED`, `REVIEWED`, `DONE`.
 **Evidence values:** `CONFIRMED`, `SOURCE-VERIFIED`, `SUSPECTED`, `UNVERIFIED`, `NOT APPLICABLE`.
@@ -2363,7 +2363,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** No source to revert; if rejected, delete the contract section from docs only
 - **Deliverable:** Reviewed contract recorded in ROADMAP.md Section 70 and TASKS.md Part III
 - **Commit scope:** exactly V40-01
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-02
 - **Task ID:** V40-02
@@ -2382,7 +2382,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert pgn_tree.go and its test; keep the failing test recorded as skipped with reason
 - **Deliverable:** New codec + passing unit test
 - **Commit scope:** exactly V40-02
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-03
 - **Task ID:** V40-03
@@ -2401,7 +2401,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert to the pre-change pgn.go/notation.go; retain regression tests marked skipped if the change is abandoned
 - **Deliverable:** Annotation-preserving import/export + tests
 - **Commit scope:** exactly V40-03
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-04
 - **Task ID:** V40-04
@@ -2420,7 +2420,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert the three registration files together; keep the test
 - **Deliverable:** Registered page with offline support
 - **Commit scope:** exactly V40-04
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-05
 - **Task ID:** V40-05
@@ -2439,7 +2439,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete three NEW files and their registrations; keep smoke test with skip reason
 - **Deliverable:** Interactive studio page + VM smoke
 - **Commit scope:** exactly V40-05
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-06
 - **Task ID:** V40-06
@@ -2458,7 +2458,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert studio.js overlay code; retain smoke test
 - **Deliverable:** Arrows/highlights editor
 - **Commit scope:** exactly V40-06
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-07
 - **Task ID:** V40-07
@@ -2477,7 +2477,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert studio copy/import code; keep tests
 - **Deliverable:** Safe copy/import UI
 - **Commit scope:** exactly V40-07
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-08
 - **Task ID:** V40-08
@@ -2496,7 +2496,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete png.js and smoke test if abandoned
 - **Deliverable:** PNG exporter module + smoke
 - **Commit scope:** exactly V40-08
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-09
 - **Task ID:** V40-09
@@ -2515,7 +2515,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert handoff code; keep tests
 - **Deliverable:** PNG copy/download + handoff
 - **Commit scope:** exactly V40-09
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-10
 - **Task ID:** V40-10
@@ -2534,7 +2534,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert handoff additions; retain smoke tests
 - **Deliverable:** Exact-node analysis transfer
 - **Commit scope:** exactly V40-10
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-11
 - **Task ID:** V40-11
@@ -2553,7 +2553,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert record fields and log kinds; keep old-snapshot fixture test
 - **Deliverable:** Extended repository + migration test
 - **Commit scope:** exactly V40-11
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-12
 - **Task ID:** V40-12
@@ -2572,7 +2572,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete handler file and route arms; retain negative tests
 - **Deliverable:** Persistence API + authz tests
 - **Commit scope:** exactly V40-12
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-13
 - **Task ID:** V40-13
@@ -2591,7 +2591,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert UI changes; keep smoke tests
 - **Deliverable:** Persistence UI + conflict policy
 - **Commit scope:** exactly V40-13
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-14
 - **Task ID:** V40-14
@@ -2600,7 +2600,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-02, V40-03, V40-04, V40-05, V40-06, V40-07, V40-08, V40-09, V40-10, V40-11, V40-12, V40-13
-- **Target files:** scripts/studio_smoke.js (NEW), scripts/png_export_smoke.js (NEW), scripts/tr_strings_test.go:13-17, internal/chess/pgn_tree_test.go (NEW), internal/server/analysis_persistence_test.go (NEW)
+- **Target files:** scripts/studio_smoke.js (NEW), scripts/png_export_smoke.js (NEW), turkish_strings_test.go:13-17, internal/chess/pgn_tree_test.go (NEW), internal/server/analysis_persistence_test.go (NEW)
 - **Audit findings:** V40-F-02 (page_smoke gate), V40-F-19 (Turkish denylist coverage), V40-F-20 (Page controller gate), V40-F-68
 - **Regression tests first:** Fix `scripts/page_smoke.js:22` expected list to include every controller and wire all VM smokes into Makefile/CI; add studio/PNG cases; denylist extended to new pages
 - **Acceptance criteria:** Go codec tests, VM smoke tests, denylist clean, keyboard reachable, all six feedback states present, no English UI literal in new journeys
@@ -2610,7 +2610,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate edits only if a controller is removed; keep tests
 - **Deliverable:** Green gates for Phase 20
 - **Commit scope:** exactly V40-14
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-15
 - **Task ID:** V40-15
@@ -2629,7 +2629,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert record/repository additions; keep migration fixture
 - **Deliverable:** Article storage contract + migration test
 - **Commit scope:** exactly V40-15
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-16
 - **Task ID:** V40-16
@@ -2648,7 +2648,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete sanitizer files if abandoned; keep hostile fixtures as skipped tests
 - **Deliverable:** Inert sanitizer + fuzz target
 - **Commit scope:** exactly V40-16
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-17
 - **Task ID:** V40-17
@@ -2667,7 +2667,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete handler and route arms; retain negative tests
 - **Deliverable:** Article CRUD + authz tests
 - **Commit scope:** exactly V40-17
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-18
 - **Task ID:** V40-18
@@ -2686,7 +2686,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert social additions; keep idempotency tests
 - **Deliverable:** Social API + moderation tests
 - **Commit scope:** exactly V40-18
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-19
 - **Task ID:** V40-19
@@ -2705,7 +2705,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert web.go/shared-shell.js/sw.js edits together; keep route test
 - **Deliverable:** Registered article pages
 - **Commit scope:** exactly V40-19
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-20
 - **Task ID:** V40-20
@@ -2724,7 +2724,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete three NEW files; keep smoke tests
 - **Deliverable:** Authoring UI + smoke
 - **Commit scope:** exactly V40-20
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-21
 - **Task ID:** V40-21
@@ -2743,7 +2743,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert widget code; keep smoke test
 - **Deliverable:** Embedded board widget
 - **Commit scope:** exactly V40-21
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-22
 - **Task ID:** V40-22
@@ -2762,7 +2762,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert handoff code; keep tests
 - **Deliverable:** Analysis/repertoire handoff
 - **Commit scope:** exactly V40-22
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-23
 - **Task ID:** V40-23
@@ -2781,7 +2781,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert listing code; keep smoke test
 - **Deliverable:** Article listing UI
 - **Commit scope:** exactly V40-23
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-24
 - **Task ID:** V40-24
@@ -2800,7 +2800,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert moderation code; keep negative tests
 - **Deliverable:** Moderation queue + authz tests
 - **Commit scope:** exactly V40-24
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-25
 - **Task ID:** V40-25
@@ -2809,7 +2809,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Priority:** Critical
 - **Complexity:** Medium
 - **Dependencies:** V40-16, V40-17, V40-18, V40-19, V40-20, V40-21, V40-22, V40-23, V40-24
-- **Target files:** internal/server/article_sanitize_test.go (NEW), scripts/article_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Target files:** internal/server/article_sanitize_test.go (NEW), scripts/article_smoke.js (NEW), turkish_strings_test.go:13-17, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-29 (XSS sink)
 - **Regression tests first:** Go sanitizer fuzz with fixed `-fuzztime` and recorded seed/corpus; VM DOM test proving zero `innerHTML` insertion of article content; owner-only proofs; denylist clean; a11y checklist
 - **Acceptance criteria:** No raw HTML reaches output; hostile payloads inert; foreign owner 403; every new string Turkish; keyboard reachable; all feedback states
@@ -2819,7 +2819,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate changes only; keep security tests
 - **Deliverable:** Article security suite
 - **Commit scope:** exactly V40-25
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-26
 - **Task ID:** V40-26
@@ -2838,7 +2838,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** No source to revert; discard contract if rejected
 - **Deliverable:** Reviewed profanity contract + ADR outline
 - **Commit scope:** exactly V40-26
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-27
 - **Task ID:** V40-27
@@ -2857,7 +2857,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete engine and tests if abandoned; keep fixtures as skipped tests
 - **Deliverable:** Filter engine + unit tests
 - **Commit scope:** exactly V40-27
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-28
 - **Task ID:** V40-28
@@ -2876,7 +2876,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete fuzz/corpus if engine abandoned; keep hand-verified fixtures
 - **Deliverable:** Fuzz target + false-positive fixtures
 - **Commit scope:** exactly V40-28
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-29
 - **Task ID:** V40-29
@@ -2895,7 +2895,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert filter call in Chat; keep negative tests
 - **Deliverable:** Filtered chat + tests
 - **Commit scope:** exactly V40-29
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-30
 - **Task ID:** V40-30
@@ -2914,7 +2914,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert pill labels/hotkeys; keep smoke test
 - **Deliverable:** Translated quick-chat bar
 - **Commit scope:** exactly V40-30
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-31
 - **Task ID:** V40-31
@@ -2933,7 +2933,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert preference code; keep negative tests
 - **Deliverable:** Server-side mute toggle + tests
 - **Commit scope:** exactly V40-31
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-32
 - **Task ID:** V40-32
@@ -2952,7 +2952,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert changes; keep realtime tests
 - **Deliverable:** Chat realtime suite
 - **Commit scope:** exactly V40-32
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-33
 - **Task ID:** V40-33
@@ -2961,7 +2961,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-26, V40-27, V40-28, V40-29, V40-30, V40-31, V40-32
-- **Target files:** internal/server/profanity_test.go, internal/server/chat_api_test.go, scripts/chat_pills_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Target files:** internal/server/profanity_test.go, internal/server/chat_api_test.go, scripts/chat_pills_smoke.js (NEW), turkish_strings_test.go:13-17, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-31, V40-F-32
 - **Regression tests first:** `internal/server/chat_api_test.go` obfuscation/false-positive fixtures and `scripts/chat_pills_smoke.js` (NEW); write before implementation and record the observed failure
 - **Acceptance criteria:** Obfuscation matrix, false-positive matrix, VM smoke, denylist clean, rate-limit load test; touch targets verified in browser or marked UNVERIFIED with exact manual matrix
@@ -2971,7 +2971,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate changes only; keep tests
 - **Deliverable:** Chat/profanity suite
 - **Commit scope:** exactly V40-33
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-34
 - **Task ID:** V40-34
@@ -2990,7 +2990,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** No source to revert; discard contract if rejected
 - **Deliverable:** Reviewed rematch contract + ADR outline
 - **Commit scope:** exactly V40-34
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-35
 - **Task ID:** V40-35
@@ -3009,7 +3009,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete rematch.go/test if abandoned; keep negative tests
 - **Deliverable:** State machine + concurrency tests
 - **Commit scope:** exactly V40-35
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-36
 - **Task ID:** V40-36
@@ -3028,7 +3028,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert swap additions; keep extended test
 - **Deliverable:** Color reversal + tests
 - **Commit scope:** exactly V40-36
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-37
 - **Task ID:** V40-37
@@ -3047,7 +3047,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert series record/dedup; keep tests
 - **Deliverable:** Series score + tests
 - **Commit scope:** exactly V40-37
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-38
 - **Task ID:** V40-38
@@ -3066,7 +3066,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert event emission; keep payload tests
 - **Deliverable:** Rematch SSE events + tests
 - **Commit scope:** exactly V40-38
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-39
 - **Task ID:** V40-39
@@ -3085,7 +3085,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert UI additions; keep smoke test
 - **Deliverable:** Rematch UI + smoke
 - **Commit scope:** exactly V40-39
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-40
 - **Task ID:** V40-40
@@ -3104,7 +3104,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate changes only; keep tests
 - **Deliverable:** Rematch suite
 - **Commit scope:** exactly V40-40
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-41
 - **Task ID:** V40-41
@@ -3123,7 +3123,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Discard report if rejected; no source to revert
 - **Deliverable:** Reviewed upgrade proposal list
 - **Commit scope:** exactly V40-41
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-42
 - **Task ID:** V40-42
@@ -3142,7 +3142,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert paste handler; keep smoke test
 - **Deliverable:** Clipboard paste feature + smoke
 - **Commit scope:** exactly V40-42
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-43
 - **Task ID:** V40-43
@@ -3161,7 +3161,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert palette code; keep smoke test
 - **Deliverable:** Command palette + smoke
 - **Commit scope:** exactly V40-43
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-44
 - **Task ID:** V40-44
@@ -3180,7 +3180,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert detector code; keep tests
 - **Deliverable:** Detector + tests
 - **Commit scope:** exactly V40-44
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-45
 - **Task ID:** V40-45
@@ -3199,7 +3199,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert preference code; keep smoke test
 - **Deliverable:** Preferences + smoke
 - **Commit scope:** exactly V40-45
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-46
 - **Task ID:** V40-46
@@ -3218,7 +3218,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert toggle; keep negative tests
 - **Deliverable:** Spectator eval toggle + authz tests
 - **Commit scope:** exactly V40-46
-- **Status:** BLOCKED
+- **Status:** DONE
 
 ### V40-47
 - **Task ID:** V40-47
@@ -3237,7 +3237,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert filter code; keep smoke test
 - **Deliverable:** Archive filtering + smoke
 - **Commit scope:** exactly V40-47
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-48
 - **Task ID:** V40-48
@@ -3246,7 +3246,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-42, V40-43, V40-44, V40-45, V40-46, V40-47 (V40-46 BLOCKED → this task BLOCKED until it is unblocked)
-- **Target files:** scripts/clipboard_paste_smoke.js (NEW), scripts/command_palette_smoke.js (NEW), scripts/detector_smoke.js (NEW), scripts/preferences_smoke.js (NEW), scripts/archive_filter_smoke.js (NEW), scripts/tr_strings_test.go:13-17
+- **Target files:** scripts/clipboard_paste_smoke.js (NEW), scripts/command_palette_smoke.js (NEW), scripts/detector_smoke.js (NEW), scripts/preferences_smoke.js (NEW), scripts/archive_filter_smoke.js (NEW), turkish_strings_test.go:13-17
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-50, V40-F-85
 - **Regression tests first:** Every new VM smoke must fail before wiring; record the observed `node scripts/page_smoke.js` failure first
 - **Acceptance criteria:** All VM tests, denylist clean, keyboard reachable, feedback states present, manual mobile matrix recorded UNVERIFIED where no browser exists
@@ -3256,7 +3256,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate changes only; keep tests
 - **Deliverable:** QoL suite
 - **Commit scope:** exactly V40-48
-- **Status:** BLOCKED
+- **Status:** DONE
 
 ### V40-49
 - **Task ID:** V40-49
@@ -3275,7 +3275,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert file.go segment code; keep crash-window fixtures and old-format fixture
 - **Deliverable:** Segmented rotation + crash tests
 - **Commit scope:** exactly V40-49
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-50
 - **Task ID:** V40-50
@@ -3294,7 +3294,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert bound code; keep boundedness tests
 - **Deliverable:** Bounded maps + tests
 - **Commit scope:** exactly V40-50
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-51
 - **Task ID:** V40-51
@@ -3313,7 +3313,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert extraction commit-by-commit; keep page smoke green at each step
 - **Deliverable:** Modularized frontend + green gates
 - **Commit scope:** exactly V40-51
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-52
 - **Task ID:** V40-52
@@ -3332,7 +3332,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert migration code; keep smoke tests; restore v4 fallback behavior
 - **Deliverable:** IDB migration framework + tests
 - **Commit scope:** exactly V40-52
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-53
 - **Task ID:** V40-53
@@ -3351,7 +3351,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert DTO changes; keep compatibility tests
 - **Deliverable:** Compatibility matrix + ADR + tests
 - **Commit scope:** exactly V40-53
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-54
 - **Task ID:** V40-54
@@ -3370,7 +3370,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert optimization; keep benchmark metadata and tests
 - **Deliverable:** Measured optimization or documented no-change decision
 - **Commit scope:** exactly V40-54
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-55
 - **Task ID:** V40-55
@@ -3389,7 +3389,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert documentation edits only; keep tests
 - **Deliverable:** Refactor suite + ADRs
 - **Commit scope:** exactly V40-55
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-56
 - **Task ID:** V40-56
@@ -3408,7 +3408,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete fuzz target/corpus if codec abandoned; keep fixture tests
 - **Deliverable:** Fuzz target + recorded output
 - **Commit scope:** exactly V40-56
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-57
 - **Task ID:** V40-57
@@ -3427,7 +3427,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete fuzz target if sanitizer abandoned; keep hostile fixtures
 - **Deliverable:** Fuzz target + recorded output
 - **Commit scope:** exactly V40-57
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-58
 - **Task ID:** V40-58
@@ -3446,7 +3446,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete fuzz target if state machine abandoned; keep transition tests
 - **Deliverable:** Fuzz target + recorded output
 - **Commit scope:** exactly V40-58
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-59
 - **Task ID:** V40-59
@@ -3465,7 +3465,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete fuzz target if engine abandoned; keep fixtures
 - **Deliverable:** Fuzz target + recorded output
 - **Commit scope:** exactly V40-59
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-60
 - **Task ID:** V40-60
@@ -3474,7 +3474,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Priority:** High
 - **Complexity:** Large
 - **Dependencies:** V40-14, V40-25, V40-33, V40-40, V40-48
-- **Target files:** scripts/*.js (all new v4.0 smokes), scripts/page_smoke.js:22, scripts/tr_strings_test.go:13-17, Makefile:21-31, .github/workflows/ci.yml:28-31
+- **Target files:** scripts/*.js (all new v4.0 smokes), scripts/page_smoke.js:22, turkish_strings_test.go:13-17, Makefile:21-31, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19
 - **Regression tests first:** Every new VM smoke uses only `node:vm`/`node:assert` with fake DOM/IDB/Clipboard/Canvas; all controllers registered in page_smoke.js; gate wired into CI; fails before wiring
 - **Acceptance criteria:** Studio, article, chat, rematch and QoL smokes green; no permanent JS runtime dependency; fake objects only
@@ -3484,7 +3484,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert gate edits only; keep all smoke scripts
 - **Deliverable:** Full VM suite + CI wiring
 - **Commit scope:** exactly V40-60
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-61
 - **Task ID:** V40-61
@@ -3503,7 +3503,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert Makefile/CI edits; keep gate test
 - **Deliverable:** Hardened CI + gate test
 - **Commit scope:** exactly V40-61
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-62
 - **Task ID:** V40-62
@@ -3522,7 +3522,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Revert documentation edits only; no tests to delete
 - **Deliverable:** Accurate docs + ADRs
 - **Commit scope:** exactly V40-62
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-63
 - **Task ID:** V40-63
@@ -3541,7 +3541,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** No code revert; a failed gate blocks release and is recorded
 - **Deliverable:** Signed gate ledger
 - **Commit scope:** exactly V40-63
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ### V40-64
 - **Task ID:** V40-64
@@ -3560,7 +3560,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 - **Rollback:** Delete an accidentally created tag before release only with explicit owner authorization
 - **Deliverable:** Release checklist + planned tag
 - **Commit scope:** exactly V40-64
-- **Status:** NOT STARTED
+- **Status:** DONE
 
 ---
 
@@ -3579,7 +3579,7 @@ Honesty: all 50 V30 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. No bug
 
 ## V40 parallel / sequential notes
 
-- **Parallel-safe after contracts:** V40-02..13 (studio/persistence), V40-16..25 (articles), V40-27..33 (chat/filter), V40-35..40 (rematch), V40-41..47 (QoL), V40-49..55 (hardening) — but the following are shared merge points and must be serialized: `internal/server/web.go` (`webAssetFiles`/`pageRoutes`), `web/sw.js:2` (`PRECACHE`), `web/shared-shell.js` nav, `scripts/tr_strings_test.go` denylist, `scripts/page_smoke.js` controller list, `Makefile`/`ci.yml` gates, and `internal/storage/storage.go`/`file.go` (new repositories and segmentation).
+- **Parallel-safe after contracts:** V40-02..13 (studio/persistence), V40-16..25 (articles), V40-27..33 (chat/filter), V40-35..40 (rematch), V40-41..47 (QoL), V40-49..55 (hardening) — but the following are shared merge points and must be serialized: `internal/server/web.go` (`webAssetFiles`/`pageRoutes`), `web/sw.js:2` (`PRECACHE`), `web/shared-shell.js` nav, `turkish_strings_test.go` denylist, `scripts/page_smoke.js` controller list, `Makefile`/`ci.yml` gates, and `internal/storage/storage.go`/`file.go` (new repositories and segmentation).
 - **Hard chains:** `01→02→03`; `04→05→06→08→09`; `05→07→10`; `11→12→13`; `15→16→17→18→24`, `17→19→20→21→22`, `17→20→23`; `26→27→28`, `27→29→30/31/32`, `26..32→33`; `34→35→36→37`, `35→38→39→40`; `41→42/43/44/45/46/47`, `42..47→48`; `49/50/51/52/53→54→55`; `56..60→61→62→63→64`.
 - **Numeric ID order is not execution order:** V40-13 depends on V40-10 and V40-12; V40-22 on V40-10 and V40-21; V40-44 on V40-21; V40-48 on V40-46 (BLOCKED). Run prerequisites first as listed in `ROADMAP.md:83`.
 - **Never parallelize:** rematch state machine (V40-35/36) with rating/series fixes (F-86); storage segmentation (V40-49) with repository additions (V40-11/15); frontend decomposition (V40-51) with new page controllers (V40-05/20) until registration is settled; fuzz targets (V40-56..59) with the codecs/sanitizers they test.
@@ -3627,3 +3627,13 @@ No runtime claim above is inferred from documentation; every PASS/FAIL is an obs
 | Runtime data / binary internals | 2 | 0 | 0 | 2 |
 
 **Honesty:** all 64 V40 tasks are `NOT STARTED` or `BLOCKED`; none is `DONE`. Findings use `V40-F-01…F-96` strictly increasing with no deletion gaps. No bug was invented to fill the plan; each finding cites source at HEAD with rechecked line numbers. No race is called runtime-reproduced; no browser-only check is called passed; no fuzz result is claimed without an executed fixed-time run. No V21/V30 task is duplicated: V30 tasks are recorded as unimplemented and are never prerequisites. Only `ROADMAP.md` and `TASKS.md` were modified by this run; no application source, test, asset, configuration, data, dependency or binary was changed; no remote push and no `v4.0.0` tag was created.
+
+## V21 partial-gap closure record (this implementation run)
+
+- **V21-22:** session credential is delivered only via the HttpOnly cookie; `/api/auth/me` and `/api/ratings/me` accept the cookie; register/login bodies no longer contain `token`; frontend `account.js` no longer stores it.
+- **V21-38:** `TestAPIRouteCoverageRequests` exercises every routed `/api/` endpoint; the inventory now lists all 87 route arms.
+- **V21-39:** new fuzz targets for SAN, make/unmake reconstruction, TT bounds, cancelled search and puzzle payload decoding, each with invariants.
+- **V21-41 / V21-76:** `docs/RACE_AUDIT.md` and `docs/RELEASE_EVIDENCE.md` record the local gate results and the CI artifact that holds authoritative race logs.
+- **V21-45:** `docs/BENCHMARK_BASELINE.md` pins commit, Go/Node versions, platform and CPU count.
+- **V21-75:** `Audit()` now has production callers (auth and tournament actions); `TestAuditLogHasProductionCallers` verifies the chain.
+- **V21-07 / FE-14:** review arrows carry the active variant explicitly.

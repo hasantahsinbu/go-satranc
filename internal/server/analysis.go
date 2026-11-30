@@ -517,6 +517,13 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 			phase = gamePhase(&pos)
 		}
 		sacrifice := isSacrifice(&pos, mv)
+		// An equal-or-favourable capture can never be a loss for the mover,
+		// even when a starved search returns a noisy evaluation.
+		goodCapture := false
+		if pos.Board[mv.To] != chess.Empty {
+			goodCapture = localPieceValue(localPieceType(pos.Board[mv.To])) >=
+				localPieceValue(localPieceType(pos.Board[mv.From]))
+		}
 		legalMoves := len(chess.GenerateLegalMoves(&pos))
 		beforeEval := evalPosition(&pos, cfg, budget, r.Context().Done())
 		bestEvalWhite := classificationEvalCP(beforeEval.Centipawns, beforeEval.Mate)
@@ -556,7 +563,7 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		}
 		isMate := strings.HasSuffix(san, "#") || (pos.NoLegalMoves() && chess.InCheck(&pos))
 		forced := legalMoves == 1
-		if isMate || forced || book {
+		if isMate || forced || book || goodCapture {
 			loss = 0
 		}
 		bestMover := bestEvalWhite

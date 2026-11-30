@@ -33,6 +33,19 @@ type AuditLog struct {
 
 func NewAuditLog() *AuditLog { return &AuditLog{events: []AuditEvent{}} }
 
+// securityAuditLog is the process-wide tamper-evident record for security
+// decisions. V21-75 ships the chain; wiring it to real callers closes the
+// partial gap where Append had no production caller.
+var securityAuditLog = NewAuditLog()
+
+// Audit appends a redacted, hash-chained security event.
+func Audit(actor, event string, fields map[string]any) {
+	securityAuditLog.Append(actor, event, fields)
+}
+
+// VerifyAuditChain reports whether every recorded event is still intact.
+func VerifyAuditChain() error { return securityAuditLog.Verify() }
+
 func auditHash(prev string, event AuditEvent) string {
 	fields, _ := json.Marshal(event.Fields)
 	h := sha256.New()

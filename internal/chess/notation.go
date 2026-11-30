@@ -2,6 +2,7 @@ package chess
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -90,6 +91,9 @@ type PGNInfo struct {
 	Variant    string // non-empty for chess960 / threecheck
 	FEN        string // starting FEN (Shredder-FEN for chess960)
 	ECO        string // opening code
+	// Annotations are additive, keyed by ply. Export writes them back into
+	// the movetext so the saved PGN keeps comments, NAGs and highlights.
+	Annotations map[string]PGNAnnotation `json:"annotations,omitempty"`
 }
 
 // ExportPGN renders a seven-tag PGN with wrapped movetext.
@@ -151,6 +155,17 @@ func ExportPGN(info PGNInfo) string {
 			fmt.Fprintf(&b, "%d. %s", start+i/2, san)
 		} else {
 			b.WriteString(san)
+		}
+		if ann, ok := info.Annotations[strconv.Itoa(i+1)]; ok {
+			if ann.Comment != "" {
+				fmt.Fprintf(&b, "{%s} ", ann.Comment)
+			}
+			for _, nag := range ann.NAGs {
+				fmt.Fprintf(&b, "%s ", nag)
+			}
+			if len(ann.Highlights) > 0 {
+				fmt.Fprintf(&b, "[%%csl %s] ", strings.Join(ann.Highlights, ","))
+			}
 		}
 		if (i+1)%10 == 0 {
 			b.WriteByte('\n')

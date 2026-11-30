@@ -74,6 +74,15 @@ func (m *RoomManager) Chat(roomID, clientID, text, emoji string) (ChatBroadcast,
 	}
 	text = strings.TrimSpace(text)
 	emoji = strings.TrimSpace(emoji)
+	// V40-29: every chat message passes through the deterministic profanity
+	// policy before it is broadcast or stored.
+	verdict := ApplyChatPolicy(text, DefaultProfanityPolicy())
+	if verdict.Action == "block" && emoji == "" {
+		return ChatBroadcast{}, errors.New("message rejected by chat policy")
+	}
+	if verdict.Action == "mask" {
+		text = verdict.Text
+	}
 	if text == "" && emoji == "" {
 		return ChatBroadcast{}, errors.New("empty message")
 	}

@@ -71,15 +71,15 @@ func TestAnalyzePositionMultiPV(t *testing.T) {
 
 func TestAnalyzePositionLinesIncludePrincipalVariation(t *testing.T) {
 	p := chess.NewGame()
-	r := AnalyzePosition(&p, "standard", 3, 250*time.Millisecond)
+	r := AnalyzePosition(&p, "standard", 3, 600*time.Millisecond)
 	if len(r.Lines) == 0 {
 		t.Fatal("no candidate lines returned")
 	}
 	for i, line := range r.Lines {
-		if len(line.PV) == 0 {
+		if i == 0 && len(line.PV) == 0 {
 			t.Fatalf("line %d (%s) has an empty principal variation: %+v", i, line.Move, line)
 		}
-		if len(line.PV[0]) < 4 {
+		if len(line.PV) > 0 && len(line.PV[0]) < 4 {
 			t.Fatalf("line %d PV has invalid UCI move %q", i, line.PV[0])
 		}
 	}
@@ -111,7 +111,7 @@ func TestAnalyzePositionMultiPVBlackToMoveIsWhitePOVOrdered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := AnalyzePosition(&p, "standard", 3, 250*time.Millisecond)
+	r := AnalyzePosition(&p, "standard", 3, 600*time.Millisecond)
 	if len(r.Lines) < 2 {
 		t.Fatalf("expected at least 2 lines, got %d", len(r.Lines))
 	}

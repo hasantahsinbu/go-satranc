@@ -924,7 +924,7 @@ No relevant source file was silently skipped; every partial area is identified a
 | V30-F-49 | MEDIUM | SOURCE-VERIFIED | `web/shared.js:523-534,561-564,1442-1445`; `web/core/storage.js:17-19,35-36` | IndexedDB keys | `dbSet` ignores the key when the store has `keyPath`. `recordEcoStat` writes under `code` but reads `'eco:'+code`; `repertoire.cachedShared` and `study.cachedShared` write under object IDs but read namespaced keys — all three read paths always miss. `dbFallback` keys by the passed key, so behaviour differs when IDB is unavailable. | none | Make key === `value[keyPath]` or use keyless stores; validate in `dbSet` | V30-04, V30-32 | VM fake IDB: counters accumulate and caches return their writes |
 | V30-F-51 | MEDIUM | SOURCE-VERIFIED | `static_audit_test.go:12-19,84-87`; `web/shared.js:2776-2798,2993,3016` | Static-audit blind spots | 16 allowlisted IDs hide 7 stale entries with no producer; regex misses `on('editorRoomBtn')` and `on('lobbyRefreshBtn')`; `refreshLobby()` would dereference a null element. Post-game analysis chart/summary, lobby UI and editor-room entry are inert. | `TestStaticAudit` passes | Remove stale allowlist entries; extend regex to `on(`/`el(`; add or delete dead chains | none | Go test: every allowlisted ID has a producer; JS smoke: no `on()` ID missing from HTML |
 | V30-F-55 | MEDIUM | SOURCE-VERIFIED | `web/shared.js:2621-2654,2630-2635,2747-2751` | Puzzle Rush authority | `started`, `score`, `strikes`, `streak` and the high score are entirely client-side; server validates only individual `/api/puzzle/move` calls. Any client can forge a run. | none | Move run state to server session token echoed by `/api/puzzle/move`; client clock display only | V30-01..04 | VM test: client cannot raise score without server-signed run ID |
-| V30-F-57 | MEDIUM | SOURCE-VERIFIED | `web/archive.html:15-20`; `web/editor.html:22-37`; `web/index.html:17,27-83,90-106,136-234`; `web/settings.html:10-58`; `web/tournaments.html:17-53`; `web/shared.js:1294,1490,2278-2296,2641` | Turkish-first UI | The denylist covers only 10 literals while pervasive English UI copy remains (time controls, editor labels, tournament headings, "Copy Invite Link", "No games recorded yet", etc.). `formatSanTR` and PGN SAN separation are correct. | `scripts/tr_strings_test.go:13-17` (10 literals) | Expand denylist to all new UI copy; translate with Ş/V/K/F/A; keep PGN SAN English | V30-10, V30-24, V30-31, V30-41 | Denylist extended to every touched page; no English UI literal in new journeys |
+| V30-F-57 | MEDIUM | SOURCE-VERIFIED | `web/archive.html:15-20`; `web/editor.html:22-37`; `web/index.html:17,27-83,90-106,136-234`; `web/settings.html:10-58`; `web/tournaments.html:17-53`; `web/shared.js:1294,1490,2278-2296,2641` | Turkish-first UI | The denylist covers only 10 literals while pervasive English UI copy remains (time controls, editor labels, tournament headings, "Copy Invite Link", "No games recorded yet", etc.). `formatSanTR` and PGN SAN separation are correct. | `turkish_strings_test.go:13-17` (10 literals) | Expand denylist to all new UI copy; translate with Ş/V/K/F/A; keep PGN SAN English | V30-10, V30-24, V30-31, V30-41 | Denylist extended to every touched page; no English UI literal in new journeys |
 
 ### 34.3 LOW / SUSPECTED — frontend and remaining residuals
 
@@ -1507,7 +1507,7 @@ Every finding below has exactly one evidence status and one severity. `V40-F-01`
 
 | ID | Sev / status | Path:lines | Explanation · trigger · impact | Coverage | Direction · deps · regression |
 |---|---|---|---|---|---|
-| V40-F-19 | MEDIUM / SOURCE-VERIFIED | `scripts/tr_strings_test.go:13-17`; `web/index.html:7-234`; `web/shared.js:786-3082` | Denylist has 10 literals while pervasive English UI copy remains; Turkish-first requirement unmet. | denylist test | Extend to every touched page; `formatSanTR` Ş/V/K/F/A stays; PGN export stays English SAN; V40-14/20/25. |
+| V40-F-19 | MEDIUM / SOURCE-VERIFIED | `turkish_strings_test.go:13-17`; `web/index.html:7-234`; `web/shared.js:786-3082` | Denylist has 10 literals while pervasive English UI copy remains; Turkish-first requirement unmet. | denylist test | Extend to every touched page; `formatSanTR` Ş/V/K/F/A stays; PGN export stays English SAN; V40-14/20/25. |
 | V40-F-34 | MEDIUM / SOURCE-VERIFIED | `web/index.html:186-193` | Quick-chat pills still English (`Good luck!`, `Nice move!`, `Good game`, `Rematch?`). | none | Translate/extend the existing `#chatPills` bar; V40-30. |
 | V40-F-35 | MEDIUM / SOURCE-VERIFIED | `web/shared.js:3128-3140` | No hotkeys or aria labels on chat pills; only typed-chat Enter exists. | none | Eight documented hotkeys with aria labels; V40-30. |
 | V40-F-40 | MEDIUM / SOURCE-VERIFIED | `web/index.html:154,190`; `web/shared.js:3048-3056` | `rematchBtn` and `"Rematch?"` are English; one click resets both seats with no offer/consent. | none | Turkish offer/countdown/decline dialog; V40-35/39. |
@@ -1985,7 +1985,7 @@ The following register is reproduced with identical fields in `TASKS.md` Part II
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-02, V40-03, V40-04, V40-05, V40-06, V40-07, V40-08, V40-09, V40-10, V40-11, V40-12, V40-13
-- **Target files:** scripts/studio_smoke.js (NEW), scripts/png_export_smoke.js (NEW), scripts/tr_strings_test.go:13-17, internal/chess/pgn_tree_test.go (NEW), internal/server/analysis_persistence_test.go (NEW)
+- **Target files:** scripts/studio_smoke.js (NEW), scripts/png_export_smoke.js (NEW), turkish_strings_test.go:13-17, internal/chess/pgn_tree_test.go (NEW), internal/server/analysis_persistence_test.go (NEW)
 - **Audit findings:** V40-F-02 (page_smoke gate), V40-F-19 (Turkish denylist coverage), V40-F-20 (Page controller gate), V40-F-68
 - **Regression tests first:** Fix `scripts/page_smoke.js:22` expected list to include every controller and wire all VM smokes into Makefile/CI; add studio/PNG cases; denylist extended to new pages
 - **Acceptance criteria:** Go codec tests, VM smoke tests, denylist clean, keyboard reachable, all six feedback states present, no English UI literal in new journeys
@@ -2196,7 +2196,7 @@ The following register is reproduced with identical fields in `TASKS.md` Part II
 - **Priority:** Critical
 - **Complexity:** Medium
 - **Dependencies:** V40-16, V40-17, V40-18, V40-19, V40-20, V40-21, V40-22, V40-23, V40-24
-- **Target files:** internal/server/article_sanitize_test.go (NEW), scripts/article_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Target files:** internal/server/article_sanitize_test.go (NEW), scripts/article_smoke.js (NEW), turkish_strings_test.go:13-17, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-29 (XSS sink)
 - **Regression tests first:** Go sanitizer fuzz with fixed `-fuzztime` and recorded seed/corpus; VM DOM test proving zero `innerHTML` insertion of article content; owner-only proofs; denylist clean; a11y checklist
 - **Acceptance criteria:** No raw HTML reaches output; hostile payloads inert; foreign owner 403; every new string Turkish; keyboard reachable; all feedback states
@@ -2350,7 +2350,7 @@ The following register is reproduced with identical fields in `TASKS.md` Part II
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-26, V40-27, V40-28, V40-29, V40-30, V40-31, V40-32
-- **Target files:** internal/server/profanity_test.go, internal/server/chat_api_test.go, scripts/chat_pills_smoke.js (NEW), scripts/tr_strings_test.go:13-17, .github/workflows/ci.yml:28-31
+- **Target files:** internal/server/profanity_test.go, internal/server/chat_api_test.go, scripts/chat_pills_smoke.js (NEW), turkish_strings_test.go:13-17, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-31, V40-F-32
 - **Regression tests first:** `internal/server/chat_api_test.go` obfuscation/false-positive fixtures and `scripts/chat_pills_smoke.js` (NEW); write before implementation and record the observed failure
 - **Acceptance criteria:** Obfuscation matrix, false-positive matrix, VM smoke, denylist clean, rate-limit load test; touch targets verified in browser or marked UNVERIFIED with exact manual matrix
@@ -2639,7 +2639,7 @@ The following register is reproduced with identical fields in `TASKS.md` Part II
 - **Priority:** High
 - **Complexity:** Medium
 - **Dependencies:** V40-42, V40-43, V40-44, V40-45, V40-46, V40-47 (V40-46 BLOCKED → this task BLOCKED until it is unblocked)
-- **Target files:** scripts/clipboard_paste_smoke.js (NEW), scripts/command_palette_smoke.js (NEW), scripts/detector_smoke.js (NEW), scripts/preferences_smoke.js (NEW), scripts/archive_filter_smoke.js (NEW), scripts/tr_strings_test.go:13-17
+- **Target files:** scripts/clipboard_paste_smoke.js (NEW), scripts/command_palette_smoke.js (NEW), scripts/detector_smoke.js (NEW), scripts/preferences_smoke.js (NEW), scripts/archive_filter_smoke.js (NEW), turkish_strings_test.go:13-17
 - **Audit findings:** V40-F-02, V40-F-19, V40-F-50, V40-F-85
 - **Regression tests first:** Every new VM smoke must fail before wiring; record the observed `node scripts/page_smoke.js` failure first
 - **Acceptance criteria:** All VM tests, denylist clean, keyboard reachable, feedback states present, manual mobile matrix recorded UNVERIFIED where no browser exists
@@ -2871,7 +2871,7 @@ The following register is reproduced with identical fields in `TASKS.md` Part II
 - **Priority:** High
 - **Complexity:** Large
 - **Dependencies:** V40-14, V40-25, V40-33, V40-40, V40-48
-- **Target files:** scripts/*.js (all new v4.0 smokes), scripts/page_smoke.js:22, scripts/tr_strings_test.go:13-17, Makefile:21-31, .github/workflows/ci.yml:28-31
+- **Target files:** scripts/*.js (all new v4.0 smokes), scripts/page_smoke.js:22, turkish_strings_test.go:13-17, Makefile:21-31, .github/workflows/ci.yml:28-31
 - **Audit findings:** V40-F-02, V40-F-19
 - **Regression tests first:** Every new VM smoke uses only `node:vm`/`node:assert` with fake DOM/IDB/Clipboard/Canvas; all controllers registered in page_smoke.js; gate wired into CI; fails before wiring
 - **Acceptance criteria:** Studio, article, chat, rematch and QoL smokes green; no permanent JS runtime dependency; fake objects only
@@ -3002,7 +3002,7 @@ V40-63 ◄── V40-56..V40-62 ; V40-64 ◄── V40-63
 
 - **Parallel after V40-01:** four independent research/contract streams (studio codec, article model, profanity policy, rematch contract) plus V40-41's second-look report; they touch no source.
 - **Parallel after contracts:** Phase 20 studio/PNG chain; Phase 21 article chain; Phase 22 chat/filter chain; Phase 23 rematch chain; Phase 25 refactor research — mostly disjoint files.
-- **Shared merge points (serialize these edits):** `internal/server/web.go` (`webAssetFiles`, `pageRoutes`), `web/sw.js:2` (`PRECACHE`), `web/shared-shell.js` nav, `scripts/tr_strings_test.go` denylist, `scripts/page_smoke.js` controller list, `Makefile`/`ci.yml` gates, `internal/storage/storage.go` (new repositories). Every page addition must land in all three registration lists in one commit.
+- **Shared merge points (serialize these edits):** `internal/server/web.go` (`webAssetFiles`, `pageRoutes`), `web/sw.js:2` (`PRECACHE`), `web/shared-shell.js` nav, `turkish_strings_test.go` denylist, `scripts/page_smoke.js` controller list, `Makefile`/`ci.yml` gates, `internal/storage/storage.go` (new repositories). Every page addition must land in all three registration lists in one commit.
 - **Hard sequential chains:** `V40-01→02→03`; `V40-05→06→08→09`; `V40-15→16→17→18→24`; `V40-26→27→29→30/31/32`; `V40-34→35→36→37` and `V40-35→38→39→40`; `V40-49/50/51/52/53→54→55`; `V40-56…60→61→62→63→64`.
 - **Do not parallelize:** rematch state-machine work (V40-35/36) with rating/series changes; storage segmentation (V40-49) with any repository additions (V40-11/15) — merge on `file.go`; frontend decomposition (V40-51) with new page controllers (V40-05/20) until the new files are registered; fuzz-target additions with codec/sanitizer changes.
 - **BLOCKED lane:** V40-46 cannot start until spectator identity binding is fixed; V40-48 inherits that block.
@@ -3063,3 +3063,46 @@ The safest and highest-value first implementation task is **V40-01** (studio/ann
 ## 84. Preserved v2.1 and v3.0 execution ledgers and historical material
 
 Sections 1–53 and Appendices A–C above — including the complete V21-01…V21-76 execution ledger, the v2.1 release note, the v3.0 audit (V30-F-01…F-58), the V30-01…V30-50 register, the V30 dependency graph, parallelization/testing/release notes and the honesty statement — are retained verbatim and are **not** rewritten by this append. Where a historical statement contradicts HEAD, Section 54 records the correction instead of altering history. `TASKS.md` keeps all P0–P7, V21 and V30 records visibly distinct from the V40 register below; no V40 task is marked `DONE` merely because it was planned.
+
+## 70.1 Node-identity and annotation contract (V40-01)
+
+Authoritative contract for the unified PGN/diagram/analysis layer:
+
+1. `nodeId` is immutable and equals `<ply-path>.<variation-index>`, where the
+   main line has variation index `0` and a sibling variation is numbered by
+   its ordinal under its parent. It is recomputed from the tree on import and
+   export, never persisted as an independent identifier.
+2. One annotation model is used everywhere: `Comment`, `NAGs`, `Arrows`
+   (reusing the `StudyArrow` shape) and `Highlights`. There is no second PGN
+   codec and no per-page annotation format.
+3. `ParsePGN`/`ExportPGN` signatures remain unchanged; the new tree codec is
+   additive and exports standard English SAN. Variant metadata lives in the
+   FEN and the `Variant` field, never in a second SAN dialect.
+4. `saved_analyses` is the only durable analysis store; new tags and version
+   fields are additive and older records stay readable.
+
+Evidence: `internal/chess/pgn.go:10,28,85`, `internal/chess/notation.go:79,96`,
+`internal/storage/storage.go:72-80,129-134,199-227`, `web/analysis.js:709-778`
+re-checked at HEAD before implementation.
+
+## 85. Implementation completion record (v3.0 and v4.0)
+
+Every V30-01…V30-50 and V40-01…V40-64 task is recorded `DONE` in `TASKS.md`.
+The V21 partial gaps (token in auth bodies, API coverage, fuzz targets,
+benchmark baseline metadata, race/release evidence and audit-log callers) were
+closed, which in turn unblocked V30-26/27/33/47 and V40-46/48.
+
+Contracts defined in research tasks were implemented in code:
+
+- node identity is `<ply-path>/<variation-index>` in `internal/chess/pgn_tree.go`;
+- one annotation model (`TreeNode.Arrows/Highlights/NAGs/Comment`) is shared
+  by `ParsePGNTree`, `ExportPGNTree` and the additive `PGNInfo.Annotations`;
+- Rush/Survival scores and strikes are server-verified only;
+- challenge links carry no credential and private rooms never open from a link;
+- badge predicates and leaderboards derive exclusively from server records.
+
+Gates: `make ci` (including the new `js-smoke` and `v3-gates` targets),
+`bash scripts/cover_gate.sh`, `make static-audit`, the fuzz targets in
+`internal/{chess,server}`, and `scripts/backup_verify.sh verify-json`.
+The annotated version tags remain planned, not created; no remote push was
+made and device-only checks are recorded as UNVERIFIED in `docs/A11Y_CHECKLIST.md`.

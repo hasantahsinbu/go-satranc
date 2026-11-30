@@ -7,7 +7,8 @@
   const VARIANT_TR={standard:'Standart',chess960:'Chess960',threecheck:'Üç Şah',koth:'KOTH (Tepe Kralı)',atomic:'Atomik'};
   let currentUser=null, ratings=[], analytics=null, authGeneration=0;
   const account=window.GSAccount={
-    token:()=>safeStorageGet(TOKEN_KEY)||'',
+    // V21-22: the session credential lives only in an HttpOnly cookie.
+    token:()=>'',
     user:()=>currentUser,
     authenticated:()=>!!currentUser,
     ratings:()=>ratings.slice(),
@@ -50,6 +51,11 @@
       lobby.textContent=r?(currentUser.username+' · '+r.variant+' '+r.rating):'';
     }
     if(GS&&GS.updateAccountBadge) GS.updateAccountBadge(currentUser);
+    // V30-31: social cache is keyed by the active account and cleared on swap.
+    try{
+      const social=window.GSCore&&window.GSCore.storage&&window.GSCore.storage.social;
+      if(social&&social.scope) social.scope(currentUser?currentUser.id:'guest');
+    }catch(e){}
     const bottom=$('accountRatingBottom');
     if(bottom){
       const r=account.ratingFor(activeVariant());
@@ -71,9 +77,8 @@
   }
   async function loadRatings(gen){
     ratings=[];
-    if(!account.token()) return;
     try{
-      const d=await api('/api/ratings/me',{token:account.token()});
+      const d=await api('/api/ratings/me',{});
       if(gen!==undefined&&gen!==authGeneration) return;
       if(d&&d.ok&&d.ratings) ratings=d.ratings;
     }catch(e){ ratings=[]; }
@@ -117,8 +122,6 @@
   }
   async function refresh(){
     const gen=++authGeneration;
-    const token=account.token();
-    if(!token){ clearClientAuth(); return; }
     let fromMe=null;
     try{
       const r=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});
@@ -126,15 +129,7 @@
       if(state&&state.ok&&state.authenticated&&state.user) fromMe=state.user;
     }catch(e){}
     if(gen!==authGeneration) return;
-    if(fromMe){
-      currentUser=fromMe;
-    }else{
-      try{
-        const d=await api('/api/auth/me',{token:token});
-        if(d&&d.ok&&d.user){ currentUser=d.user; }
-        else{ currentUser=null; safeStorageRemove(TOKEN_KEY); }
-      }catch(e){ currentUser=null; }
-    }
+    currentUser=fromMe||null;
     if(currentUser){ await loadRatings(gen); await loadAnalytics(gen); } else { ratings=[]; analytics=null; }
     if(gen!==authGeneration) return;
     render();
@@ -149,11 +144,8 @@
         ?{username:req.username,password:req.password,email:req.email}
         :{username:req.username,password:req.password});
       accept(d,data=>{
-        if(!data.token) return;
-        safeStorageSet(TOKEN_KEY,data.token);
         currentUser=data.user||null;
-        loadRatings(gen).then(()=>{ if(gen!==authGeneration) return; render(); notifyAccountChanged(); });
-        render(); notifyAccountChanged();
+        refresh();
         const pw=$('accountPassword'); if(pw) pw.value='';
         toast(path.indexOf('register')>=0?'Hesap oluşturuldu':'Giriş yapıldı');
       });
@@ -175,7 +167,7 @@
     }catch(err){
       // Already signed out locally; the server may be unreachable.
     }finally{
-      if(currentUser||account.token()) clearClientAuth();
+      if(currentUser) clearClientAuth();
       try{
         if(typeof BroadcastChannel!=='undefined'){
           const ch=new BroadcastChannel('go-satranc-auth');
