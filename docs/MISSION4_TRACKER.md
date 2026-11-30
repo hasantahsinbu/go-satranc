@@ -56,5 +56,5 @@ Baseline findings (PHASE 0):
 
 | ID | Description | Priority | Status | Dependencies | Files | Validation | Result |
 |----|-------------|----------|--------|--------------|-------|------------|--------|
-| M4-07 | Run five mandatory final commands (23.5) and record exact results | P0 | NOT STARTED | all | `docs/MISSION4_REPORT.md` | 5 commands in 23.5 | pending |
-| M4-08 | Produce final engineering report (§21) | P1 | NOT STARTED | M4-07 | `docs/MISSION4_REPORT.md` | review | pending |
+| M4-07 | Run five mandatory final commands (23.5) and record exact results | P0 | VERIFIED | all | `docs/MISSION4_REPORT.md` | 5 commands in 23.5 | 4 PASS / 1 environment-limited race build; exact statuses in report §verification table |
+| M4-08 | Produce final engineering report (§21) | P1 | VERIFIED | M4-07 | `docs/MISSION4_REPORT.md` | review | PASS; 23 sections + verification table |
