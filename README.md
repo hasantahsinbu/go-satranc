@@ -33,6 +33,29 @@ A standard-library-only Go chess platform with an independently written engine, 
 
 All state is in memory during runtime; durable state is written through `internal/storage`. The binary embeds `web/*`, so no separate asset server is needed.
 
+## Difficulty and live configuration
+
+Games use ten selectable difficulty levels (`1` easiest … `10` strongest). Each
+level is a complete engine profile (search depth, wall-clock cap, opening-book
+plies, root-score noise and move-selection policy); the exact targets are in
+`docs/MISSION4_REPORT.md`. Legacy names (`easy`, `medium`, `hard`) and the six
+bot personalities remain valid difficulty tokens.
+
+Active games accept a live, no-reload configuration change:
+
+```
+PATCH /api/game/{id}/difficulty
+Content-Type: application/json
+
+{"difficulty":"7"}          # or {"level":7}
+```
+
+Success returns `200` with `{ok, gameId, difficulty, name, depth, timeBudgetMs,
+targetElo, state}`. Invalid values return `400`; unknown games return `404`.
+The board, move history and clocks are untouched; any search already running is
+cancelled and invalidated before the new profile takes effect. Spectating the
+public-game lobby is restricted to authenticated registered accounts.
+
 ## Build
 
 Requirements: Go 1.22+ and Node.js (only for syntax checks). No Go module dependencies are used.

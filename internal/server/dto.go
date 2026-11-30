@@ -204,6 +204,27 @@ type LobbyResponse struct {
 	Rooms []LobbyRoom `json:"rooms"`
 }
 
+// DifficultyRequest is the PATCH /api/game/{id}/difficulty contract. Exactly
+// one of difficulty (string token) or level (1..10) is required.
+type DifficultyRequest struct {
+	Difficulty string `json:"difficulty,omitempty"`
+	Level      int    `json:"level,omitempty"`
+}
+
+// DifficultyResponse confirms the applied engine configuration and returns a
+// fresh game state so the UI can synchronise without a page reload.
+type DifficultyResponse struct {
+	OK           bool       `json:"ok"`
+	GameID       string     `json:"gameId"`
+	Difficulty   string     `json:"difficulty"`
+	Name         string     `json:"name"`
+	Depth        int        `json:"depth"`
+	TimeBudgetMS int64      `json:"timeBudgetMs"`
+	TargetElo    int        `json:"targetElo,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	State        *GameState `json:"state,omitempty"`
+}
+
 type SpectateResponse struct {
 	OK          bool       `json:"ok"`
 	RoomID      string     `json:"roomId"`
@@ -297,24 +318,24 @@ type ArenaPairingJSON struct {
 }
 
 type ArenaStateJSON struct {
-	ID           string             `json:"id"`
-	Code         string             `json:"code"`
-	Name         string             `json:"name"`
-	DurationMin  int                `json:"durationMinutes"`
-	EndsAt       int64              `json:"endsAt"`
-	Variant      string             `json:"variant"`
-	Status       string             `json:"status"`
-	Players      []ArenaPlayerJSON  `json:"players"`
-	Pairings     []ArenaPairingJSON `json:"pairings"`
-	Leaderboard  []ArenaPlayerJSON  `json:"leaderboard"`
-	InviteURL    string             `json:"inviteUrl,omitempty"`
-	Format       string             `json:"format,omitempty"`
-	SonnebornBerger map[string]float64 `json:"sonnebornBerger,omitempty"`
-	Buchholz        map[string]int     `json:"buchholz,omitempty"`
+	ID              string                       `json:"id"`
+	Code            string                       `json:"code"`
+	Name            string                       `json:"name"`
+	DurationMin     int                          `json:"durationMinutes"`
+	EndsAt          int64                        `json:"endsAt"`
+	Variant         string                       `json:"variant"`
+	Status          string                       `json:"status"`
+	Players         []ArenaPlayerJSON            `json:"players"`
+	Pairings        []ArenaPairingJSON           `json:"pairings"`
+	Leaderboard     []ArenaPlayerJSON            `json:"leaderboard"`
+	InviteURL       string                       `json:"inviteUrl,omitempty"`
+	Format          string                       `json:"format,omitempty"`
+	SonnebornBerger map[string]float64           `json:"sonnebornBerger,omitempty"`
+	Buchholz        map[string]int               `json:"buchholz,omitempty"`
 	Crosstable      map[string]map[string]string `json:"crosstable,omitempty"`
 	Forfeits        []ArenaForfeit               `json:"forfeits,omitempty"`
-	AllowBerserk bool               `json:"allowBerserk,omitempty"`
-	HasPassword  bool               `json:"hasPassword,omitempty"`
+	AllowBerserk    bool                         `json:"allowBerserk,omitempty"`
+	HasPassword     bool                         `json:"hasPassword,omitempty"`
 	// HostID and the host key are deliberately absent from public state.
 	HostID      string `json:"-"`
 	BaseSeconds int    `json:"baseSeconds,omitempty"`
@@ -661,9 +682,9 @@ func colorName(c chess.Color) string {
 // deliberately contain no trusted score or strike fields; any client fields
 // with those names are ignored by the handlers.
 type RushStartRequest struct {
-	Mode        string `json:"mode"`
-	DurationSec int    `json:"durationSec"`
-	ClientID    string `json:"clientId,omitempty"`
+	Mode         string `json:"mode"`
+	DurationSec  int    `json:"durationSec"`
+	ClientID     string `json:"clientId,omitempty"`
 	SessionToken string `json:"sessionToken,omitempty"`
 }
 
@@ -678,30 +699,30 @@ type RushEventRequest struct {
 	Promo     string `json:"promo,omitempty"`
 	// Untrusted fields retained for backwards compatibility with clients
 	// that still send them; they are never read by the server.
-	ClientScore   int `json:"score,omitempty"`
-	ClientStrikes int `json:"strikes,omitempty"`
+	ClientScore   int   `json:"score,omitempty"`
+	ClientStrikes int   `json:"strikes,omitempty"`
 	ClientTime    int64 `json:"timestamp,omitempty"`
 }
 
 type RushFinishRequest struct {
-	SessionID string `json:"sessionId"`
-	ClientScore int `json:"score,omitempty"`
-	ClientStrikes int `json:"strikes,omitempty"`
-	ClientTime int64 `json:"timestamp,omitempty"`
+	SessionID     string `json:"sessionId"`
+	ClientScore   int    `json:"score,omitempty"`
+	ClientStrikes int    `json:"strikes,omitempty"`
+	ClientTime    int64  `json:"timestamp,omitempty"`
 }
 
 type RushResponse struct {
-	OK          bool                   `json:"ok"`
-	Error       string                 `json:"error,omitempty"`
-	SessionID   string                 `json:"sessionId,omitempty"`
-	Mode        string                 `json:"mode,omitempty"`
-	DurationSec int                    `json:"durationSec,omitempty"`
-	StartedAt   string                 `json:"startedAt,omitempty"`
-	EndedAt     string                 `json:"endedAt,omitempty"`
-	Status      string                 `json:"status,omitempty"`
-	Score       int                    `json:"score"`
-	Strikes     int                    `json:"strikes"`
-	Best        int                    `json:"best,omitempty"`
-	RemainingSec int                   `json:"remainingSec,omitempty"`
-	Session     *storage.RushSession   `json:"session,omitempty"`
+	OK           bool                 `json:"ok"`
+	Error        string               `json:"error,omitempty"`
+	SessionID    string               `json:"sessionId,omitempty"`
+	Mode         string               `json:"mode,omitempty"`
+	DurationSec  int                  `json:"durationSec,omitempty"`
+	StartedAt    string               `json:"startedAt,omitempty"`
+	EndedAt      string               `json:"endedAt,omitempty"`
+	Status       string               `json:"status,omitempty"`
+	Score        int                  `json:"score"`
+	Strikes      int                  `json:"strikes"`
+	Best         int                  `json:"best,omitempty"`
+	RemainingSec int                  `json:"remainingSec,omitempty"`
+	Session      *storage.RushSession `json:"session,omitempty"`
 }

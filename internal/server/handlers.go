@@ -126,6 +126,8 @@ func APIHandler(mgr *Manager) http.Handler {
 		switch {
 		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:
 			handleNewGame(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/difficulty") && r.Method == http.MethodPatch:
+			handleSetDifficulty(w, r, mgr)
 		case r.URL.Path == "/api/move" && r.Method == http.MethodPost:
 			handleMove(w, r, mgr)
 		case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
