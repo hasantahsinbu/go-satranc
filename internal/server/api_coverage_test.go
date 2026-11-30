@@ -78,7 +78,7 @@ var apiRouteCases = []apiRouteCase{
 	{"POST /api/room/signal", "handleRoomSignal(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
 	{"POST /api/rooms/{id}/leave", "handleRoomLeave(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
 	{"GET /api/room/state", "handleRoomState(w, r, mgr)", "TestRoomPingSignalStateLeaveEndpoints"},
-	{"GET /api/rooms", "handleLobbyList(w, mgr)", "TestLobbyListsPublicRoomsOnly"},
+	{"GET /api/rooms", "handleLobbyList(w, r, mgr)", "TestLobbyListsPublicRoomsOnly"},
 	{"POST /api/rooms/{id}/spectate", "handleSpectate(w, r, mgr)", "TestSpectatorIsReadOnlyAndCleanedUp"},
 	{"POST /api/rooms/{id}/chat", "handleChat(w, r, mgr)", "TestChatSuccessResponseHasNoEmptyFields"},
 	{"POST /api/rooms/{id}/gift-time", "handleGiftTime(w, r, mgr)", "TestGiftTimeRequiresActiveRoom"},

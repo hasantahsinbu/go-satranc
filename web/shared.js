@@ -2903,7 +2903,7 @@
     try{
       const d=await api('/api/rooms');
       const host=$('lobbyList');
-      if(!d.ok||!d.rooms){ host.textContent='Lobby unavailable'; return; }
+      if(!d.ok||!d.rooms){ host.textContent=d.error||'Lobby unavailable'; return; }
       if(!d.rooms.length){ host.textContent='No public tables yet'; return; }
       host.innerHTML='';
       d.rooms.forEach(room=>{

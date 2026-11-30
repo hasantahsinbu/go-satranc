@@ -384,7 +384,7 @@ func APIHandler(mgr *Manager) http.Handler {
 		case r.URL.Path == "/api/room/state" && r.Method == http.MethodGet:
 			handleRoomState(w, r, mgr)
 		case r.URL.Path == "/api/rooms" && r.Method == http.MethodGet:
-			handleLobbyList(w, mgr)
+			handleLobbyList(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/spectate") && r.Method == http.MethodPost:
 			handleSpectate(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/chat") && r.Method == http.MethodPost:

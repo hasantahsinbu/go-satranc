@@ -3,6 +3,10 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -182,6 +186,47 @@ func IdentityFromToken(sm *SessionManager, token string) string {
 		return sess.UserID
 	}
 	return sess.GuestID
+}
+
+// AuthenticatedUserID returns the registered-user identity of an authenticated
+// request. Spectating is restricted to registered accounts: guest sessions,
+// expired tokens and forged credentials all return the empty string. The
+// explicit token may come from a JSON body or a query parameter; the HttpOnly
+// cookie is always accepted as the fallback.
+func AuthenticatedUserID(mgr *Manager, r *http.Request, explicit string) string {
+	if mgr == nil || r == nil {
+		return ""
+	}
+	sm := mgr.Sessions()
+	if sm == nil {
+		return ""
+	}
+	sess, ok := sm.Validate(requestToken(r, explicit))
+	if !ok || sess.UserID == "" {
+		return ""
+	}
+	return sess.UserID
+}
+
+// spectatorToken collects a session credential passed alongside a spectator
+// request from the query string or a small JSON body, without rejecting an
+// empty body (cookie-only clients send none).
+func spectatorToken(r *http.Request) string {
+	if token := strings.TrimSpace(r.URL.Query().Get("sessionToken")); token != "" {
+		return token
+	}
+	var body struct {
+		SessionToken string `json:"sessionToken"`
+		Token        string `json:"token"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, MaxRequestBodySize))
+	if err := dec.Decode(&body); err != nil {
+		return ""
+	}
+	if body.SessionToken != "" {
+		return body.SessionToken
+	}
+	return body.Token
 }
 
 // HostIDForSession is a stable identifier for the host seat.

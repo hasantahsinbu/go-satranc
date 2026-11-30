@@ -91,9 +91,14 @@ func TestAblyTokenCapabilitiesAreScoped(t *testing.T) {
 		t.Fatalf("ttl = %v, want <= 300000", body["ttl"])
 	}
 
+	userToken := issueHostSession(t, mgr, "spectator-user")
 	status, body = getToken("spectatorId=spec-1&roomId=" + room.RoomID)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("anonymous spectator token = %d %v, want 401", status, body)
+	}
+	status, body = getToken("spectatorId=spec-1&roomId=" + room.RoomID + "&sessionToken=" + userToken)
 	if status != http.StatusOK {
-		t.Fatalf("spectator token = %d %v", status, body)
+		t.Fatalf("authenticated spectator token = %d %v", status, body)
 	}
 	cap, _ = body["capability"].(string)
 	if want := `{"room:` + room.RoomID + `":["subscribe"]}`; cap != want {

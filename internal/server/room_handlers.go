@@ -37,6 +37,10 @@ func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	spectatorID := strings.TrimSpace(r.URL.Query().Get("spectatorId"))
 	role, clientID := "player", ""
 	if spectatorID != "" {
+		if AuthenticatedUserID(mgr, r, r.URL.Query().Get("sessionToken")) == "" {
+			writeJSON(w, http.StatusUnauthorized, APIError{Error: "authentication required to spectate"})
+			return
+		}
 		role, clientID = "spectator", spectatorID
 	} else {
 		credential := strings.TrimSpace(r.URL.Query().Get("clientId"))
@@ -79,11 +83,24 @@ func filteredSSEData(name string, payload any, viewerID string, spectator bool) 
 }
 
 // requireSSEViewer enforces private-room subscription auth.
-func requireSSEViewer(w http.ResponseWriter, mgr *Manager, roomID, viewerID, spectatorID string) bool {
+func requireSSEViewer(w http.ResponseWriter, r *http.Request, mgr *Manager, roomID, viewerID, spectatorID string) bool {
 	room, ok := mgr.Rooms().Get(roomID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, RoomResponse{Error: "room not found"})
 		return false
+	}
+	// A spectator must be an authenticated registered user even for a public
+	// room. The spectator id is a capability, not an identity: possession of it
+	// alone can never authorise a subscription.
+	if spectatorID != "" {
+		if !mgr.Rooms().IsSpectator(roomID, spectatorID) {
+			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "spectator session not registered"})
+			return false
+		}
+		if AuthenticatedUserID(mgr, r, r.URL.Query().Get("sessionToken")) == "" {
+			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "authentication required to spectate"})
+			return false
+		}
 	}
 	room.mu.Lock()
 	public := room.IsPublic
@@ -344,7 +361,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	clientID := r.URL.Query().Get("clientId")
 	spectatorID := r.URL.Query().Get("spectatorId")
-	if !requireSSEViewer(w, mgr, roomID, clientID, spectatorID) {
+	if !requireSSEViewer(w, r, mgr, roomID, clientID, spectatorID) {
 		return
 	}
 	flusher, ok := w.(http.Flusher)
@@ -409,7 +426,7 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		http.Error(w, "room not found", http.StatusNotFound)
 		return
 	}
-	if !requireSSEViewer(w, mgr, roomID, clientID, spectatorID) {
+	if !requireSSEViewer(w, r, mgr, roomID, clientID, spectatorID) {
 		return
 	}
 	flusher, ok := w.(http.Flusher)
