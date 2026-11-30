@@ -34,11 +34,22 @@ func TestEvalEndpointReturnsDeepEvaluation(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	var result EvalResponse
 	for time.Now().Before(deadline) {
-		getJSON(t, h, "/api/eval?gameId="+game.ID, &result)
-		if result.Deep && !result.Evaluation.Pending {
-			break
+		// /api/eval is a strict-rate-limit endpoint (30 requests/minute), so
+		// polling every 40ms made this test fail with 429 under load. Stay
+		// below the limit and treat a 429 as "not ready yet".
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/eval?gameId="+game.ID, nil))
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Deep && !result.Evaluation.Pending {
+				break
+			}
+		} else if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("GET /api/eval: status %d: %s", rec.Code, rec.Body.String())
 		}
-		time.Sleep(40 * time.Millisecond)
+		time.Sleep(2100 * time.Millisecond)
 	}
 	if !result.OK || !result.Deep || result.FEN == "" || result.Evaluation.Depth == 0 {
 		t.Fatalf("deep evaluation never arrived: %+v", result)

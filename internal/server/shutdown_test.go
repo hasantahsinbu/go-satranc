@@ -51,8 +51,11 @@ func TestShutdownEvaluator(t *testing.T) {
 func TestShutdownLateCallbacks(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
+	// Start from a complex position at the slowest level so the search is
+	// still provably in flight when it is cancelled. A mate-in-one at "hard"
+	// could finish before the cancellation and made this test load-sensitive.
 	created := postJSON(t, h, "/api/new",
-		`{"fen":"4k3/8/8/8/8/8/8/R3K3 w - - 0 1","variant":"standard","timeControl":"3+0","baseSeconds":180,"side":"black","difficulty":"hard"}`)
+		`{"fen":"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3","variant":"threecheck","timeControl":"3+0","baseSeconds":180,"side":"black","difficulty":"10"}`)
 	var game GameResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())

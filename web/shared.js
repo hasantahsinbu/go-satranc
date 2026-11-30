@@ -280,7 +280,7 @@
         {clientId:credential,text:text||'',emoji:emoji||''});
       if(d&&d.error){ toast(d.error); return; }
       if(d&&d.ok) appendChatMessage(d);
-    }catch(e){}
+    }catch(e){ toast(e&&e.message?e.message:'Mesaj gönderilemedi'); }
   }
   function fmt(ms){
     if(!isFinite(ms)||ms<0) ms=0;
@@ -322,6 +322,18 @@
       throw new Error('Request failed ('+r.status+')');
     }
     return data;
+  }
+  // In-flight locking: rapid repeated clicks cannot start duplicate requests.
+  // The button is always restored, including on failure, and stays accessible
+  // to assistive technology through aria-busy.
+  const inFlight=new Set();
+  async function guardedButton(el,task){
+    if(!el||el.disabled||inFlight.has(el)) return;
+    inFlight.add(el);
+    el.disabled=true; el.setAttribute('aria-busy','true');
+    try{ return await task(); }
+    catch(err){ toast(err&&err.message?err.message:'İşlem başarısız oldu'); }
+    finally{ inFlight.delete(el); el.disabled=false; el.removeAttribute('aria-busy'); }
   }
   function renderOpeningBadge(sv){
     const badge=$('openingBadge');
@@ -2920,7 +2932,7 @@
         join.onclick=()=>autoJoinRoom(room.id);
         const watch=document.createElement('button');
         watch.className='secondary small'; watch.textContent='Watch';
-        watch.onclick=()=>watchRoom(room.id);
+        watch.onclick=()=>guardedButton(watch,()=>watchRoom(room.id));
         row.append(info,join,watch); host.appendChild(row);
       });
     }catch(e){ $('lobbyList').textContent='Lobby unavailable'; }
@@ -3035,7 +3047,7 @@
   on('timeControl', 'change',()=>{
     $('customTimeRow').hidden=$('timeControl').value!=='custom';
   });
-  on('startBtn', 'click',()=>startGame(false));
+  on('startBtn', 'click',()=>guardedButton($('startBtn'),()=>startGame(false)));
   on('puzzleBtn', 'click',async()=>{
     try{
       const r=await fetch('/puzzles.json');
@@ -3301,13 +3313,14 @@
   document.querySelectorAll('[data-emoji]').forEach(b=>b.addEventListener('click',()=>sendReaction(b.getAttribute('data-emoji'))));
   document.querySelectorAll('[data-chat]').forEach(b=>b.addEventListener('click',()=>{
     const v=b.getAttribute('data-chat')||'';
-    if(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(v)) sendChat('',v);
-    else sendChat(v,'');
+    guardedButton($('chatSendBtn'),()=>/^[\p{Emoji_Presentation}\p{Extended_Pictographic}]+$/u.test(v)
+      ? sendChat('',v) : sendChat(v,''));
   }));
   on('chatSendBtn', 'click',()=>{
     const el=$('chatInput'); const text=el.value.trim();
     if(!text) return;
-    sendChat(text,''); el.value='';
+    guardedButton($('chatSendBtn'),()=>sendChat(text,''));
+    el.value='';
   });
   on('chatInput', 'keydown',e=>{
     if(e.key==='Enter'){ e.preventDefault(); $('chatSendBtn').click(); }
