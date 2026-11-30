@@ -18,7 +18,7 @@ var webAssetFiles = []string{
 	"lessons.html", "explorer.html", "leaderboard.html", "studio.html", "articles.html", "shared.css", "shared.js",
 	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "sw.js",
 	"board/render.js", "core/dom.js", "core/api.js",
-	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js",
+	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js", "core/difficulty.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
 	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js", "pages/account.js",
 	"pages/lessons.js", "pages/explorer.js", "pages/leaderboard.js", "pages/studio.js", "pages/articles.js", "pages/export.js",

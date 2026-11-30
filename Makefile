@@ -51,6 +51,7 @@ js-smoke:
 	@node scripts/archive_filter_smoke.js
 	@node scripts/qol_smoke.js
 	@node scripts/v40_journey_smoke.js
+	@node scripts/difficulty_smoke.js
 
 tuning:
 	CGO_ENABLED=0 $(GO) run ./cmd/match --games 1 --knobs LMRMinMove=2

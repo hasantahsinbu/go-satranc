@@ -29,7 +29,9 @@ func TestEvalEndpointReturnsDeepEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
+	// The deep-eval worker pool is shared with other tests in this package;
+	// allow enough headroom for a loaded CI runner (the old 3s cap flaked).
+	deadline := time.Now().Add(10 * time.Second)
 	var result EvalResponse
 	for time.Now().Before(deadline) {
 		getJSON(t, h, "/api/eval?gameId="+game.ID, &result)

@@ -308,6 +308,7 @@
    async function api(path,body,opts){
       const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
       opt.cache='no-store'; opt.credentials='same-origin';
+      if(opts&&opts.method) opt.method=opts.method;
       if(opts&&opts.signal) opt.signal=opts.signal;
       if(opts&&opts.cache) opt.cache=opts.cache;
      const r=await fetch(path,opt);
@@ -1050,10 +1051,12 @@
     const ob=$('openingBadge'); if(ob) ob.hidden=true;
     if(statusPill) statusPill.textContent='Yeni oyun';
     freezeClocks();
+    if(window.GSDifficulty) window.GSDifficulty.sync();
   }
   function showGame(){
     if(menuView) menuView.hidden=true;
     if(gameView) gameView.hidden=false;
+    if(window.GSDifficulty) window.GSDifficulty.sync();
   }
 
   // The countdown is a clearable interval. On any terminal transition we bake

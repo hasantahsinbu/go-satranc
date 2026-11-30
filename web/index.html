@@ -33,11 +33,24 @@
         <option value="black">Siyah</option>
         <option value="random">Rastgele</option>
       </select>
-      <label for="difficulty">Zorluk</label>
-      <select id="difficulty">
-        <option value="easy">Kolay</option>
-        <option value="medium" selected>Orta</option>
-        <option value="hard">Zor</option>
+      <label id="difficultyLabel">Zorluk</label>
+      <div class="difficulty-control">
+        <div class="difficulty-ends" aria-hidden="true"><span>Kolay</span><span>Uzman</span></div>
+        <div id="difficultySlider" class="difficulty-slider" role="slider" tabindex="0"
+             aria-labelledby="difficultyLabel" aria-valuemin="1" aria-valuemax="10" aria-valuenow="5"
+             aria-valuetext="Seviye 5">
+          <div class="difficulty-track" id="difficultyTrack" aria-hidden="true"></div>
+          <div class="difficulty-thumb" id="difficultyThumb" aria-hidden="true"></div>
+        </div>
+        <div id="difficultyReadout" class="difficulty-readout" aria-live="polite">Seviye 5</div>
+      </div>
+      <!-- Kept as the canonical value consumed by the existing game-creation
+           code; the slider updates this select synchronously. -->
+      <select id="difficulty" hidden aria-hidden="true" tabindex="-1">
+        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+        <option value="4">4</option><option value="5" selected>5</option><option value="6">6</option>
+        <option value="7">7</option><option value="8">8</option><option value="9">9</option>
+        <option value="10">10</option>
       </select>
       <label for="variant">Variant</label>
       <select id="variant">
@@ -136,6 +149,16 @@
     <div id="puzzlePrompt" class="outcome-strip" aria-live="polite" hidden><span id="puzzlePromptText">En iyi hamleyi bul</span></div>
     <div class="board-dock">
       <div id="outcomeStrip" class="outcome-strip" aria-live="polite"><span id="outcomeText">White to move</span></div>
+      <div id="liveDifficultyWrap" class="live-difficulty" hidden>
+        <label id="liveDifficultyLabel">Yapay zekâ zorluğu</label>
+        <div id="liveDifficultySlider" class="difficulty-slider compact" role="slider" tabindex="0"
+             aria-labelledby="liveDifficultyLabel" aria-valuemin="1" aria-valuemax="10" aria-valuenow="5"
+             aria-valuetext="Seviye 5">
+          <div class="difficulty-track" id="liveDifficultyTrack" aria-hidden="true"></div>
+          <div class="difficulty-thumb" id="liveDifficultyThumb" aria-hidden="true"></div>
+        </div>
+        <div id="liveDifficultyReadout" class="difficulty-readout" aria-live="polite">Seviye 5</div>
+      </div>
       <div class="action-dock">
         <div id="inGameControls" class="action-row active">
           <button id="resignBtn" class="secondary">Pes et</button>
@@ -254,6 +277,7 @@
 <script src="/core/api.js"></script>
 <script src="/core/storage.js"></script>
 <script src="/core/events.js"></script>
+    <script src="/core/difficulty.js"></script>
 <script src="/core/notifier.js"></script>
 <script src="/core/timers.js"></script>
 <script src="/board/render.js"></script>
