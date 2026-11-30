@@ -171,6 +171,26 @@ func (m *RoomManager) GiftTime(roomID, clientID string) error {
 	return nil
 }
 
+// requireChatViewer authorises seated players by seat credential and
+// spectators by their registered spectator capability plus an authenticated
+// registered account. A spectator id alone is never enough to post.
+func requireChatViewer(mgr *Manager, r *http.Request, roomID, clientID, token string) error {
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
+		return errors.New("room not found")
+	}
+	room.mu.Lock()
+	_, watching := room.Spectators[clientID]
+	room.mu.Unlock()
+	if !watching {
+		return requireRoomCredential(mgr, roomID, clientID, token)
+	}
+	if AuthenticatedUserID(mgr, r, token) == "" {
+		return ErrSeatAuth
+	}
+	return nil
+}
+
 func handleChat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	roomID := extractRoomID(r.URL.Path, "/chat")
 	var req ChatRequest
@@ -178,7 +198,7 @@ func handleChat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ChatBroadcast{Error: "invalid JSON"})
 		return
 	}
-	if err := requireRoomCredential(mgr, roomID, req.ClientID, req.SessionToken); err != nil {
+	if err := requireChatViewer(mgr, r, roomID, req.ClientID, req.SessionToken); err != nil {
 		writeJSON(w, http.StatusForbidden, ChatBroadcast{Error: err.Error()})
 		return
 	}
