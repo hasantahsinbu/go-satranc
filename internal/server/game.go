@@ -444,6 +444,17 @@ func legalAIMove(pos *chess.Position, mv chess.Move) (chess.Move, bool) {
 	return moves[0], true
 }
 
+// bookAllowed enforces the level's opening-book plies. A negative BookPlies
+// disables the book entirely (level 1); zero keeps the legacy unlimited
+// behaviour for named profiles; a positive value caps the book to that many
+// plies so weaker levels must find their own moves sooner.
+func bookAllowed(level ai.Level, ply int) bool {
+	if level.BookPlies < 0 {
+		return false
+	}
+	return level.BookPlies == 0 || ply < level.BookPlies
+}
+
 // maybeStartAI plays a book move instantly or spawns the engine search on a
 // cloned position. The caller must hold g.mu.
 func (g *Game) maybeStartAI() {
@@ -456,19 +467,21 @@ func (g *Game) maybeStartAI() {
 	for hash, count := range g.hashes {
 		history[hash] = count
 	}
-	if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
-		if valid, legal := legalAIMove(&posCopy, mv); legal {
-			g.opening = info
-			g.applyMove(valid)
-			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
-			return
+	if bookAllowed(level, len(g.san)) {
+		if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
+			if valid, legal := legalAIMove(&posCopy, mv); legal {
+				g.opening = info
+				g.applyMove(valid)
+				cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
+				return
+			}
 		}
-	}
-	if mv, ok := personalityBookMove(level, &posCopy, history); ok {
-		if valid, legal := legalAIMove(&posCopy, mv); legal {
-			g.applyMove(valid)
-			cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
-			return
+		if mv, ok := personalityBookMove(level, &posCopy, history); ok {
+			if valid, legal := legalAIMove(&posCopy, mv); legal {
+				g.applyMove(valid)
+				cacheEvaluation(g, g.pos.Hash, ai.EvaluatePosition(&g.pos))
+				return
+			}
 		}
 	}
 	gen := g.gen

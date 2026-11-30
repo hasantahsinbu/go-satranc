@@ -1,18 +1,138 @@
 package ai
 
 import (
+	"math"
 	"math/rand"
+	"sort"
+	"sync"
 	"time"
 
 	"go-satranc/internal/chess"
 )
 
-// searchRand is injectable so match runs are reproducible. Production uses a
-// fixed seed; callers that need variety may reseed explicitly.
-var searchRand = rand.New(rand.NewSource(1))
+// The engine's random source is shared by concurrent searches and must not be
+// used without synchronisation. All draws go through the helpers below; the
+// seed remains injectable so test runs are reproducible.
+var searchRNG = struct {
+	mu sync.Mutex
+	r  *rand.Rand
+}{r: rand.New(rand.NewSource(1))}
 
 // SetSearchSeed resets the engine's deterministic random source.
-func SetSearchSeed(seed int64) { searchRand = rand.New(rand.NewSource(seed)) }
+func SetSearchSeed(seed int64) {
+	searchRNG.mu.Lock()
+	searchRNG.r = rand.New(rand.NewSource(seed))
+	searchRNG.mu.Unlock()
+}
+
+func rngFloat64() float64 {
+	searchRNG.mu.Lock()
+	v := searchRNG.r.Float64()
+	searchRNG.mu.Unlock()
+	return v
+}
+
+func rngIntn(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	searchRNG.mu.Lock()
+	v := searchRNG.r.Intn(n)
+	searchRNG.mu.Unlock()
+	return v
+}
+
+// chooseRootMove applies a level's controlled inaccuracies to the engine's
+// final choice. It only ever selects from the legal move list, so randomness
+// cannot bypass chess rules. Scores come from the last fully searched depth.
+func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[chess.Move]int) chess.Move {
+	if len(moves) == 0 {
+		return best
+	}
+	if cfg.RandomLegalRate > 0 && rngFloat64() < cfg.RandomLegalRate {
+		return moves[rngIntn(len(moves))]
+	}
+	if cfg.NoiseCP <= 0 || cfg.SelectionMode == "" || len(scores) == 0 {
+		return best
+	}
+	type scored struct {
+		move  chess.Move
+		real  int
+		noisy int
+	}
+	candidates := make([]scored, 0, len(moves))
+	maxScore := -INF
+	for _, m := range moves {
+		s, ok := scores[m]
+		if !ok {
+			s = -INF
+		}
+		if s > maxScore {
+			maxScore = s
+		}
+		candidates = append(candidates, scored{move: m, real: s})
+	}
+	for i := range candidates {
+		candidates[i].noisy = candidates[i].real + rngIntn(2*cfg.NoiseCP+1) - cfg.NoiseCP
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].noisy != candidates[j].noisy {
+			return candidates[i].noisy > candidates[j].noisy
+		}
+		return candidates[i].real > candidates[j].real
+	})
+
+	pool := candidates
+	switch cfg.SelectionMode {
+	case SelectBounded:
+		bounded := make([]scored, 0, len(candidates))
+		for _, c := range candidates {
+			if c.real >= maxScore-cfg.AccuracyCap {
+				bounded = append(bounded, c)
+			}
+		}
+		if len(bounded) > 0 {
+			pool = bounded
+		}
+	case SelectTop3, SelectSoftmax3, SelectSoftmax2:
+		if cfg.SampleRate <= 0 || rngFloat64() >= cfg.SampleRate {
+			return pool[0].move
+		}
+		n := 2
+		if cfg.SelectionMode == SelectTop3 {
+			n = 3
+		}
+		if len(pool) > n {
+			pool = pool[:n]
+		}
+		if cfg.SelectionMode == SelectTop3 {
+			return pool[rngIntn(len(pool))].move
+		}
+		temperature := float64(cfg.NoiseCP)
+		if temperature < 8 {
+			temperature = 8
+		}
+		weights := make([]float64, len(pool))
+		total := 0.0
+		for i := range pool {
+			w := math.Exp(float64(pool[i].noisy-pool[0].noisy) / temperature)
+			weights[i], total = w, total+w
+		}
+		if total <= 0 {
+			return pool[0].move
+		}
+		pick := rngFloat64() * total
+		for i, w := range weights {
+			pick -= w
+			if pick <= 0 {
+				return pool[i].move
+			}
+		}
+		return pool[len(pool)-1].move
+	}
+	// Deterministic modes (best/bounded) prefer the highest noisy score.
+	return pool[0].move
+}
 
 // IterativeDeepening runs alpha-beta search one depth at a time, returning the
 // best move from the last fully completed iteration. It checks deadline and
@@ -72,6 +192,10 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	finishedDepth := 0
 	prevScore := bestScore
 	useAspiration := false
+	// Weak and medium levels need comparable scores for every root move so
+	// noise/selection can be applied without ever leaving the legal move list.
+	rootScores := make(map[chess.Move]int, len(moves))
+	exactRoot := cfg.ExactRootScores
 	const aspirationWindow = 50
 
 	searchRoot := func(ordered []chess.Move, depth, alpha, beta int) (chess.Move, int, bool, bool) {
@@ -84,7 +208,10 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 			u := chess.MakeMove(&root, m)
 			s.repeats[root.Hash]++
 			var score int
-			if i == 0 {
+			if exactRoot {
+				// Full window for every move: scores are exact and comparable.
+				score = -negamax(s, &root, depth-1, -INF, INF, 1, 0)
+			} else if i == 0 {
 				score = -negamax(s, &root, depth-1, -beta, -alpha, 1, 0)
 			} else {
 				score = -negamax(s, &root, depth-1, -alpha-1, -alpha, 1, 0)
@@ -96,6 +223,9 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 			chess.UnmakeMove(&root, m, u)
 			if s.stopped {
 				break
+			}
+			if exactRoot {
+				rootScores[m] = score
 			}
 			if score > curScore {
 				curScore, curBest = score, m
@@ -114,6 +244,7 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		if s.timeUp() {
 			break
 		}
+		clear(rootScores)
 		ordered := append([]chess.Move(nil), moves...)
 		for i, m := range ordered {
 			if m == best {
@@ -141,14 +272,20 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		}
 		best, bestScore, finishedDepth = curBest, curScore, depth
 		prevScore = bestScore
-		useAspiration = true
+		useAspiration = !exactRoot
 		if bestScore >= mateThreshold || time.Now().After(s.deadline) {
 			break
 		}
 	}
 
-	if cfg.Randomness > 0 && searchRand.Float64() < cfg.Randomness {
-		best = moves[searchRand.Intn(len(moves))]
+	// Preserve the legacy flat randomness knob for named profiles, then apply
+	// the calibrated ten-level selection on top. Both paths return a move from
+	// the legal list only.
+	if cfg.Randomness > 0 && rngFloat64() < cfg.Randomness {
+		best = moves[rngIntn(len(moves))]
+	}
+	if len(rootScores) == len(moves) {
+		best = chooseRootMove(cfg, moves, best, rootScores)
 	}
 	return SearchResult{Move: best, Score: bestScore, Depth: finishedDepth, Nodes: s.nodes}
 }
