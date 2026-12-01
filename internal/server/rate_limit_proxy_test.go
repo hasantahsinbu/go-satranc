@@ -31,6 +31,7 @@ func TestExtractClientIP(t *testing.T) {
 		{"real ip", "", "10.0.0.1:1234", map[string]string{"X-Real-IP": "192.0.2.44"}, "192.0.2.44"},
 		{"cf wins", "", "10.0.0.1:1234", map[string]string{"CF-Connecting-IP": "192.0.2.1", "X-Forwarded-For": "198.51.100.1"}, "192.0.2.1"},
 		{"trust disabled", "false", "192.0.2.10:1234", map[string]string{"CF-Connecting-IP": "198.51.100.7"}, "192.0.2.10"},
+		{"public peer cannot spoof xff by default", "", "192.0.2.10:1234", map[string]string{"X-Forwarded-For": "198.51.100.7"}, "192.0.2.10"},
 		{"fallback", "", "192.0.2.10:1234", nil, "192.0.2.10"},
 		{"malformed remote", "", "not-a-addr", nil, "not-a-addr"},
 	}

@@ -82,19 +82,27 @@ func (l *apiRateLimiter) sweepExpired(now time.Time) int {
 // TRUST_PROXY=false disables them entirely; TRUST_PROXY_CIDRS optionally
 // restricts trust to a comma-separated list of proxy CIDRs.
 func trustedProxy(remote string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("TRUST_PROXY"))) {
-	case "0", "false", "no", "off":
-		return false
-	}
+	explicit := strings.TrimSpace(os.Getenv("TRUST_PROXY"))
 	cidrs := strings.TrimSpace(os.Getenv("TRUST_PROXY_CIDRS"))
-	if cidrs == "" {
-		return true
-	}
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
 		host = remote
 	}
 	peer := net.ParseIP(strings.TrimSpace(host))
+	switch strings.ToLower(explicit) {
+	case "0", "false", "no", "off":
+		return false
+	case "1", "true", "yes", "on":
+		if cidrs == "" || peer == nil {
+			return true
+		}
+	}
+	// Default: trust only peers that look like an internal reverse proxy.
+	// A directly connected public client must not mint its own bucket by
+	// spoofing X-Forwarded-For.
+	if cidrs == "" {
+		return peer != nil && (peer.IsPrivate() || peer.IsLoopback())
+	}
 	if peer == nil {
 		return false
 	}
