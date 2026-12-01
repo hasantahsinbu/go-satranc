@@ -60,7 +60,11 @@ func ValidateFEN(fen string) error {
 			}
 		}
 	}
-	if kingCount[0] != 1 || kingCount[1] != 1 {
+	if p.IsAtomic() {
+		if kingCount[0] > 1 || kingCount[1] > 1 {
+			return fmt.Errorf("each side must have at most one king in Atomic")
+		}
+	} else if kingCount[0] != 1 || kingCount[1] != 1 {
 		return fmt.Errorf("each side must have exactly one king")
 	}
 	if pieceCount[0] > 16 || pieceCount[1] > 16 {
@@ -106,6 +110,9 @@ func ValidateFEN(fen string) error {
 	}
 
 	if p.EP.valid() {
+		if p.Board[p.EP] != Empty {
+			return fmt.Errorf("en passant target square %s is occupied", squareName(p.EP))
+		}
 		wantRank := 2
 		behind := p.EP + 16
 		front := p.EP - 16
@@ -128,8 +135,7 @@ func ValidateFEN(fen string) error {
 	}
 
 	other := p.STM.Opponent()
-	king := p.KingSq[colorIndex(other)]
-	if king.valid() && IsSquareAttacked(&p, king, p.STM) {
+	if isKingAttacked(&p, other) {
 		return fmt.Errorf("side not to move is in check")
 	}
 	return nil

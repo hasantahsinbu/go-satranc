@@ -33,6 +33,8 @@ func castleRookSquares(p *Position, m Move, us Color) (Square, Square) {
 // from scratch; this keeps deep search and legal-move generation fast while
 // producing exactly the same key as computeHash.
 func MakeMove(p *Position, m Move) Undo {
+	oldEPHashed := p.EP.valid() && hasLegalEnPassant(p)
+	oldEP := p.EP
 	u := Undo{
 		Captured:        Empty,
 		PrevEP:          p.EP,
@@ -61,9 +63,9 @@ func MakeMove(p *Position, m Move) Undo {
 			h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][capSq]
 		}
 		p.Board[capSq] = Empty
-	} else if p.Board[m.To] != Empty && !(castle && m.To == rookFrom) {
-		// In Chess960 the king may land on its own rook's square; that is
-		// not a capture.
+	} else if p.Board[m.To] != Empty && !(castle && (m.To == rookFrom || m.To == m.From)) {
+		// In Chess960 the king may land on its own rook's square, or already
+		// occupy its own destination. Neither case is a capture.
 		u.Captured = p.Board[m.To]
 		h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][m.To]
 	}
@@ -91,14 +93,17 @@ func MakeMove(p *Position, m Move) Undo {
 	}
 
 	oldCastling := p.Castling
-	if pieceType(moving) == King && p.KingSq[ci] == m.To {
-		// A king move (including castling) forfeits both rights. Rook slots are
-		// identity-based so Chess960 positions off e1/e8 are handled too.
-		if us == White {
+	clearKingRights := func(c Color) {
+		if c == White {
 			p.Castling &^= CastleWK | CastleWQ
 		} else {
 			p.Castling &^= CastleBK | CastleBQ
 		}
+	}
+	if pieceType(moving) == King && p.KingSq[ci] == m.To {
+		// A king move (including castling) forfeits both rights. Rook slots are
+		// identity-based so Chess960 positions off e1/e8 are handled too.
+		clearKingRights(us)
 	}
 	clearRookRights := func(sq Square, c Color) {
 		if !sq.valid() {
@@ -130,12 +135,15 @@ func MakeMove(p *Position, m Move) Undo {
 	}
 	clearRookRights(m.From, us)
 	if u.Captured != Empty {
+		if pieceType(u.Captured) == King {
+			clearKingRights(us.Opponent())
+		}
 		clearRookRights(m.To, us.Opponent())
 	}
 	h ^= castleRightsHash(oldCastling) ^ castleRightsHash(p.Castling)
 
-	if p.EP.valid() {
-		h ^= zEP[fileOf(p.EP)]
+	if oldEPHashed {
+		h ^= zEP[fileOf(oldEP)]
 	}
 	p.EP = NoSquare
 	if m.Flags.Has(FlagDoublePush) {
@@ -144,7 +152,6 @@ func MakeMove(p *Position, m Move) Undo {
 		} else {
 			p.EP = m.To + 16
 		}
-		h ^= zEP[fileOf(p.EP)]
 	}
 
 	if pieceType(moving) == Pawn || u.Captured != Empty {
@@ -158,6 +165,10 @@ func MakeMove(p *Position, m Move) Undo {
 
 	p.STM = us.Opponent()
 	h ^= zSide
+	newEPHashed := p.EP.valid() && hasLegalEnPassant(p)
+	if newEPHashed {
+		h ^= zEP[fileOf(p.EP)]
+	}
 	p.Hash = h
 
 	if p.IsThreeCheck() {
@@ -172,6 +183,14 @@ func MakeMove(p *Position, m Move) Undo {
 	}
 	if p.IsAtomic() {
 		u.exploded, u.kingExploded = applyAtomic(p, m, us)
+		for _, cell := range u.exploded {
+			switch pieceType(cell.piece) {
+			case King:
+				clearKingRights(pieceColor(cell.piece))
+			case Rook:
+				clearRookRights(cell.sq, pieceColor(cell.piece))
+			}
+		}
 	}
 	if p.Variant != "" {
 		p.Hash = computeHash(p)
@@ -192,7 +211,7 @@ type NullUndo struct {
 // pair.
 func MakeNullMove(p *Position) NullUndo {
 	u := NullUndo{EP: p.EP, Hash: p.Hash, Halfmove: p.Halfmove, STM: p.STM}
-	if p.EP.valid() {
+	if p.EP.valid() && hasLegalEnPassant(p) {
 		p.Hash ^= zEP[fileOf(p.EP)]
 	}
 	p.EP = NoSquare

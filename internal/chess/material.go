@@ -1,14 +1,16 @@
 package chess
 
 // Material summarises the material balance of a position relative to its
-// starting position. Captured lists contain piece letters ("p", "n", "b",
-// "r", "q") in descending value order.
+// starting position. Captured lists contain conservatively inferable non-pawn
+// piece letters ("n", "b", "r", "q") in descending value order. A missing pawn
+// may have promoted, so position-only comparison cannot truthfully classify it
+// as a capture; exact pawn and promoted-piece captures require move history.
 type Material struct {
 	Advantage     int      // White minus Black, measured in pawns
 	WhiteValue    int      // White material in centipawns
 	BlackValue    int      // Black material in centipawns
-	CapturedWhite []string // black pieces captured by White
-	CapturedBlack []string // white pieces captured by Black
+	CapturedWhite []string // inferable black non-pawn pieces captured by White
+	CapturedBlack []string // inferable white non-pawn pieces captured by Black
 }
 
 var materialOrder = []Piece{Queen, Rook, Bishop, Knight, Pawn}
@@ -40,12 +42,12 @@ func MaterialOf(p, initial *Position) Material {
 		whiteLost := start[0][t] - now[0][t]
 		blackLost := start[1][t] - now[1][t]
 		letter := materialLetter(t)
-		if blackLost > 0 {
+		if t != Pawn && blackLost > 0 {
 			for i := 0; i < blackLost; i++ {
 				m.CapturedWhite = append(m.CapturedWhite, letter)
 			}
 		}
-		if whiteLost > 0 {
+		if t != Pawn && whiteLost > 0 {
 			for i := 0; i < whiteLost; i++ {
 				m.CapturedBlack = append(m.CapturedBlack, letter)
 			}

@@ -133,6 +133,13 @@ func (p *Position) FEN() string {
 	b.WriteByte(' ')
 	b.WriteString(strconv.Itoa(p.Fullmove))
 	switch p.Variant {
+	case string(VariantChess960):
+		// Shredder castling letters already identify Chess960. Once no rights
+		// remain, an explicit marker prevents the FEN becoming indistinguishable
+		// from an orthodox position while leaving legacy six-field FENs stable.
+		if p.Castling == 0 {
+			b.WriteString(" +chess960")
+		}
 	case string(VariantThreeCheck):
 		b.WriteString(" +")
 		b.WriteString(strconv.Itoa(p.WhiteChecks))
@@ -219,7 +226,14 @@ func FromFEN(fen string) (Position, error) {
 			return p, fmt.Errorf("pawn on first or last rank")
 		}
 	}
-	if kings[0] != 1 || kings[1] != 1 {
+	atomicFEN := len(fields) == 7 && fields[6] == "+atomic"
+	if atomicFEN {
+		// Atomic terminal positions may have one exploded king, or neither king
+		// after a double-explosion draw. Duplicate kings remain invalid.
+		if kings[0] > 1 || kings[1] > 1 {
+			return p, fmt.Errorf("each side must have at most one king in Atomic")
+		}
+	} else if kings[0] != 1 || kings[1] != 1 {
 		return p, fmt.Errorf("each side must have exactly one king")
 	}
 	for _, c := range []Color{White, Black} {
@@ -329,6 +343,13 @@ func FromFEN(fen string) (Position, error) {
 			p.Variant = string(VariantKOTH)
 		} else if c == "+atomic" {
 			p.Variant = string(VariantAtomic)
+		} else if c == "+chess960" {
+			// KQkq has no rook-file identity in a general Chess960 position.
+			// Require either no rights or the already-supported Shredder letters.
+			if seenCastle['K'] || seenCastle['Q'] || seenCastle['k'] || seenCastle['q'] {
+				return p, fmt.Errorf("ambiguous KQkq castling with Chess960 marker %q", fields[2])
+			}
+			p.Variant = string(VariantChess960)
 		} else {
 			if len(c) < 3 || c[0] != '+' {
 				return p, fmt.Errorf("invalid three-check counters %q", c)

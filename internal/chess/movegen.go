@@ -176,6 +176,28 @@ func addCastles(p *Position, moves *[]Move, us Color) {
 	}
 }
 
+// kingSafeAfterMove applies the same king-safety rule used by legal move
+// generation. Atomic checks are suppressed while the kings are connected;
+// winning and double-explosion moves retain their existing terminal overrides.
+func kingSafeAfterMove(p *Position, us Color, u Undo) bool {
+	king := p.KingSq[colorIndex(us)]
+	safe := !king.valid() || !isKingAttacked(p, us)
+	if len(u.exploded) > 0 && !king.valid() {
+		safe = false // a move exploding one's own king is illegal
+	}
+	if p.IsAtomic() {
+		// A blast containing both kings is a legal drawing resource.
+		if AtomicDraw(p) {
+			safe = true
+		} else if u.kingExploded == p.STM {
+			safe = true
+		} else if u.kingExploded == us {
+			safe = false
+		}
+	}
+	return safe
+}
+
 // GenerateLegalMoves filters pseudo-legal moves that leave the king in check.
 func GenerateLegalMoves(p *Position) []Move {
 	pseudo := GeneratePseudoMoves(p)
@@ -183,27 +205,57 @@ func GenerateLegalMoves(p *Position) []Move {
 	for _, m := range pseudo {
 		u := MakeMove(p, m)
 		us := p.STM.Opponent()
-		king := p.KingSq[colorIndex(us)]
-		safe := !king.valid() || !IsSquareAttacked(p, king, p.STM)
-		if len(u.exploded) > 0 && !king.valid() {
-			safe = false // a move exploding one's own king is illegal
-		}
-		if p.IsAtomic() {
-			// A blast containing both kings is a legal drawing resource.
-			if AtomicDraw(p) {
-				safe = true
-			} else if u.kingExploded == p.STM {
-				safe = true
-			} else if u.kingExploded == us {
-				safe = false
-			}
-		}
+		safe := kingSafeAfterMove(p, us, u)
 		UnmakeMove(p, m, u)
 		if safe {
 			legal = append(legal, m)
 		}
 	}
 	return legal
+}
+
+// hasLegalEnPassant reports whether the side to move has a fully legal
+// en-passant capture. The local two-pawn trial avoids recursive hash updates;
+// every mutated field is restored before returning.
+func hasLegalEnPassant(p *Position) bool {
+	if !p.EP.valid() || p.Board[p.EP] != Empty {
+		return false
+	}
+	us := p.STM
+	capSq := p.EP - 16
+	if us == Black {
+		capSq = p.EP + 16
+	}
+	captured := makePiece(Pawn, us.Opponent())
+	if !capSq.valid() || p.Board[capSq] != captured {
+		return false
+	}
+	pawn := makePiece(Pawn, us)
+	for _, df := range []Square{-1, 1} {
+		from := capSq + df
+		if !from.valid() || p.Board[from] != pawn {
+			continue
+		}
+		prevSTM, prevKingSq := p.STM, p.KingSq
+		p.Board[from], p.Board[capSq] = Empty, Empty
+		p.Board[p.EP] = pawn
+		p.STM = us.Opponent()
+		var u Undo
+		if p.IsAtomic() {
+			m := Move{From: from, To: p.EP, Flags: FlagEnPassant}
+			u.exploded, u.kingExploded = applyAtomic(p, m, us)
+		}
+		safe := kingSafeAfterMove(p, us, u)
+		if len(u.exploded) > 0 {
+			restoreAtomic(p, u.exploded)
+		}
+		p.Board[from], p.Board[capSq], p.Board[p.EP] = pawn, captured, Empty
+		p.STM, p.KingSq = prevSTM, prevKingSq
+		if safe {
+			return true
+		}
+	}
+	return false
 }
 
 // LegalTargets returns the destination squares reachable from a given square.

@@ -98,7 +98,10 @@ func computeHash(p *Position) uint64 {
 		h ^= zSide
 	}
 	h ^= castleHash(p)
-	if p.EP.valid() {
+	// FIDE repetition identity includes an en-passant square only when an
+	// en-passant capture is legal. A double push with no capturing pawn, or a
+	// capture prevented by a pin, does not change the available moves.
+	if p.EP.valid() && hasLegalEnPassant(p) {
 		h ^= zEP[fileOf(p.EP)]
 	}
 	// Variant-specific keys keep Chess960 / Three-Check positions distinct

@@ -48,12 +48,28 @@ func chess960CastleClear(p *Position, kingSq, rookSq, kingTo, rookTo Square, the
 	if !clearBetween(p, kingSq, rookSq) {
 		return false
 	}
-	// The king's destination and the square the rook crosses must be free
-	// (apart from the king/rook themselves).
-	if p.Board[kingTo] != Empty && kingTo != kingSq && kingTo != rookSq {
-		return false
+	// Every square on both travel paths must be free, apart from the original
+	// king and rook squares. Checking only the king/rook interval misses a
+	// blocker beyond the rook when the king continues to its destination.
+	clearPath := func(from, to Square) bool {
+		if rankOf(from) != rankOf(to) {
+			return false
+		}
+		step := 1
+		if fileOf(to) < fileOf(from) {
+			step = -1
+		}
+		for f := fileOf(from); ; f += step {
+			sq := squareAt(f, rankOf(from))
+			if sq != kingSq && sq != rookSq && p.Board[sq] != Empty {
+				return false
+			}
+			if f == fileOf(to) {
+				return true
+			}
+		}
 	}
-	if p.Board[rookTo] != Empty && rookTo != kingSq && rookTo != rookSq {
+	if !clearPath(kingSq, kingTo) || !clearPath(rookSq, rookTo) {
 		return false
 	}
 	// The king may not start in, pass through, or land on an attacked square.

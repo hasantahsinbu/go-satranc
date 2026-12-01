@@ -92,6 +92,26 @@ func findSANMove(p *Position, san string) (Move, bool) {
 	return Move{}, false
 }
 
+// pgnStartPosition constructs the standard initial position for variants whose
+// setup is completely described by their Variant tag. Chess960 additionally
+// needs a FEN because its back rank cannot be inferred from the variant name.
+func pgnStartPosition(variant string) (Position, error) {
+	switch strings.ToLower(strings.TrimSpace(variant)) {
+	case "", string(VariantStandard):
+		return NewGame(), nil
+	case string(VariantAtomic):
+		return NewAtomicGame(), nil
+	case string(VariantThreeCheck), "three-check", "three_check":
+		return NewThreeCheckGame(), nil
+	case string(VariantKOTH), "kingofthehill", "king-of-the-hill", "king of the hill":
+		return NewKOTHGame(), nil
+	case string(VariantChess960):
+		return Position{}, fmt.Errorf("Chess960 PGN requires a starting FEN")
+	default:
+		return Position{}, fmt.Errorf("unsupported PGN variant %q", variant)
+	}
+}
+
 // ParsePGN parses tags and main-line SAN moves. Variations and comments are
 // tolerated but skipped; the returned SANs reflect the replayed main line.
 func ParsePGN(pgn string) (PGNGame, error) {
@@ -112,6 +132,12 @@ func ParsePGN(pgn string) (PGNGame, error) {
 			return game, fmt.Errorf("invalid PGN FEN: %w", err)
 		}
 		start = parsed
+	} else {
+		var err error
+		start, err = pgnStartPosition(game.Variant)
+		if err != nil {
+			return game, err
+		}
 	}
 	pos := start.Clone()
 	for _, tok := range strings.Fields(body) {
@@ -140,7 +166,6 @@ func ParsePGN(pgn string) (PGNGame, error) {
 	}
 	return game, nil
 }
-
 
 // retainPGNAnnotations collects comments, NAGs and csl/cal tags by ply from
 // the original movetext before the main line is stripped for replay.

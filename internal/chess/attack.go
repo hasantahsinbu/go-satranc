@@ -75,11 +75,38 @@ func IsSquareAttacked(p *Position, sq Square, by Color) bool {
 	return false
 }
 
-// InCheck reports whether the side to move is in check.
-func InCheck(p *Position) bool {
-	k := p.KingSq[colorIndex(p.STM)]
-	if !k.valid() {
+// atomicKingsConnected reports whether the two kings are adjacent. Atomic
+// checks do not apply in that configuration because a capture destroying one
+// king would also destroy the other.
+func atomicKingsConnected(p *Position) bool {
+	if !p.IsAtomic() {
 		return false
 	}
-	return IsSquareAttacked(p, k, p.STM.Opponent())
+	wk, bk := p.KingSq[colorIndex(White)], p.KingSq[colorIndex(Black)]
+	if !wk.valid() || !bk.valid() {
+		return false
+	}
+	df := fileOf(wk) - fileOf(bk)
+	if df < 0 {
+		df = -df
+	}
+	dr := rankOf(wk) - rankOf(bk)
+	if dr < 0 {
+		dr = -dr
+	}
+	return df <= 1 && dr <= 1
 }
+
+// isKingAttacked is the check test for one side. In Atomic, no checks apply
+// while the kings are connected; ordinary attack queries remain unchanged for
+// callers that need geometric attacks rather than check status.
+func isKingAttacked(p *Position, c Color) bool {
+	if atomicKingsConnected(p) {
+		return false
+	}
+	k := p.KingSq[colorIndex(c)]
+	return k.valid() && IsSquareAttacked(p, k, c.Opponent())
+}
+
+// InCheck reports whether the side to move is in check.
+func InCheck(p *Position) bool { return isKingAttacked(p, p.STM) }
