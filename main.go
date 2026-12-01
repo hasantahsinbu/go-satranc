@@ -60,7 +60,7 @@ func main() {
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	backgroundDone := startBackground(bgCtx, mgr)
 
-	srv := newHTTPServer(addr, newHandler(mgr, webFS))
+	srv := newHTTPServer(addr, newHandler(mgr, webFS, bgCtx))
 	go func() {
 		log.Printf("go-satranc listening on http://%s (transport=%s)", addr, mgr.Mode())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -144,7 +144,7 @@ func startBackground(ctx context.Context, mgr *server.Manager) <-chan struct{} {
 }
 
 // newHandler builds the full HTTP handler including browser security headers.
-func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
+func newHandler(mgr *server.Manager, assets embed.FS, ctxs ...context.Context) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", server.HealthzHandler(mgr))
 	mux.HandleFunc("/puzzles.json", func(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +166,6 @@ func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
 		_, _ = w.Write(data)
 	})
 	mux.Handle("/", server.NewWebRouter(assets))
-	mux.Handle("/api/", server.APIHandler(mgr, bgCtx))
+	mux.Handle("/api/", server.APIHandler(mgr, ctxs...))
 	return server.SecurityHeaders(mgr.Metrics().Middleware(mux))
 }
