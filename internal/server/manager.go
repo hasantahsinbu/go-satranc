@@ -65,8 +65,10 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	m.arenas = NewArenaManager(t, m.rooms)
 	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
 		m.arenas.recordRoomResult(room.ID, result)
-		m.recordSeriesResult(room, result)
+		// Ratings must observe the colors used by the game that just ended;
+		// recordSeriesResult rotates those colors for the next game.
 		m.ratings.RecordRoomResult(room, result)
+		m.recordSeriesResult(room, result)
 	})
 	return m
 }
@@ -367,10 +369,10 @@ func (m *Manager) GameCount() int {
 	return len(m.games)
 }
 
-func (m *Manager) RoomCount() int       { return m.rooms.Count() }
-func (m *Manager) ArenaCount() int      { return m.arenas.Count() }
-func (m *Manager) Store() storage.Store { return m.store }
-func (m *Manager) Rush() *RushService { return m.rush }
+func (m *Manager) RoomCount() int           { return m.rooms.Count() }
+func (m *Manager) ArenaCount() int          { return m.arenas.Count() }
+func (m *Manager) Store() storage.Store     { return m.store }
+func (m *Manager) Rush() *RushService       { return m.rush }
 func (m *Manager) Rematch() *RematchService { return m.rematch }
 
 func (m *Manager) SetStore(store storage.Store) {
