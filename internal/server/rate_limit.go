@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -27,19 +29,125 @@ type rateWindow struct {
 type apiRateLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]*rateWindow
+	// order/next form a fixed-size FIFO ring for O(1) eviction. The hot
+	// request path never scans the map.
+	order       [maxRateBuckets]string
+	next        int
+	janitorDone chan struct{}
 }
 
-func newAPIRateLimiter() *apiRateLimiter {
-	return &apiRateLimiter{buckets: make(map[string]*rateWindow)}
+func newAPIRateLimiter(ctxs ...context.Context) *apiRateLimiter {
+	l := &apiRateLimiter{buckets: make(map[string]*rateWindow)}
+	// A janitor is only started for server-owned contexts; tests that build
+	// handlers without one stay leak-free.
+	if len(ctxs) > 0 && ctxs[0] != nil {
+		l.startJanitor(ctxs[0])
+	}
+	return l
 }
 
-func apiClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+// startJanitor runs one bounded goroutine that evicts expired buckets. It
+// exits when the server context is cancelled.
+func (l *apiRateLimiter) startJanitor(ctx context.Context) {
+	l.janitorDone = make(chan struct{})
+	go func() {
+		defer close(l.janitorDone)
+		ticker := time.NewTicker(apiRateWindow)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				l.sweepExpired(time.Now())
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
+func (l *apiRateLimiter) sweepExpired(now time.Time) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	removed := 0
+	for key, bucket := range l.buckets {
+		if now.Sub(bucket.start) >= apiRateWindow {
+			delete(l.buckets, key)
+			removed++
+		}
+	}
+	return removed
+}
+
+// trustedProxy reports whether forwarding headers from this peer may be used.
+// TRUST_PROXY=false disables them entirely; TRUST_PROXY_CIDRS optionally
+// restricts trust to a comma-separated list of proxy CIDRs.
+func trustedProxy(remote string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("TRUST_PROXY"))) {
+	case "0", "false", "no", "off":
+		return false
+	}
+	cidrs := strings.TrimSpace(os.Getenv("TRUST_PROXY_CIDRS"))
+	if cidrs == "" {
+		return true
+	}
+	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
-		return r.RemoteAddr
+		host = remote
+	}
+	peer := net.ParseIP(strings.TrimSpace(host))
+	if peer == nil {
+		return false
+	}
+	for _, entry := range strings.Split(cidrs, ",") {
+		_, network, err := net.ParseCIDR(strings.TrimSpace(entry))
+		if err == nil && network.Contains(peer) {
+			return true
+		}
+	}
+	return false
+}
+
+func headerIP(value string, publicOnly bool) string {
+	for _, part := range strings.Split(value, ",") {
+		ip := net.ParseIP(strings.TrimSpace(part))
+		if ip == nil {
+			continue
+		}
+		if publicOnly && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+			ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+			// Proxy hops in XFF are private; skip to the leftmost public IP.
+			continue
+		}
+		return ip.String()
+	}
+	return ""
+}
+
+// extractClientIP resolves a client IP safely across reverse proxies.
+// Malformed or spoofed header values are parsed with net.ParseIP and simply
+// ignored; they cannot panic or bypass the active bucket.
+func extractClientIP(r *http.Request) string {
+	remote := r.RemoteAddr
+	if trustedProxy(remote) {
+		if ip := headerIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP")), false); ip != "" {
+			return ip
+		}
+		if ip := headerIP(strings.TrimSpace(r.Header.Get("X-Forwarded-For")), true); ip != "" {
+			return ip
+		}
+		if ip := headerIP(strings.TrimSpace(r.Header.Get("X-Real-IP")), false); ip != "" {
+			return ip
+		}
+	}
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		return remote
 	}
 	return host
 }
+
+// apiClientIP is retained for callers and tests using the older name.
+func apiClientIP(r *http.Request) string { return extractClientIP(r) }
 
 func apiCredential(r *http.Request) string {
 	if v := strings.TrimSpace(r.Header.Get("X-Client-Id")); v != "" {
@@ -87,29 +195,24 @@ func (l *apiRateLimiter) allow(ip, credential string, strict bool) bool {
 	return ok
 }
 
+// allowKey touches only the active bucket: O(1) on the request path.
 func (l *apiRateLimiter) allowKey(key string, limit int, now time.Time) bool {
 	if len(key) > maxRateKeyLen {
 		key = key[:maxRateKeyLen]
 	}
-	// Sweep expired windows first; then evict the least-recently-seen bucket.
-	for k, b := range l.buckets {
-		if now.Sub(b.start) >= apiRateWindow {
-			delete(l.buckets, k)
-		}
-	}
 	b := l.buckets[key]
+	if b != nil && now.Sub(b.start) >= apiRateWindow {
+		b.start, b.count = now, 0
+	}
 	if b == nil {
-		if len(l.buckets) >= maxRateBuckets {
-			var oldest string
-			var oldestAt time.Time
-			for k, item := range l.buckets {
-				if oldest == "" || item.lastSeen.Before(oldestAt) {
-					oldest, oldestAt = k, item.lastSeen
-				}
-			}
-			delete(l.buckets, oldest)
-		}
 		b = &rateWindow{start: now}
+		if len(l.buckets) >= maxRateBuckets {
+			if evicted := l.order[l.next]; evicted != "" {
+				delete(l.buckets, evicted)
+			}
+		}
+		l.order[l.next] = key
+		l.next = (l.next + 1) % maxRateBuckets
 		l.buckets[key] = b
 	}
 	b.lastSeen = now

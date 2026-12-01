@@ -166,6 +166,6 @@ func newHandler(mgr *server.Manager, assets embed.FS) http.Handler {
 		_, _ = w.Write(data)
 	})
 	mux.Handle("/", server.NewWebRouter(assets))
-	mux.Handle("/api/", server.APIHandler(mgr))
+	mux.Handle("/api/", server.APIHandler(mgr, bgCtx))
 	return server.SecurityHeaders(mgr.Metrics().Middleware(mux))
 }

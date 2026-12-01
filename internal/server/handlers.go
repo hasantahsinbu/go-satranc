@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -120,8 +121,11 @@ func normalize(s *Settings) {
 }
 
 // APIHandler returns the JSON API multiplexer.
-func APIHandler(mgr *Manager) http.Handler {
-	limiter := newAPIRateLimiter()
+// APIHandler optionally accepts the server context so the rate-limiter
+// janitor terminates with the server. Handlers built in tests use a plain
+// context-free limiter and spawn no background goroutine.
+func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
+	limiter := newAPIRateLimiter(ctxs...)
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:
@@ -407,7 +411,7 @@ func APIHandler(mgr *Manager) http.Handler {
 			return
 		}
 		credential := apiCredential(r)
-		if !limiter.allow(apiClientIP(r), credential, apiRateStrict(r.URL.Path)) {
+		if !limiter.allow(extractClientIP(r), credential, apiRateStrict(r.URL.Path)) {
 			w.Header().Set("Retry-After", "60")
 			writeJSON(w, http.StatusTooManyRequests, APIError{Error: "rate limit exceeded"})
 			return
