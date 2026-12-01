@@ -106,15 +106,77 @@ func (g *Game) syncClock(now time.Time) {
 	c.LastTick = now
 
 	if c.Remaining[i] == 0 {
-		// Stop charging time before finishing so a re-entrant sync cannot
-		// shave any further milliseconds off an already expired clock.
+		// Resolve flag fall directly. Calling finish here would recurse through
+		// freezeClocks and could let an outer draw/resign overwrite the timeout.
 		c.Running = false
-		if chess.InsufficientMaterial(&g.pos) {
-			g.finish(chess.Draw("insufficient material on time"))
-		} else {
-			g.finish(chess.Win(c.Active.Opponent(), "timeout"))
+		if !g.result.Over {
+			if timeoutSideCanMate(&g.pos, c.Active.Opponent()) {
+				g.result = chess.Win(c.Active.Opponent(), "timeout")
+			} else {
+				g.result = chess.Draw("insufficient material on time")
+			}
 		}
 	}
+}
+
+// timeoutSideCanMate implements the timeout rule from the perspective of the
+// non-flagging side. A bare king can never win on time. With only minor pieces,
+// mating possibilities depend on both sides' remaining material; major pieces
+// and pawns always retain a mating sequence in orthodox variants.
+func timeoutSideCanMate(pos *chess.Position, side chess.Color) bool {
+	knights, bishops := 0, 0
+	bishopSquares := [2]bool{}
+	hasMaterial, opponentHasMaterial, hasMajor := false, false, false
+	for sq := chess.Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 {
+			continue
+		}
+		pc := pos.Board[sq]
+		if pc == chess.Empty {
+			continue
+		}
+		pieceSide := chess.White
+		if pc < 0 {
+			pieceSide = chess.Black
+		}
+		typeOf := pc
+		if typeOf < 0 {
+			typeOf = -typeOf
+		}
+		if typeOf == chess.King {
+			continue
+		}
+		if pieceSide == side {
+			hasMaterial = true
+			switch typeOf {
+			case chess.Pawn, chess.Rook, chess.Queen:
+				hasMajor = true
+			case chess.Knight:
+				knights++
+			case chess.Bishop:
+				bishops++
+				bishopSquares[((int(sq)>>4)+(int(sq)&7))&1] = true
+			}
+		} else {
+			opponentHasMaterial = true
+		}
+	}
+	if !hasMaterial {
+		return false
+	}
+	if pos.Variant == string(chess.VariantAtomic) {
+		return !chess.InsufficientMaterial(pos)
+	}
+	if hasMajor {
+		return true
+	}
+	if knights >= 2 || knights > 0 && bishops > 0 || bishopSquares[0] && bishopSquares[1] {
+		return true
+	}
+	if !opponentHasMaterial {
+		return false
+	}
+	return !chess.InsufficientMaterial(pos)
 }
 
 // freezeClocks charges any outstanding elapsed time and then permanently
@@ -131,6 +193,11 @@ func (g *Game) finish(r chess.Result) {
 		return
 	}
 	g.freezeClocks()
+	// Flag fall detected while freezing has precedence over the requested
+	// terminal action and must never be overwritten by its outer stack frame.
+	if g.result.Over {
+		return
+	}
 	g.result = r
 }
 
@@ -154,9 +221,18 @@ func (g *Game) abort() {
 }
 
 func (g *Game) switchClock() {
+	g.switchClockAt(time.Since(g.clock.LastTick), time.Now())
+}
+
+// switchClockAt credits the mover using the thinking interval measured before
+// syncClock advanced LastTick. Keeping that interval explicit prevents the
+// Bronstein refund from collapsing to server processing time.
+func (g *Game) switchClockAt(spent time.Duration, now time.Time) {
 	// g.pos.STM has already flipped, so Active still identifies the mover.
 	i := colorIndex(g.clock.Active)
-	spent := time.Since(g.clock.LastTick)
+	if spent < 0 {
+		spent = 0
+	}
 	if g.clock.DelayMode == "bronstein" && g.clock.Delays[i] > 0 {
 		credit := g.clock.Delays[i]
 		if spent < credit {
@@ -167,5 +243,5 @@ func (g *Game) switchClock() {
 		g.clock.Remaining[i] += g.clock.Increments[i]
 	}
 	g.clock.Active = g.pos.STM
-	g.clock.LastTick = time.Now()
+	g.clock.LastTick = now
 }

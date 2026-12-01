@@ -392,7 +392,7 @@ func (g *Game) ClaimDraw(reason string) bool {
 		return false
 	}
 	g.finish(chess.Draw(g.claimableReason))
-	return true
+	return g.result.Over && g.result.Winner == 0 && g.result.Reason == g.claimableReason
 }
 
 // applyMove commits a move and starts the engine reply if it is its turn.
@@ -401,8 +401,10 @@ func (g *Game) applyMove(m chess.Move) bool {
 	if g.result.Over {
 		return false
 	}
-	g.LastActivityAt = time.Now()
-	g.syncClock(time.Now())
+	now := time.Now()
+	g.LastActivityAt = now
+	spent := now.Sub(g.clock.LastTick)
+	g.syncClock(now)
 	if g.result.Over {
 		return false
 	}
@@ -412,7 +414,7 @@ func (g *Game) applyMove(m chess.Move) bool {
 	g.history = append(g.history, m)
 	g.san = append(g.san, san)
 	g.hashes[g.pos.Hash]++
-	g.switchClock()
+	g.switchClockAt(spent, time.Now())
 	g.checkGameEnd()
 	if !g.multiplayer {
 		g.maybeStartAI()
