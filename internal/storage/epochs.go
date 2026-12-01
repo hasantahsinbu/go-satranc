@@ -32,31 +32,7 @@ func (s *FileStore) PutEpochs(epochs map[string]uint64) error {
 	}
 	epochIO.Lock()
 	defer epochIO.Unlock()
-	tmp := filepath.Join(s.dir, epochsFile+".tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(payload); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(tmp, filepath.Join(s.dir, epochsFile)); err != nil {
-		return err
-	}
-	dir, err := os.Open(s.dir)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return writeFileAtomic(filepath.Join(s.dir, epochsFile), payload, 0o600)
 }
 
 // GetEpochs loads the persisted epoch map. A missing or corrupt file is treated

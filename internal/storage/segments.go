@@ -78,33 +78,33 @@ func segmentPathList(dir string) ([]string, []uint64, error) {
 // covers every event line; a truncated tail fails verification and is never
 // replayed as if it were acknowledged.
 func WriteSegment(dir string, gen uint64, events []logEvent) error {
-	data, err := json.Marshal(events)
-	if err != nil {
-		return err
-	}
-	sum := sha256.Sum256(data)
-	header := segmentHeader{
-		Schema: segmentSchema, Generation: gen, Events: len(events),
-		Checksum: hex.EncodeToString(sum[:]),
-	}
-	headerLine, _ := json.Marshal(header)
-	var out strings.Builder
-	out.Write(headerLine)
-	out.WriteByte('\n')
+	lines := make([][]byte, 0, len(events))
+	hash := sha256.New()
 	for _, event := range events {
 		line, err := json.Marshal(event)
 		if err != nil {
 			return err
 		}
+		_, _ = hash.Write(line)
+		lines = append(lines, line)
+	}
+	header := segmentHeader{
+		Schema: segmentSchema, Generation: gen, Events: len(events),
+		Checksum: hex.EncodeToString(hash.Sum(nil)),
+	}
+	headerLine, err := json.Marshal(header)
+	if err != nil {
+		return err
+	}
+	var out strings.Builder
+	out.Write(headerLine)
+	out.WriteByte('\n')
+	for _, line := range lines {
 		out.Write(line)
 		out.WriteByte('\n')
 	}
 	path := filepath.Join(dir, segmentName(gen))
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(out.String()), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, []byte(out.String()), 0o600)
 }
 
 // ReadSegments replays complete segments in generation order, skipping any
@@ -151,8 +151,6 @@ func readSegmentFile(path string, gen uint64) ([]logEvent, error) {
 		return nil, ErrSegmentSchema
 	}
 	events := []logEvent{}
-	payload, _ := json.Marshal(&events)
-	_ = payload
 	// The checksum is recomputed from the event lines exactly as written.
 	hash := sha256.New()
 	lines := [][]byte{}
@@ -169,9 +167,10 @@ func readSegmentFile(path string, gen uint64) ([]logEvent, error) {
 	}
 	for _, line := range lines {
 		var ev logEvent
-		if json.Unmarshal(line, &ev) == nil {
-			events = append(events, ev)
+		if err := json.Unmarshal(line, &ev); err != nil {
+			return nil, err
 		}
+		events = append(events, ev)
 	}
 	return events, nil
 }
@@ -212,5 +211,5 @@ func (s *FileStore) RotateSegments() error {
 	if err := s.writeSnapshotOnDisk(0); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.dir, eventsFile), nil, 0o600)
+	return writeFileAtomic(filepath.Join(s.dir, eventsFile), nil, 0o600)
 }

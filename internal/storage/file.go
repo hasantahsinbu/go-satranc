@@ -481,8 +481,9 @@ func (s *FileStore) Snapshot() error {
 	return s.writeSnapshotOnDisk(offset)
 }
 
-// writeSnapshotOnDisk requires diskMu. State is copied under a brief read
-// lock, then serialised/written/synced/renamed with no store lock held.
+// writeSnapshotOnDisk requires diskMu. The snapshot is serialised under a
+// read lock so its maps cannot change mid-encoding; filesystem I/O and fsync
+// happen after the lock is released.
 func (s *FileStore) writeSnapshotOnDisk(offset int64) error {
 	s.mu.RLock()
 	snapshot := s.snap
@@ -492,31 +493,7 @@ func (s *FileStore) writeSnapshotOnDisk(offset int64) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(s.dir, snapshotFile+".tmp")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(s.dir, snapshotFile)); err != nil {
-		return err
-	}
-	dir, err := os.Open(s.dir)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return writeFileAtomic(filepath.Join(s.dir, snapshotFile), data, 0o600)
 }
 
 func (s *FileStore) Close() error {
