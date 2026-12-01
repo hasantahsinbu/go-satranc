@@ -16,14 +16,62 @@ import (
 // SessionManager issues and validates opaque credentials. During transition,
 // legacy clientId-only requests remain accepted when no token is supplied.
 type SessionManager struct {
-	store  storage.SessionRepository
-	mu     sync.RWMutex
-	local  map[string]storage.Session
-	epochs map[string]uint64
+	store storage.SessionRepository
+	mu    sync.RWMutex // protects local
+	local map[string]storage.Session
+
+	// epochMu protects every access to epochs; epochWriteMu serialises
+	// mutation + persistence so concurrent revocations cannot lose an
+	// increment by overwriting each other's snapshots.
+	epochMu      sync.RWMutex
+	epochWriteMu sync.Mutex
+	epochs       map[string]uint64
 }
 
 func NewSessionManager(store storage.SessionRepository) *SessionManager {
-	return &SessionManager{store: store, local: make(map[string]storage.Session), epochs: make(map[string]uint64)}
+	sm := &SessionManager{store: store, local: make(map[string]storage.Session), epochs: make(map[string]uint64)}
+	sm.loadEpochs()
+	return sm
+}
+
+// loadEpochs restores durable revocation counters. A failed or unavailable
+// store is not fatal: sessions then start from epoch zero as before.
+func (sm *SessionManager) loadEpochs() {
+	if sm.store == nil {
+		return
+	}
+	stored, err := sm.store.GetEpochs()
+	if err != nil || len(stored) == 0 {
+		return
+	}
+	sm.epochMu.Lock()
+	for user, epoch := range stored {
+		sm.epochs[user] = epoch
+	}
+	sm.epochMu.Unlock()
+}
+
+// epochOf reads a per-user epoch under the dedicated read lock.
+func (sm *SessionManager) epochOf(userID string) uint64 {
+	sm.epochMu.RLock()
+	epoch := sm.epochs[userID]
+	sm.epochMu.RUnlock()
+	return epoch
+}
+
+// persistEpochs writes a consistent snapshot taken under the read lock; disk
+// I/O never happens while any session mutex is held.
+func (sm *SessionManager) persistEpochs() error {
+	if sm.store == nil {
+		return nil
+	}
+	sm.epochMu.RLock()
+	snapshot := make(map[string]uint64, len(sm.epochs))
+	for user, epoch := range sm.epochs {
+		snapshot[user] = epoch
+	}
+	sm.epochMu.RUnlock()
+	return sm.store.PutEpochs(snapshot)
 }
 
 func newSessionToken() (string, error) {
@@ -42,7 +90,7 @@ func (sm *SessionManager) Issue(userID, guestID string) (storage.Session, error)
 	sess := storage.Session{
 		Token: token, UserID: userID, GuestID: guestID,
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
-		Epoch: sm.epochs[userID],
+		Epoch: sm.epochOf(userID),
 	}
 	sm.mu.Lock()
 	sm.local[token] = sess
@@ -87,13 +135,8 @@ func (sm *SessionManager) Validate(token string) (storage.Session, bool) {
 	if !ok || time.Now().After(sess.ExpiresAt) {
 		return storage.Session{}, false
 	}
-	if sess.UserID != "" {
-		sm.mu.RLock()
-		epoch := sm.epochs[sess.UserID]
-		sm.mu.RUnlock()
-		if sess.Epoch != epoch {
-			return storage.Session{}, false
-		}
+	if sess.UserID != "" && sess.Epoch != sm.epochOf(sess.UserID) {
+		return storage.Session{}, false
 	}
 	return sess, true
 }
@@ -118,8 +161,15 @@ func (sm *SessionManager) RevokeAll(userID string) {
 	if userID == "" {
 		return
 	}
-	sm.mu.Lock()
+	// Serialise the whole bump-and-persist sequence so two simultaneous
+	// revocations cannot publish competing epoch snapshots.
+	sm.epochWriteMu.Lock()
+	defer sm.epochWriteMu.Unlock()
+	sm.epochMu.Lock()
 	sm.epochs[userID]++
+	sm.epochMu.Unlock()
+
+	sm.mu.Lock()
 	for token, sess := range sm.local {
 		if sess.UserID == userID {
 			delete(sm.local, token)
@@ -132,6 +182,9 @@ func (sm *SessionManager) RevokeAll(userID string) {
 				_ = sm.store.DeleteSession(sess.Token)
 			}
 		}
+		// Durable epoch: a restart must continue to reject tokens issued
+		// before this revocation.
+		_ = sm.persistEpochs()
 	}
 }
 

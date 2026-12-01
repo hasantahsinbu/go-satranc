@@ -208,6 +208,12 @@ func TestPGNEndpointReturnsPGN(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK || game.State == nil {
 		t.Fatalf("create: %v %s", err, created.Body.String())
 	}
+	// Play a move first: previously this test relied on the date header
+	// ("2026.11.30") containing "1." and broke when the calendar changed.
+	moved := postJSON(t, h, "/api/move", `{"gameId":"`+game.ID+`","from":"e2","to":"e4","promo":""}`)
+	if moved.Code != http.StatusOK {
+		t.Fatalf("move = %d %s", moved.Code, moved.Body.String())
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/pgn?gameId="+game.ID, nil))
 	if rec.Code != http.StatusOK {

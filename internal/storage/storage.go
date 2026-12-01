@@ -70,15 +70,15 @@ type TournamentRecord struct {
 
 // AnalysisRecord is a named saved analysis (move tree JSON).
 type AnalysisRecord struct {
-	ID        string
-	UserID    string
-	Name      string
-	Variant   string
-	Tree      string
+	ID      string
+	UserID  string
+	Name    string
+	Variant string
+	Tree    string
 	// Tags and Version are additive (V40-11): tags power search and
 	// duplicate detection; Version is an optimistic-concurrency guard.
-	Tags      []string  `json:"tags,omitempty"`
-	Version   uint64    `json:"version,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+	Version   uint64   `json:"version,omitempty"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -97,6 +97,9 @@ type SessionRepository interface {
 	GetSession(token string) (Session, bool, error)
 	ListSessionsForUser(userID string) ([]Session, error)
 	DeleteSession(token string) error
+	// PutEpochs/GetEpochs persist per-user revocation epochs across restarts.
+	PutEpochs(map[string]uint64) error
+	GetEpochs() (map[string]uint64, error)
 }
 
 // GameRepository stores finished and active game records.
@@ -210,13 +213,13 @@ type StudyArrow struct {
 // StudyChapter is one line of study. PGN is kept verbatim while the structured
 // maps preserve annotations that the PGN tag/movetext round trip can lose.
 type StudyChapter struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	PGN        string              `json:"pgn"`
-	NAGs       map[string]string   `json:"nags,omitempty"`
-	Comments   map[string]string   `json:"comments,omitempty"`
-	Arrows     []StudyArrow        `json:"arrows,omitempty"`
-	Highlights []string            `json:"highlights,omitempty"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	PGN        string            `json:"pgn"`
+	NAGs       map[string]string `json:"nags,omitempty"`
+	Comments   map[string]string `json:"comments,omitempty"`
+	Arrows     []StudyArrow      `json:"arrows,omitempty"`
+	Highlights []string          `json:"highlights,omitempty"`
 }
 
 // StudyRecord is a shareable collection of chapters with one read-only token.
