@@ -7,6 +7,35 @@ import (
 	"testing"
 )
 
+func TestSnapshotLogOverlapDoesNotDuplicateEvents(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := GameEvent{GameID: "g1", Seq: 1, Type: "move", Payload: "e2e4"}
+	if err := store.AppendGameEvent(want); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a crash after the atomic snapshot rename but before the old
+	// append-only log is replaced. Open must tolerate this valid overlap.
+	if err := store.writeSnapshotOnDisk(0); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, err := reopened.GameEvents("g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Seq != want.Seq || got[0].Payload != want.Payload {
+		t.Fatalf("overlap replay produced %#v, want one copy of %#v", got, want)
+	}
+}
+
 func TestSegmentOnlyRecoveryAfterSnapshotLoss(t *testing.T) {
 	dir := t.TempDir()
 	store, err := Open(dir)

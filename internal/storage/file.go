@@ -89,6 +89,7 @@ func Open(dir string) (*FileStore, error) {
 		var restored snapshotData
 		if json.Unmarshal(data, &restored) == nil {
 			restored.ensureMaps()
+			deduplicateGameEvents(restored.Events)
 			s.snap = restored
 		}
 	}
@@ -217,6 +218,31 @@ func (s *FileStore) replay(offset int64) error {
 	return scanner.Err()
 }
 
+// appendUniqueGameEvent makes overlapping snapshot/log and segment/log replay
+// idempotent. Sequence numbers are the ordering identity for normal events;
+// the persistent ID also protects legacy records whose sequence is zero.
+func appendUniqueGameEvent(events []GameEvent, v GameEvent) []GameEvent {
+	for _, existing := range events {
+		if v.Seq != 0 && existing.Seq == v.Seq {
+			return events
+		}
+		if v.ID != "" && existing.ID == v.ID {
+			return events
+		}
+	}
+	return trimEvents(append(events, v))
+}
+
+func deduplicateGameEvents(all map[string][]GameEvent) {
+	for gameID, events := range all {
+		unique := make([]GameEvent, 0, len(events))
+		for _, event := range events {
+			unique = appendUniqueGameEvent(unique, event)
+		}
+		all[gameID] = unique
+	}
+}
+
 func (s *FileStore) apply(ev logEvent) {
 	switch ev.Kind {
 	case "user.put":
@@ -252,7 +278,7 @@ func (s *FileStore) apply(ev logEvent) {
 	case "event.append":
 		var v GameEvent
 		if json.Unmarshal(ev.Payload, &v) == nil {
-			s.snap.Events[v.GameID] = trimEvents(append(s.snap.Events[v.GameID], v))
+			s.snap.Events[v.GameID] = appendUniqueGameEvent(s.snap.Events[v.GameID], v)
 		}
 	case "rating.put":
 		var v Rating
