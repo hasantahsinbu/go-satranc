@@ -170,9 +170,11 @@ func TestAnalyzeMateAndForcedMovesEndToEnd(t *testing.T) {
 // labelling that every accuracy figure is an estimate.
 func TestPostGameReport(t *testing.T) {
 	body := AnalyzeRequest{
-		FEN: "4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1",
+		FEN:   "4k3/8/8/8/8/8/3q4/3RK3 w - - 0 1",
 		Moves: []string{"e1f1", "d2d1"},
-		Variant: "standard", BudgetMS: 20,
+		// 20ms was unreliable under a loaded suite (V40-F-01); the assertions
+		// concern classification structure/determinism, not search speed.
+		Variant: "standard", BudgetMS: 250,
 	}
 	run := func() AnalyzeResponse {
 		rec := httptest.NewRequest("POST", "/api/analyze", strings.NewReader(`{}`))

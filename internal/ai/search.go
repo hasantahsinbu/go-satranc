@@ -447,12 +447,23 @@ type SearchResult struct {
 // and an optional cancellation channel. Stale analyses close their channel so
 // the search unwinds at the next node.
 func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
+	if !acquireSearchSlot(cancel, deadline) {
+		return SearchResult{Move: legalFallback(pos), Depth: 0}
+	}
+	defer releaseSearchSlot()
 	return IterativeDeepening(pos, cfg, deadline, cancel)
 }
 
 // SearchDetailedWithHistory runs iterative deepening with prior position hash
 // counts so repetition can be detected inside the search tree.
 func SearchDetailedWithHistory(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, history map[uint64]int) SearchResult {
+	// Bound CPU use across concurrent games. Waiting respects both the
+	// cancellation channel and the search deadline; a cancelled game still
+	// receives a legal fallback move so it never drops its turn.
+	if !acquireSearchSlot(cancel, deadline) {
+		return SearchResult{Move: legalFallback(pos), Depth: 0}
+	}
+	defer releaseSearchSlot()
 	return iterativeDeepening(pos, cfg, deadline, cancel, nil, history)
 }
 

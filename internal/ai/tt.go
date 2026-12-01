@@ -2,6 +2,9 @@ package ai
 
 import (
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -18,6 +21,11 @@ const (
 	ttShardBits = 18
 	ttShardSize = 1 << ttShardBits
 	ttShardMask = ttShardSize - 1
+	// DefaultTTMemoryMB is the right-sized default for constrained devices.
+	// CHESS_TT_MB can raise it to 128 MB or more on capable machines.
+	DefaultTTMemoryMB = 16
+	ttMaxBits         = 22
+	ttMinBits         = 8
 )
 
 type ttEntry struct {
@@ -38,18 +46,45 @@ type ttShard struct {
 
 var (
 	ttStore     []ttShard
-	ttBits      = ttShardBits
-	ttEntryMask = uint64(ttShardMask)
+	ttBits      = ttMinBits
+	ttShift     uint64 // ttBits, published atomically for hot-path shard selection
+	ttEntryMask = uint64(1<<ttMinBits - 1)
 	ttGen       uint32
 	ttTotalFill uint64
 	ttConfigMu  sync.RWMutex
 )
 
 func init() {
-	ttStore = make([]ttShard, ttShards)
-	for i := range ttStore {
-		ttStore[i].entries = make([]ttEntry, ttShardSize)
+	mb := DefaultTTMemoryMB
+	if value := strings.TrimSpace(os.Getenv("CHESS_TT_MB")); value != "" {
+		if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			mb = n
+		}
 	}
+	if err := ConfigureTTMemoryMB(mb); err != nil {
+		_ = ConfigureTT(ttShards, 14)
+	}
+}
+
+// ConfigureTTMemoryMB sizes the table to at most mb megabytes. The per-shard
+// entry count is always a power of two, so index masking stays within bounds.
+func ConfigureTTMemoryMB(mb int) error {
+	if mb < 1 {
+		return fmt.Errorf("tt memory must be at least 1 MB, got %d", mb)
+	}
+	entryBytes := int64(unsafe.Sizeof(ttEntry{}))
+	budget := int64(mb) * 1024 * 1024
+	targetEntries := budget / entryBytes
+	shards := ttShards
+	if targetEntries < int64(shards)*(1<<ttMinBits) {
+		shards = 1
+	}
+	perShard := targetEntries / int64(shards)
+	bits := ttMinBits
+	for bits < ttMaxBits && (int64(1)<<(bits+1)) <= perShard {
+		bits++
+	}
+	return ConfigureTT(shards, bits)
 }
 
 // ConfigureTT resizes the shared table. It must be called while no searches
@@ -70,6 +105,7 @@ func ConfigureTT(shards, bits int) error {
 	}
 	ttStore = store
 	ttBits = bits
+	atomic.StoreUint64(&ttShift, uint64(bits))
 	ttEntryMask = uint64(1<<bits - 1)
 	atomic.AddUint32(&ttGen, 1)
 	atomic.StoreUint64(&ttTotalFill, 0)
@@ -98,8 +134,12 @@ func RuleAwareKey(hash uint64, halfmove, repetitions int) uint64 {
 	return hash ^ uint64(uint16(halfmove))*halfMul ^ uint64(uint16(repetitions))*repMul
 }
 
+// shardFor uses the HIGH key bits for sharding while the low bits select the
+// slot inside a shard. Using the same low bits for both collapses the table to
+// a single shard's worth of distinct slots.
 func shardFor(key uint64) *ttShard {
-	return &ttStore[key&uint64(len(ttStore)-1)]
+	shift := atomic.LoadUint64(&ttShift)
+	return &ttStore[(key>>shift)&uint64(len(ttStore)-1)]
 }
 
 func incrementGen() {
