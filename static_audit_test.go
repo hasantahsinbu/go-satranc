@@ -25,6 +25,34 @@ var htmlIDRE = regexp.MustCompile(`\bid\s*=\s*["']([^"']+)["']`)
 var jsIDRE = regexp.MustCompile(`(?:\$\(\s*|getElementById\(\s*)["']([A-Za-z][\w-]*)["']`)
 var assetRE = regexp.MustCompile(`(?:src|href)\s*=\s*["']([^"']+)["']`)
 
+func TestMakefileJSSmokeCoverage(t *testing.T) {
+	data, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(data), "\njs-smoke:\n")
+	if start < 0 {
+		t.Fatal("Makefile has no js-smoke target")
+	}
+	block := string(data)[start:]
+	if end := strings.Index(block[1:], "\n\n"); end >= 0 {
+		block = block[:end+1]
+	}
+	entries, err := os.ReadDir("scripts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || filepath.Ext(name) != ".js" {
+			continue
+		}
+		if !strings.Contains(block, "node scripts/"+name) {
+			t.Errorf("js-smoke does not run scripts/%s", name)
+		}
+	}
+}
+
 func TestStaticAudit(t *testing.T) {
 	ids := map[string]bool{}
 	htmlFiles := []string{}

@@ -37,6 +37,10 @@ observability:
 
 js-smoke:
 	@node scripts/page_smoke.js
+	@node scripts/board_keyboard_smoke.js
+	@node scripts/chess960_premove_smoke.js
+	@node scripts/logout_dom_smoke.js
+	@node scripts/pgn_roundtrip.js
 	@node scripts/analysis_state_smoke.js
 	@node scripts/sw_cache_smoke.js
 	@node scripts/audio_smoke.js
