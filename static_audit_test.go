@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ var knownDynamicIDs = map[string]bool{
 	"analysisSummary": true, "connDot": true, "connPill": true,
 	"connText": true, "lobbyList": true, "mobileMenuBtn": true,
 	"mobileNav": true, "onlineControls": true, "openingBadge": true,
-	"toast": true,
+	"toast":           true,
 	"analysisPostBtn": true, "commandPalette": true, "commandPaletteList": true,
 	"commandPaletteInput": true,
 }
@@ -91,5 +92,27 @@ func TestStaticAudit(t *testing.T) {
 	}
 	if len(jsFiles) < 26 {
 		t.Fatalf("only %d JS files discovered, want >= 26", len(jsFiles))
+	}
+	// Mission 4: every local script must defer (or be a module) so first
+	// paint is not blocked on mobile. Execution order is preserved by defer.
+	scriptRE := regexp.MustCompile(`<script\b[^>]*src\s*=\s*["'][^"']+["'][^>]*>`)
+	for _, path := range htmlFiles {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tag := range scriptRE.FindAllString(string(data), -1) {
+			if !strings.Contains(tag, "defer") && !strings.Contains(tag, `type="module"`) {
+				t.Errorf("%s has a render-blocking script tag: %s", path, tag)
+			}
+		}
+	}
+	// Incremental board rendering: the 64 square nodes must never be wiped.
+	board, err := os.ReadFile("web/board/render.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(board), "host.innerHTML") || !strings.Contains(string(board), "WeakMap") {
+		t.Error("board renderer must reuse square nodes instead of replacing innerHTML")
 	}
 }

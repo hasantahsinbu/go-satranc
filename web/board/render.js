@@ -10,44 +10,122 @@
     const f=sq.charCodeAt(0)-97, r=parseInt(sq[1],10)-1;
     return flip?{x:7-f,y:r}:{x:f,y:7-r};
   };
+
+  // One persistent node per board square (rank*8+file). Nodes are created
+  // once per host; every subsequent render diffs state in place so pointer
+  // drags and event listeners survive clock ticks and spectator updates.
+  const registry=new WeakMap();
+  const MANAGED=new Set(['sq','dark','light','last','check','selected','target','capture','premove','premove-src']);
+  const sqName=idx=>String.fromCharCode(97+(idx&7))+String((idx>>3)+1);
+  function visualOrder(flip){
+    const order=[];
+    for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+      const rank=flip?row:7-row, file=flip?7-col:col;
+      order.push(rank*8+file);
+    }
+    return order;
+  }
+  function ensureBoard(host){
+    let entry=registry.get(host);
+    if(entry&&entry.nodes.length===64&&entry.nodes.every(n=>n.parentNode===host)) return entry;
+    entry={nodes:new Array(64),parts:new Array(64),state:new Array(64).fill(null),order:''};
+    for(let idx=0;idx<64;idx++){
+      const rank=idx>>3,file=idx&7;
+      const cell=document.createElement('div');
+      cell.className='sq '+((rank+file)%2===0?'dark':'light');
+      cell.dataset.sq=sqName(idx);
+      cell.setAttribute('role','gridcell');
+      cell.tabIndex=-1;
+      const holder=document.createElement('span');
+      holder.className='piece-holder';
+      const rankLbl=document.createElement('span');
+      rankLbl.className='coord coord-rank'; rankLbl.textContent=String(rank+1);
+      const fileLbl=document.createElement('span');
+      fileLbl.className='coord coord-file'; fileLbl.textContent=String.fromCharCode(97+file);
+      const preNum=document.createElement('span');
+      preNum.className='premove-num'; preNum.hidden=true;
+      cell.appendChild(holder); cell.appendChild(rankLbl);
+      cell.appendChild(fileLbl); cell.appendChild(preNum);
+      entry.nodes[idx]=cell;
+      entry.parts[idx]={holder,rankLbl,fileLbl,preNum};
+      host.appendChild(cell);
+    }
+    registry.set(host,entry);
+    return entry;
+  }
+  board.squareNodes=host=>ensureBoard(host).nodes.slice();
+
   board.renderSquares=(host,flat,opts,pieceEl)=>{
     if(!host) return;
     opts=opts||{};
     const flip=opts.orientation==='b';
     host.setAttribute('role','grid');
     host.setAttribute('aria-label','Chessboard');
-    host.innerHTML='';
-    for(let row=0;row<8;row++){
-      for(let col=0;col<8;col++){
-        const rank=flip?row:7-row, file=flip?7-col:col;
-        const sq=String.fromCharCode(97+file)+String(rank+1);
-        const pc=flat[rank*8+file]||0;
-        const cell=document.createElement('div');
-        cell.className='sq '+((rank+file)%2===0?'dark':'light');
-        cell.dataset.sq=sq;
-        cell.setAttribute('role','gridcell');
-        cell.setAttribute('aria-label',sq+(pc>0?' white':' black')+' piece');
-        cell.tabIndex=-1;
-        if(opts.lastMove&&(opts.lastMove.from===sq||opts.lastMove.to===sq)) cell.classList.add('last');
-        if(opts.checkSq===sq) cell.classList.add('check');
-        if(opts.selected===sq) cell.classList.add('selected');
-        if((opts.targets||[]).includes(sq)) cell.classList.add(pc!==0?'capture':'target');
-        (opts.premoves||[]).forEach((m,i)=>{
-          if(m.from===sq||m.to===sq){
-            cell.classList.add('premove');
-            cell.dataset.premoveIndex=String(i+1);
-          }
-        });
-        if((opts.premoveSrc||'')===sq||(opts.premoves&&opts.premoves[0]&&opts.premoves[0].from===sq)) cell.classList.add('premove-src');
-        if(pc!==0&&pieceEl) cell.appendChild(pieceEl(pc));
-        if(cell.dataset.premoveIndex){
-          const num=document.createElement('span'); num.className='premove-num';
-          num.textContent=cell.dataset.premoveIndex; cell.appendChild(num);
-        }
-        if(col===0){const c=document.createElement('span');c.className='coord coord-rank';c.textContent=String(rank+1);cell.appendChild(c);}
-        if(row===7){const c=document.createElement('span');c.className='coord coord-file';c.textContent=String.fromCharCode(97+file);cell.appendChild(c);}
-        host.appendChild(cell);
+    const entry=ensureBoard(host);
+    const order=visualOrder(flip);
+    const targets=new Set(opts.targets||[]);
+    const last=new Set([opts.lastMove&&opts.lastMove.from,opts.lastMove&&opts.lastMove.to]);
+    const preIndex=new Map();
+    (opts.premoves||[]).forEach((m,i)=>{
+      preIndex.set(m.from,String(i+1));
+      preIndex.set(m.to,String(i+1));
+    });
+    const preSrc=new Set([opts.premoveSrc,(opts.premoves&&opts.premoves[0]&&opts.premoves[0].from)]);
+
+    for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+      const rank=flip?row:7-row,file=flip?7-col:col;
+      const idx=rank*8+file;
+      const cell=entry.nodes[idx],parts=entry.parts[idx];
+      const pc=(flat&&flat[idx])||0;
+      const sq=sqName(idx);
+      const state={
+        piece:pc,
+        selected:opts.selected===sq,
+        target:targets.has(sq)&&pc===0,
+        capture:targets.has(sq)&&pc!==0,
+        last:last.has(sq),
+        check:opts.checkSq===sq,
+        premove:preIndex.has(sq),
+        premoveSrc:preSrc.has(sq)
+      };
+      const prev=entry.state[idx];
+      if(prev&&state.piece!==prev.piece&&pieceEl){
+        while(parts.holder.firstChild) parts.holder.removeChild(parts.holder.firstChild);
+        if(state.piece!==0) parts.holder.appendChild(pieceEl(state.piece));
       }
+      if(!prev&&state.piece!==0&&pieceEl) parts.holder.appendChild(pieceEl(state.piece));
+      const classes=['sq',(rank+file)%2===0?'dark':'light'];
+      if(state.last) classes.push('last');
+      if(state.check) classes.push('check');
+      if(state.selected) classes.push('selected');
+      if(state.target) classes.push('target');
+      if(state.capture) classes.push('capture');
+      if(state.premove) classes.push('premove');
+      if(state.premoveSrc) classes.push('premove-src');
+      // Preserve classes owned by drag/gesture code (managed set is fixed).
+      let extras=[];
+      if(cell.classList&&cell.classList.forEach){
+        cell.classList.forEach(c=>{ if(!MANAGED.has(c)) extras.push(c); });
+      }
+      const desired=classes.concat(extras).join(' ');
+      if(cell.className!==desired) cell.className=desired;
+      const label=sq+(pc>0?' white':' black')+' piece';
+      if(cell.getAttribute('aria-label')!==label) cell.setAttribute('aria-label',label);
+      const num=preIndex.get(sq)||'';
+      if(parts.preNum.textContent!==num) parts.preNum.textContent=num;
+      parts.preNum.hidden=!state.premove;
+      parts.rankLbl.hidden=col!==0;
+      parts.fileLbl.hidden=row!==7;
+      if(parts.rankLbl.textContent!==String(rank+1)) parts.rankLbl.textContent=String(rank+1);
+      if(parts.fileLbl.textContent!==String.fromCharCode(97+file)) parts.fileLbl.textContent=String.fromCharCode(97+file);
+      if(cell.dataset.premoveIndex!==num){ if(num) cell.dataset.premoveIndex=num; else delete cell.dataset.premoveIndex; }
+      entry.state[idx]=state;
+    }
+    // Flipping reorders existing nodes; it never replaces them.
+    const key=order.join(',');
+    if(entry.order!==key){
+      for(const idx of order) host.appendChild(entry.nodes[idx]);
+      entry.order=key;
     }
   };
   board.drawArrows=(svg,arrows,orientation,width)=>{

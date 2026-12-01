@@ -84,6 +84,8 @@
   .sq.light { background:var(--light); }
   .sq.dark { background:var(--dark); }
   .sq svg { width:88%; height:88%; max-width:100%; max-height:100%; pointer-events:none; display:block; }
+  .piece-holder { position:relative; display:flex; align-items:center; justify-content:center;
+                  width:100%; height:100%; pointer-events:none; z-index:1; }
   .sq.last::before { content:""; position:absolute; inset:0; background:var(--last); }
   .sq.check::before { content:""; position:absolute; inset:0; background:radial-gradient(circle,var(--check) 0%,transparent 72%); }
   .sq.selected::after { content:""; position:absolute; inset:0; background:var(--sel); }
@@ -295,3 +297,29 @@ a.nav-item:hover { filter:brightness(1.12); }
   #keyboardMoveBar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;}}
+
+/* Mission 4: dynamic viewport and notch/toolbar safe areas. */
+:root{
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px);
+  --safe-right:env(safe-area-inset-right,0px);
+}
+html,body,#game{ min-height:100vh; min-height:100dvh; }
+.view{ min-height:100dvh; }
+header{ padding-top:calc(6px + var(--safe-top));
+        padding-left:calc(2px + var(--safe-left));
+        padding-right:calc(2px + var(--safe-right)); }
+.board-dock{ padding-bottom:calc(8px + var(--safe-bottom)); }
+.action-dock{ padding-bottom:calc(4px + var(--safe-bottom)); }
+.mobile-nav{ top:calc(56px + var(--safe-top));
+             left:calc(12px + var(--safe-left));
+             right:calc(12px + var(--safe-right)); }
+.modal{ padding:calc(20px + var(--safe-top)) calc(20px + var(--safe-right))
+                calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left)); }
+.skip-link:focus{ top:calc(12px + var(--safe-top)); left:calc(12px + var(--safe-left)); }
+@media (max-width:420px){
+  .app{ padding-left:max(8px,var(--safe-left)); padding-right:max(8px,var(--safe-right)); }
+  .board{ width:100%; max-width:100%; }
+  .action-row button{ min-width:44px; min-height:44px; }
+}
