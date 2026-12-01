@@ -87,6 +87,7 @@ type AnalysisRecord struct {
 type UserRepository interface {
 	PutUser(User) error
 	GetUser(id string) (User, bool, error)
+	GetUserByUsername(username string) (User, bool, error)
 	ListUsers() ([]User, error)
 	DeleteUser(id string) error
 }

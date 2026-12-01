@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
-	"sort"
 )
 
 const (
@@ -26,25 +26,25 @@ func DataDir() string {
 }
 
 type snapshotData struct {
-	LogOffset   int64                       `json:"logOffset"`
-	Users       map[string]User             `json:"users"`
-	Sessions    map[string]Session          `json:"sessions"`
-	Games       map[string]GameRecord       `json:"games"`
-	Events      map[string][]GameEvent      `json:"events"`
-	Ratings     map[string]Rating           `json:"ratings"`
-	Tournaments map[string]TournamentRecord `json:"tournaments"`
-	Analyses    map[string]AnalysisRecord   `json:"analyses"`
-	Repertoires map[string]RepertoireRecord `json:"repertoires"`
-	Reviews     map[string]ReviewRecord     `json:"reviews"`
-	PuzzleProgress map[string]PuzzleProgressRecord `json:"puzzleProgress"`
-	Studies map[string]StudyRecord `json:"studies"`
-	RushSessions map[string]RushSession `json:"rushSessions"`
-	RushBests    map[string]RushBest    `json:"rushBests"`
-	CustomPuzzles map[string]CustomPuzzle `json:"customPuzzles"`
-	Articles      map[string]Article      `json:"articles"`
-	ArticleReactions map[string]ArticleReaction `json:"articleReactions"`
-	ArticleComments  map[string]ArticleComment  `json:"articleComments"`
-	SegmentGen       uint64                     `json:"segmentGen,omitempty"`
+	LogOffset        int64                           `json:"logOffset"`
+	Users            map[string]User                 `json:"users"`
+	Sessions         map[string]Session              `json:"sessions"`
+	Games            map[string]GameRecord           `json:"games"`
+	Events           map[string][]GameEvent          `json:"events"`
+	Ratings          map[string]Rating               `json:"ratings"`
+	Tournaments      map[string]TournamentRecord     `json:"tournaments"`
+	Analyses         map[string]AnalysisRecord       `json:"analyses"`
+	Repertoires      map[string]RepertoireRecord     `json:"repertoires"`
+	Reviews          map[string]ReviewRecord         `json:"reviews"`
+	PuzzleProgress   map[string]PuzzleProgressRecord `json:"puzzleProgress"`
+	Studies          map[string]StudyRecord          `json:"studies"`
+	RushSessions     map[string]RushSession          `json:"rushSessions"`
+	RushBests        map[string]RushBest             `json:"rushBests"`
+	CustomPuzzles    map[string]CustomPuzzle         `json:"customPuzzles"`
+	Articles         map[string]Article              `json:"articles"`
+	ArticleReactions map[string]ArticleReaction      `json:"articleReactions"`
+	ArticleComments  map[string]ArticleComment       `json:"articleComments"`
+	SegmentGen       uint64                          `json:"segmentGen,omitempty"`
 }
 
 func newSnapshotData() snapshotData {
@@ -54,7 +54,7 @@ func newSnapshotData() snapshotData {
 		Ratings: make(map[string]Rating), Tournaments: make(map[string]TournamentRecord),
 		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
 		Reviews: make(map[string]ReviewRecord), PuzzleProgress: make(map[string]PuzzleProgressRecord),
-		Studies: make(map[string]StudyRecord),
+		Studies:      make(map[string]StudyRecord),
 		RushSessions: make(map[string]RushSession), RushBests: make(map[string]RushBest),
 		CustomPuzzles: make(map[string]CustomPuzzle), Articles: make(map[string]Article),
 		ArticleReactions: make(map[string]ArticleReaction), ArticleComments: make(map[string]ArticleComment),
@@ -67,12 +67,16 @@ type logEvent struct {
 }
 
 // FileStore is an append-only JSONL store with atomic JSON snapshots.
+// mu protects in-memory state (including the username index); diskMu
+// serialises all physical writes so fsync never happens under mu.
 type FileStore struct {
-	mu   sync.Mutex
-	dir  string
-	snap    snapshotData
-	writes  uint64
-	cadence uint64
+	mu            sync.RWMutex
+	diskMu        sync.Mutex
+	dir           string
+	snap          snapshotData
+	writes        uint64
+	cadence       uint64
+	usernameIndex map[string]string // normalised username -> user id
 }
 
 // Open creates or recovers a file-backed store in dir.
@@ -80,7 +84,7 @@ func Open(dir string) (*FileStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &FileStore{dir: dir, snap: newSnapshotData()}
+	s := &FileStore{dir: dir, snap: newSnapshotData(), usernameIndex: make(map[string]string)}
 	if data, err := os.ReadFile(filepath.Join(dir, snapshotFile)); err == nil {
 		var restored snapshotData
 		if json.Unmarshal(data, &restored) == nil {
@@ -101,7 +105,36 @@ func Open(dir string) (*FileStore, error) {
 		s.apply(ev)
 	}
 	s.snap.SegmentGen = lastGen
+	s.rebuildUsernameIndex()
 	return s, nil
+}
+
+func usernameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// rebuildUsernameIndex reconstructs the O(1) lookup from the authoritative
+// user map after load/replay. It runs only during Open (single-threaded).
+func (s *FileStore) rebuildUsernameIndex() {
+	s.usernameIndex = make(map[string]string, len(s.snap.Users))
+	for id, user := range s.snap.Users {
+		s.usernameIndex[usernameKey(user.Username)] = id
+	}
+}
+
+// indexUser keeps the index consistent with a user write. Caller holds mu.
+func (s *FileStore) indexUser(user User) {
+	if old, exists := s.snap.Users[user.ID]; exists {
+		delete(s.usernameIndex, usernameKey(old.Username))
+	}
+	s.snap.Users[user.ID] = user
+	s.usernameIndex[usernameKey(user.Username)] = user.ID
+}
+
+// unindexUser removes a user from both maps. Caller holds mu.
+func (s *FileStore) unindexUser(id string) {
+	if old, exists := s.snap.Users[id]; exists {
+		delete(s.usernameIndex, usernameKey(old.Username))
+	}
+	delete(s.snap.Users, id)
 }
 
 func (d *snapshotData) ensureMaps() {
@@ -189,12 +222,12 @@ func (s *FileStore) apply(ev logEvent) {
 	case "user.put":
 		var v User
 		if json.Unmarshal(ev.Payload, &v) == nil {
-			s.snap.Users[v.ID] = v
+			s.indexUser(v)
 		}
 	case "user.delete":
 		var id string
 		if json.Unmarshal(ev.Payload, &id) == nil {
-			delete(s.snap.Users, id)
+			s.unindexUser(id)
 		}
 	case "session.put":
 		var v Session
@@ -337,15 +370,8 @@ func articleReactionKey(articleID, userID, kind string) string {
 
 func rushBestKey(ownerID, mode string) string { return ownerID + "\x00" + mode }
 
-func (s *FileStore) appendEvent(kind string, value any) error {
-	payload, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	line, err := json.Marshal(logEvent{Kind: kind, Payload: payload})
-	if err != nil {
-		return err
-	}
+// appendLine appends one already-encoded event. The caller holds diskMu.
+func (s *FileStore) appendLine(line []byte) error {
 	f, err := os.OpenFile(filepath.Join(s.dir, eventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -358,16 +384,34 @@ func (s *FileStore) appendEvent(kind string, value any) error {
 	return f.Sync()
 }
 
+// commit serialises the durable event (under diskMu) and separately applies
+// the in-memory change under a short mu lock. Reads never wait for fsync;
+// concurrent commits cannot reorder because diskMu is held through apply.
 func (s *FileStore) commit(kind string, value any, apply func()) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.appendEvent(kind, value); err != nil {
+	payload, err := json.Marshal(value)
+	if err != nil {
 		return err
 	}
+	line, err := json.Marshal(logEvent{Kind: kind, Payload: payload})
+	if err != nil {
+		return err
+	}
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	if err := s.appendLine(line); err != nil {
+		return err
+	}
+	s.mu.Lock()
 	apply()
 	s.writes++
 	s.trimMapsLocked()
-	s.maybeCompactLocked()
+	compact := s.cadence > 0 && s.writes%s.cadence == 0
+	s.mu.Unlock()
+	if compact {
+		// Compaction is an optimisation: acknowledged writes remain in the
+		// append-only log if it cannot be written.
+		_ = s.compactOnDisk()
+	}
 	return nil
 }
 
@@ -383,31 +427,21 @@ func (s *FileStore) SetSnapshotCadence(n int) {
 	s.mu.Unlock()
 }
 
-func (s *FileStore) maybeCompactLocked() {
-	if s.cadence == 0 || s.writes == 0 || s.writes%s.cadence != 0 {
-		return
-	}
-	if err := s.compactLocked(); err != nil {
-		// Compaction is an optimisation: acknowledged writes remain in the
-		// append-only log and will be replayed on the next open.
-		return
-	}
-}
-
 // Compact writes an atomic snapshot and then truncates the replayed prefix of
 // the event log. The rename happens before truncation, so a crash between the
 // two steps still recovers from the snapshot plus the untruncated tail.
+// The caller must hold diskMu (Compact acquires it for external callers).
 func (s *FileStore) Compact() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.compactLocked()
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	return s.compactOnDisk()
 }
 
-func (s *FileStore) compactLocked() error {
+func (s *FileStore) compactOnDisk() error {
 	// Write a snapshot with a zero replay offset first. A crash before the
 	// truncate simply replays the still-present log from zero (idempotent);
 	// after the truncate, new writes are replayed from zero as well.
-	if err := s.writeSnapshotLocked(0); err != nil {
+	if err := s.writeSnapshotOnDisk(0); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(filepath.Join(s.dir, eventsFile), os.O_WRONLY, 0o600)
@@ -417,10 +451,6 @@ func (s *FileStore) compactLocked() error {
 	if err != nil {
 		return err
 	}
-	// The snapshot already contains every event up to LogOffset, so the log can
-	// be emptied. On reopen, replay seeks to that recorded offset beyond EOF
-	// and reads nothing; a crash before this truncate is equally safe because
-	// the snapshot offset then skips exactly the already-applied prefix.
 	if err := f.Truncate(0); err != nil {
 		_ = f.Close()
 		return err
@@ -432,29 +462,33 @@ func (s *FileStore) compactLocked() error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	s.mu.Lock()
 	s.snap.LogOffset = 0
+	s.mu.Unlock()
 	return nil
 }
 
-// Snapshot writes a consistent atomic JSON snapshot.
+// Snapshot writes a consistent atomic JSON snapshot without holding mu
+// across disk I/O.
 func (s *FileStore) Snapshot() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.snapshotLocked()
-}
-
-func (s *FileStore) snapshotLocked() error {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
 	info, err := os.Stat(filepath.Join(s.dir, eventsFile))
 	offset := int64(0)
 	if err == nil {
 		offset = info.Size()
 	}
-	return s.writeSnapshotLocked(offset)
+	return s.writeSnapshotOnDisk(offset)
 }
 
-func (s *FileStore) writeSnapshotLocked(offset int64) error {
-	s.snap.LogOffset = offset
-	data, err := json.MarshalIndent(s.snap, "", "  ")
+// writeSnapshotOnDisk requires diskMu. State is copied under a brief read
+// lock, then serialised/written/synced/renamed with no store lock held.
+func (s *FileStore) writeSnapshotOnDisk(offset int64) error {
+	s.mu.RLock()
+	snapshot := s.snap
+	snapshot.LogOffset = offset
+	data, err := json.MarshalIndent(&snapshot, "", "  ")
+	s.mu.RUnlock()
 	if err != nil {
 		return err
 	}
@@ -493,17 +527,29 @@ func (s *FileStore) Close() error {
 }
 
 func (s *FileStore) PutUser(v User) error {
-	return s.commit("user.put", v, func() { s.snap.Users[v.ID] = v })
+	return s.commit("user.put", v, func() { s.indexUser(v) })
+}
+
+// GetUserByUsername is an O(1) lookup through the normalised username index.
+func (s *FileStore) GetUserByUsername(username string) (User, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id, ok := s.usernameIndex[usernameKey(username)]
+	if !ok {
+		return User{}, false, nil
+	}
+	user, found := s.snap.Users[id]
+	return user, found, nil
 }
 func (s *FileStore) GetUser(id string) (User, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Users[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListUsers() ([]User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]User, 0, len(s.snap.Users))
 	for _, v := range s.snap.Users {
 		out = append(out, v)
@@ -511,21 +557,21 @@ func (s *FileStore) ListUsers() ([]User, error) {
 	return out, nil
 }
 func (s *FileStore) DeleteUser(id string) error {
-	return s.commit("user.delete", id, func() { delete(s.snap.Users, id) })
+	return s.commit("user.delete", id, func() { s.unindexUser(id) })
 }
 
 func (s *FileStore) PutSession(v Session) error {
 	return s.commit("session.put", v, func() { s.snap.Sessions[v.Token] = v })
 }
 func (s *FileStore) GetSession(token string) (Session, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Sessions[token]
 	return v, ok, nil
 }
 func (s *FileStore) ListSessionsForUser(userID string) ([]Session, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []Session{}
 	for _, v := range s.snap.Sessions {
 		if v.UserID == userID {
@@ -542,14 +588,14 @@ func (s *FileStore) PutGame(v GameRecord) error {
 	return s.commit("game.put", v, func() { s.snap.Games[v.ID] = v })
 }
 func (s *FileStore) GetGame(id string) (GameRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Games[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListGames() ([]GameRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]GameRecord, 0, len(s.snap.Games))
 	for _, v := range s.snap.Games {
 		out = append(out, v)
@@ -561,8 +607,9 @@ func (s *FileStore) DeleteGame(id string) error {
 }
 
 func (s *FileStore) AppendGameEvent(v GameEvent) error {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if v.Seq == 0 {
 		var max uint64
 		for _, e := range s.snap.Events[v.GameID] {
@@ -575,13 +622,27 @@ func (s *FileStore) AppendGameEvent(v GameEvent) error {
 	if v.ID == "" {
 		v.ID = fmt.Sprintf("%s:%d", v.GameID, v.Seq)
 	}
-	if err := s.appendEvent("event.append", v); err != nil {
+	s.mu.Unlock()
+	payload, err := json.Marshal(v)
+	if err != nil {
 		return err
 	}
+	line, err := json.Marshal(logEvent{Kind: "event.append", Payload: payload})
+	if err != nil {
+		return err
+	}
+	if err := s.appendLine(line); err != nil {
+		return err
+	}
+	s.mu.Lock()
 	s.snap.Events[v.GameID] = trimEvents(append(s.snap.Events[v.GameID], v))
 	s.writes++
 	s.trimMapsLocked()
-	s.maybeCompactLocked()
+	compact := s.cadence > 0 && s.writes%s.cadence == 0
+	s.mu.Unlock()
+	if compact {
+		_ = s.compactOnDisk()
+	}
 	return nil
 }
 func (s *FileStore) GameEvents(gameID string) ([]GameEvent, error) {
@@ -607,14 +668,14 @@ func (s *FileStore) PutRating(v Rating) error {
 	return s.commit("rating.put", v, func() { s.snap.Ratings[ratingKey(v.UserID, v.Variant)] = v })
 }
 func (s *FileStore) GetRating(userID, variant string) (Rating, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Ratings[ratingKey(userID, variant)]
 	return v, ok, nil
 }
 func (s *FileStore) ListRatings(userID string) ([]Rating, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []Rating{}
 	for _, v := range s.snap.Ratings {
 		if userID == "" || v.UserID == userID {
@@ -628,14 +689,14 @@ func (s *FileStore) PutTournament(v TournamentRecord) error {
 	return s.commit("tournament.put", v, func() { s.snap.Tournaments[v.ID] = v })
 }
 func (s *FileStore) GetTournament(id string) (TournamentRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Tournaments[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListTournaments() ([]TournamentRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]TournamentRecord, 0, len(s.snap.Tournaments))
 	for _, v := range s.snap.Tournaments {
 		out = append(out, v)
@@ -650,14 +711,14 @@ func (s *FileStore) PutAnalysis(v AnalysisRecord) error {
 	return s.commit("analysis.put", v, func() { s.snap.Analyses[v.ID] = v })
 }
 func (s *FileStore) GetAnalysis(id string) (AnalysisRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Analyses[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListAnalyses(userID string) ([]AnalysisRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []AnalysisRecord{}
 	for _, v := range s.snap.Analyses {
 		if v.UserID == userID {
@@ -676,14 +737,14 @@ func (s *FileStore) PutRepertoire(v RepertoireRecord) error {
 	return s.commit("repertoire.put", v, func() { s.snap.Repertoires[v.ID] = v })
 }
 func (s *FileStore) GetRepertoire(id string) (RepertoireRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Repertoires[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListRepertoires(ownerID string) ([]RepertoireRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []RepertoireRecord{}
 	for _, v := range s.snap.Repertoires {
 		if ownerID == "" || v.OwnerID == ownerID {
@@ -700,14 +761,14 @@ func (s *FileStore) PutReview(v ReviewRecord) error {
 	return s.commit("review.put", v, func() { s.snap.Reviews[v.ID] = v })
 }
 func (s *FileStore) GetReview(id string) (ReviewRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Reviews[id]
 	return v, ok, nil
 }
 func (s *FileStore) ListReviews(ownerID string) ([]ReviewRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []ReviewRecord{}
 	for _, v := range s.snap.Reviews {
 		if ownerID == "" || v.OwnerID == ownerID {
@@ -724,8 +785,8 @@ func (s *FileStore) PutPuzzleProgress(v PuzzleProgressRecord) error {
 	return s.commit("puzzleProgress.put", v, func() { s.snap.PuzzleProgress[v.UserID] = v })
 }
 func (s *FileStore) GetPuzzleProgress(userID string) (PuzzleProgressRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.PuzzleProgress[userID]
 	return v, ok, nil
 }
@@ -734,8 +795,8 @@ func (s *FileStore) PutStudy(v StudyRecord) error {
 	return s.commit("study.put", v, func() { s.snap.Studies[v.ID] = v })
 }
 func (s *FileStore) GetStudy(id string) (StudyRecord, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Studies[id]
 	return v, ok, nil
 }
@@ -753,8 +814,8 @@ func (s *FileStore) FindStudyByShareToken(token string) (StudyRecord, bool, erro
 	return StudyRecord{}, false, nil
 }
 func (s *FileStore) ListStudies(ownerID string) ([]StudyRecord, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []StudyRecord{}
 	for _, v := range s.snap.Studies {
 		if ownerID == "" || v.OwnerID == ownerID {
@@ -767,7 +828,6 @@ func (s *FileStore) DeleteStudy(id string) error {
 	return s.commit("study.delete", id, func() { delete(s.snap.Studies, id) })
 }
 
-
 // --- Rush/Survival sessions (V30-01) ---
 
 func (s *FileStore) PutRushSession(v RushSession) error {
@@ -775,15 +835,15 @@ func (s *FileStore) PutRushSession(v RushSession) error {
 }
 
 func (s *FileStore) GetRushSession(id string) (RushSession, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.RushSessions[id]
 	return v, ok, nil
 }
 
 func (s *FileStore) ListRushSessions(ownerID string) ([]RushSession, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []RushSession{}
 	for _, v := range s.snap.RushSessions {
 		if ownerID == "" || v.OwnerID == ownerID {
@@ -798,8 +858,8 @@ func (s *FileStore) PutRushBest(v RushBest) error {
 }
 
 func (s *FileStore) GetRushBest(ownerID, mode string) (RushBest, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.RushBests[rushBestKey(ownerID, mode)]
 	return v, ok, nil
 }
@@ -809,15 +869,15 @@ func (s *FileStore) PutCustomPuzzle(v CustomPuzzle) error {
 }
 
 func (s *FileStore) GetCustomPuzzle(id string) (CustomPuzzle, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.CustomPuzzles[id]
 	return v, ok, nil
 }
 
 func (s *FileStore) ListCustomPuzzles(ownerID string) ([]CustomPuzzle, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []CustomPuzzle{}
 	for _, v := range s.snap.CustomPuzzles {
 		if v.OwnerID == ownerID || v.Public {
@@ -831,21 +891,20 @@ func (s *FileStore) DeleteCustomPuzzle(id string) error {
 	return s.commit("customPuzzle.delete", id, func() { delete(s.snap.CustomPuzzles, id) })
 }
 
-
 func (s *FileStore) PutArticle(v Article) error {
 	return s.commit("article.put", v, func() { s.snap.Articles[v.ID] = v })
 }
 
 func (s *FileStore) GetArticle(id string) (Article, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.Articles[id]
 	return v, ok, nil
 }
 
 func (s *FileStore) ListArticles() ([]Article, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []Article{}
 	for _, v := range s.snap.Articles {
 		out = append(out, v)
@@ -856,7 +915,6 @@ func (s *FileStore) ListArticles() ([]Article, error) {
 func (s *FileStore) DeleteArticle(id string) error {
 	return s.commit("article.delete", id, func() { delete(s.snap.Articles, id) })
 }
-
 
 func (s *FileStore) PutArticleReaction(v ArticleReaction) error {
 	return s.commit("articleReaction.put", v, func() {
@@ -870,8 +928,8 @@ func (s *FileStore) DeleteArticleReaction(articleID, userID, kind string) error 
 }
 
 func (s *FileStore) HasArticleReaction(articleID, userID, kind string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	_, ok := s.snap.ArticleReactions[articleReactionKey(articleID, userID, kind)]
 	return ok
 }
@@ -881,15 +939,15 @@ func (s *FileStore) PutArticleComment(v ArticleComment) error {
 }
 
 func (s *FileStore) GetArticleComment(id string) (ArticleComment, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	v, ok := s.snap.ArticleComments[id]
 	return v, ok, nil
 }
 
 func (s *FileStore) ListArticleComments(articleID string) ([]ArticleComment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := []ArticleComment{}
 	for _, v := range s.snap.ArticleComments {
 		if v.ArticleID == articleID {

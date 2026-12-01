@@ -31,10 +31,10 @@ var (
 )
 
 type segmentHeader struct {
-	Schema   int    `json:"schema"`
+	Schema     int    `json:"schema"`
 	Generation uint64 `json:"generation"`
-	Events   int    `json:"events"`
-	Checksum string `json:"checksum"`
+	Events     int    `json:"events"`
+	Checksum   string `json:"checksum"`
 }
 
 func segmentName(gen uint64) string {
@@ -181,8 +181,8 @@ func readSegmentFile(path string, gen uint64) ([]logEvent, error) {
 // between the snapshot rename and truncation still recovers from the snapshot
 // plus the still-present log (idempotent replay), exactly as before.
 func (s *FileStore) RotateSegments() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
 	_, gens, err := segmentPathList(s.dir)
 	if err != nil {
 		return err
@@ -206,8 +206,10 @@ func (s *FileStore) RotateSegments() error {
 	if err := WriteSegment(s.dir, gen, events); err != nil {
 		return err
 	}
+	s.mu.Lock()
 	s.snap.SegmentGen = gen
-	if err := s.writeSnapshotLocked(0); err != nil {
+	s.mu.Unlock()
+	if err := s.writeSnapshotOnDisk(0); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(s.dir, eventsFile), nil, 0o600)

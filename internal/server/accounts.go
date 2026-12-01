@@ -163,14 +163,10 @@ func (a *AccountService) Register(username, password, email string) (PublicUser,
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	users, err := a.store.ListUsers()
-	if err != nil {
+	if _, exists, err := a.store.GetUserByUsername(name); err != nil {
 		return PublicUser{}, storage.Session{}, err
-	}
-	for _, u := range users {
-		if strings.EqualFold(u.Username, name) {
-			return PublicUser{}, storage.Session{}, errAccountConflict
-		}
+	} else if exists {
+		return PublicUser{}, storage.Session{}, errAccountConflict
 	}
 	emailHash := ""
 	if trimmed := strings.ToLower(strings.TrimSpace(email)); trimmed != "" {
@@ -199,23 +195,18 @@ func (a *AccountService) Login(username, password string) (PublicUser, storage.S
 	if name == "" || password == "" {
 		return PublicUser{}, storage.Session{}, errBadCredentials
 	}
-	users, err := a.store.ListUsers()
+	u, found, err := a.store.GetUserByUsername(name)
 	if err != nil {
 		return PublicUser{}, storage.Session{}, err
 	}
-	for _, u := range users {
-		if strings.EqualFold(u.Username, name) {
-			if !verifyPassword(u.PasswordHash, password) {
-				return PublicUser{}, storage.Session{}, errBadCredentials
-			}
-			sess, err := a.sessions.Issue(u.ID, "")
-			if err != nil {
-				return PublicUser{}, storage.Session{}, err
-			}
-			return publicUser(u), sess, nil
-		}
+	if !found || !verifyPassword(u.PasswordHash, password) {
+		return PublicUser{}, storage.Session{}, errBadCredentials
 	}
-	return PublicUser{}, storage.Session{}, errBadCredentials
+	sess, err := a.sessions.Issue(u.ID, "")
+	if err != nil {
+		return PublicUser{}, storage.Session{}, err
+	}
+	return publicUser(u), sess, nil
 }
 
 // Find resolves a public account by ID or case-insensitive username.
@@ -230,16 +221,11 @@ func (a *AccountService) Find(userID, username string) (storage.User, bool, erro
 	if username == "" {
 		return storage.User{}, false, errInvalidAccount
 	}
-	users, err := a.store.ListUsers()
+	u, found, err := a.store.GetUserByUsername(username)
 	if err != nil {
 		return storage.User{}, false, err
 	}
-	for _, u := range users {
-		if strings.EqualFold(u.Username, username) {
-			return u, true, nil
-		}
-	}
-	return storage.User{}, false, nil
+	return u, found, nil
 }
 
 func (a *AccountService) Current(token string) (PublicUser, error) {

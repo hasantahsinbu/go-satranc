@@ -9,6 +9,7 @@ type memoryStore struct{}
 
 func (memoryStore) PutUser(User) error                                  { return nil }
 func (memoryStore) GetUser(string) (User, bool, error)                  { return User{}, false, nil }
+func (memoryStore) GetUserByUsername(string) (User, bool, error)        { return User{}, false, nil }
 func (memoryStore) ListUsers() ([]User, error)                          { return nil, nil }
 func (memoryStore) DeleteUser(string) error                             { return nil }
 func (memoryStore) PutSession(Session) error                            { return nil }
