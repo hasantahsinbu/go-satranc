@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -79,22 +80,54 @@ type FileStore struct {
 	usernameIndex map[string]string // normalised username -> user id
 }
 
+const compactionLogKind = "log.compact"
+
 // Open creates or recovers a file-backed store in dir.
 func Open(dir string) (*FileStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &FileStore{dir: dir, snap: newSnapshotData(), usernameIndex: make(map[string]string)}
-	if data, err := os.ReadFile(filepath.Join(dir, snapshotFile)); err == nil {
-		var restored snapshotData
-		if json.Unmarshal(data, &restored) == nil {
+	data, snapshotErr := os.ReadFile(filepath.Join(dir, snapshotFile))
+	switch {
+	case snapshotErr == nil:
+		restored, err := decodeSnapshot(data)
+		if err != nil {
+			// Legacy stores without a compaction marker can still recover from a
+			// complete, non-empty log. A compacted/segmented log is only a suffix
+			// and is never accepted as a substitute for the missing snapshot.
+			paths, _, pathErr := segmentPathList(dir)
+			if pathErr != nil {
+				return nil, pathErr
+			}
+			outcome, replayErr := s.replay(0)
+			if replayErr != nil {
+				return nil, fmt.Errorf("snapshot is corrupt (%v); event-log fallback failed: %w", err, replayErr)
+			}
+			if outcome.compacted || len(paths) != 0 || outcome.records == 0 {
+				return nil, fmt.Errorf("snapshot is corrupt and no verified complete event log exists: %w", err)
+			}
+		} else {
 			restored.ensureMaps()
 			deduplicateGameEvents(restored.Events)
 			s.snap = restored
+			if err := validateLogOffset(dir, s.snap.LogOffset); err != nil {
+				return nil, err
+			}
+			if _, err := s.replay(s.snap.LogOffset); err != nil {
+				return nil, err
+			}
 		}
-	}
-	if err := s.replay(s.snap.LogOffset); err != nil {
-		return nil, err
+	case os.IsNotExist(snapshotErr):
+		outcome, err := s.replay(0)
+		if err != nil {
+			return nil, err
+		}
+		if outcome.compacted {
+			return nil, fmt.Errorf("snapshot is missing and the compacted event log is not a complete recovery source")
+		}
+	default:
+		return nil, snapshotErr
 	}
 	// Segments written after the snapshot are replayed in generation order;
 	// a partial segment is skipped by ReadSegments.
@@ -103,11 +136,72 @@ func Open(dir string) (*FileStore, error) {
 		return nil, err
 	}
 	for _, ev := range segmented {
-		s.apply(ev)
+		if err := s.apply(ev); err != nil {
+			return nil, fmt.Errorf("replay segmented %s event: %w", ev.Kind, err)
+		}
 	}
 	s.snap.SegmentGen = lastGen
 	s.rebuildUsernameIndex()
 	return s, nil
+}
+
+// decodeSnapshot rejects both malformed JSON and JSON objects which cannot be
+// snapshots written by any version of FileStore. Additive repository fields may
+// be absent, but the original persistence envelope is required.
+func decodeSnapshot(data []byte) (snapshotData, error) {
+	var restored snapshotData
+	if err := json.Unmarshal(data, &restored); err != nil {
+		return restored, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return restored, err
+	}
+	for _, name := range []string{
+		"logOffset", "users", "sessions", "games", "events", "ratings", "tournaments", "analyses",
+	} {
+		value, found := fields[name]
+		if !found || string(value) == "null" {
+			return restored, fmt.Errorf("snapshot is missing required field %q", name)
+		}
+	}
+	return restored, nil
+}
+
+func validateLogOffset(dir string, offset int64) error {
+	if offset < 0 {
+		return fmt.Errorf("invalid negative snapshot log offset %d", offset)
+	}
+	path := filepath.Join(dir, eventsFile)
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		if offset == 0 {
+			return nil
+		}
+		return fmt.Errorf("snapshot log offset %d exceeds a missing event log", offset)
+	}
+	if err != nil {
+		return err
+	}
+	if offset > info.Size() {
+		return fmt.Errorf("snapshot log offset %d exceeds event log size %d", offset, info.Size())
+	}
+	if offset == 0 {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	var previous [1]byte
+	if _, err := file.ReadAt(previous[:], offset-1); err != nil {
+		return fmt.Errorf("validate snapshot log offset %d: %w", offset, err)
+	}
+	if previous[0] != '\n' {
+		return fmt.Errorf("snapshot log offset %d is inside an event record", offset)
+	}
+	return nil
 }
 
 func usernameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
@@ -192,30 +286,88 @@ func (d *snapshotData) ensureMaps() {
 	}
 }
 
-func (s *FileStore) replay(offset int64) error {
-	f, err := os.Open(filepath.Join(s.dir, eventsFile))
+type replayOutcome struct {
+	records   int
+	compacted bool
+}
+
+// replay applies only complete newline-terminated records. A malformed
+// terminated record is corruption, including at the end of the file. The sole
+// tolerated damage is an unterminated final write; it is removed before any
+// subsequent append can turn it into a malformed middle record.
+func (s *FileStore) replay(offset int64) (replayOutcome, error) {
+	var outcome replayOutcome
+	path := filepath.Join(s.dir, eventsFile)
+	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return nil
+		return outcome, nil
 	}
 	if err != nil {
-		return err
+		return outcome, err
 	}
 	defer f.Close()
 	if offset > 0 {
 		if _, err := f.Seek(offset, 0); err != nil {
-			return err
+			return outcome, err
 		}
 	}
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		var ev logEvent
-		if json.Unmarshal(scanner.Bytes(), &ev) != nil {
+	reader := bufio.NewReader(f)
+	position := offset
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		terminated := len(line) != 0 && line[len(line)-1] == '\n'
+		if terminated {
+			recordOffset := position
+			position += int64(len(line))
+			var ev logEvent
+			if err := json.Unmarshal(line, &ev); err != nil {
+				return outcome, fmt.Errorf("malformed event record at byte %d: %w", recordOffset, err)
+			}
+			if ev.Kind == compactionLogKind {
+				if err := validateLogPayload(ev); err != nil {
+					return outcome, fmt.Errorf("invalid compaction marker at byte %d: %w", recordOffset, err)
+				}
+				outcome.compacted = true
+			} else {
+				if err := s.apply(ev); err != nil {
+					return outcome, fmt.Errorf("invalid event record at byte %d: %w", recordOffset, err)
+				}
+				outcome.records++
+			}
+			if readErr != nil && readErr != io.EOF {
+				return outcome, readErr
+			}
 			continue
 		}
-		s.apply(ev)
+		if readErr == io.EOF {
+			if len(line) != 0 {
+				if err := truncateEventLog(path, position); err != nil {
+					return outcome, fmt.Errorf("repair incomplete event tail at byte %d: %w", position, err)
+				}
+			}
+			return outcome, nil
+		}
+		if readErr != nil {
+			return outcome, readErr
+		}
+		return outcome, fmt.Errorf("event log reader returned an unterminated record without EOF")
 	}
-	return scanner.Err()
+}
+
+func truncateEventLog(path string, size int64) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(size); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // appendUniqueGameEvent makes overlapping snapshot/log and segment/log replay
@@ -243,7 +395,71 @@ func deduplicateGameEvents(all map[string][]GameEvent) {
 	}
 }
 
-func (s *FileStore) apply(ev logEvent) {
+func validateLogPayload(ev logEvent) error {
+	if ev.Kind == "" {
+		return fmt.Errorf("event kind is missing")
+	}
+	if len(ev.Payload) == 0 || string(ev.Payload) == "null" {
+		return fmt.Errorf("%s event payload is missing", ev.Kind)
+	}
+	var destination any
+	switch ev.Kind {
+	case "user.put":
+		destination = new(User)
+	case "user.delete", "session.delete", "game.delete", "tournament.delete",
+		"analysis.delete", "repertoire.delete", "review.delete", "study.delete",
+		"customPuzzle.delete", "article.delete", "articleReaction.delete":
+		destination = new(string)
+	case "session.put":
+		destination = new(Session)
+	case "game.put":
+		destination = new(GameRecord)
+	case "event.append":
+		destination = new(GameEvent)
+	case "rating.put":
+		destination = new(Rating)
+	case "tournament.put":
+		destination = new(TournamentRecord)
+	case "analysis.put":
+		destination = new(AnalysisRecord)
+	case "repertoire.put":
+		destination = new(RepertoireRecord)
+	case "review.put":
+		destination = new(ReviewRecord)
+	case "puzzleProgress.put":
+		destination = new(PuzzleProgressRecord)
+	case "study.put":
+		destination = new(StudyRecord)
+	case "rushSession.put":
+		destination = new(RushSession)
+	case "rushBest.put":
+		destination = new(RushBest)
+	case "customPuzzle.put":
+		destination = new(CustomPuzzle)
+	case "article.put":
+		destination = new(Article)
+	case "articleReaction.put":
+		destination = new(ArticleReaction)
+	case "articleComment.put":
+		destination = new(ArticleComment)
+	case "backup.import":
+		destination = new(backupImport)
+	case compactionLogKind:
+		destination = new(map[string]any)
+	default:
+		// Unknown non-empty event kinds remain forward-compatible.
+		return nil
+	}
+	if err := json.Unmarshal(ev.Payload, destination); err != nil {
+		return fmt.Errorf("decode %s payload: %w", ev.Kind, err)
+	}
+	return nil
+}
+
+func (s *FileStore) apply(ev logEvent) error {
+	if err := validateLogPayload(ev); err != nil {
+		return err
+	}
 	switch ev.Kind {
 	case "user.put":
 		var v User
@@ -385,7 +601,15 @@ func (s *FileStore) apply(ev logEvent) {
 		if json.Unmarshal(ev.Payload, &v) == nil {
 			s.snap.ArticleComments[v.ID] = v
 		}
+	case "backup.import":
+		var plan backupImport
+		if json.Unmarshal(ev.Payload, &plan) == nil {
+			s.applyBackupImport(plan)
+		}
+	case compactionLogKind:
+		// The marker only attests that the live log starts after compaction.
 	}
+	return nil
 }
 
 func ratingKey(userID, variant string) string { return userID + "\x00" + variant }
@@ -486,6 +710,16 @@ func (s *FileStore) compactOnDisk() error {
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	// A marker distinguishes a compacted suffix log from a legacy complete
+	// log. If the snapshot is later damaged, Open must never mistake writes
+	// made after this point for a full recovery source.
+	marker, err := json.Marshal(logEvent{Kind: compactionLogKind, Payload: json.RawMessage(`{}`)})
+	if err != nil {
+		return err
+	}
+	if err := s.appendLine(marker); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -724,7 +958,7 @@ func (s *FileStore) ListAnalyses(userID string) ([]AnalysisRecord, error) {
 	defer s.mu.RUnlock()
 	out := []AnalysisRecord{}
 	for _, v := range s.snap.Analyses {
-		if v.UserID == userID {
+		if userID == "" || v.UserID == userID {
 			out = append(out, v)
 		}
 	}
