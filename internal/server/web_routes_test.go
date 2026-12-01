@@ -82,7 +82,7 @@ func TestEndgamePageLoadsSharedBoardAssets(t *testing.T) {
 	if !strings.Contains(endgame, `href="/shared.css"`) {
 		t.Fatal("endgame.html does not load shared.css")
 	}
-	scriptTag := regexp.MustCompile(`<script src="([^"]+)"></script>`)
+	scriptTag := regexp.MustCompile(`<script[^>]*\bsrc="([^"]+)"[^>]*></script>`)
 	srcs := func(page string) []string {
 		var out []string
 		for _, m := range scriptTag.FindAllStringSubmatch(page, -1) {
