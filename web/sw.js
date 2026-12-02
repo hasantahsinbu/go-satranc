@@ -2,26 +2,25 @@ let CACHE='go-satranc-legacy';
 let PRECACHE=['/','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/lessons','/explorer','/leaderboard','/studio','/articles','/articles/new','/shared.css','/shared.js','/shared-shell.js','/analysis.js','/endgame.js','/account.js','/core/dom.js','/board/render.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
   e.waitUntil((async()=>{
-    let cacheName=CACHE, assets=PRECACHE.slice(), manifestOk=false;
+    let cacheName=CACHE, assets=PRECACHE.slice();
     try{
       const r=await fetch('/assets-manifest.json',{cache:'no-store'});
       if(r.ok){
         const m=await r.json();
         if(m.hash) cacheName='go-satranc-'+m.hash;
         if(Array.isArray(m.assets)&&m.assets.length) assets=m.assets;
-        manifestOk=true;
       }
     }catch(err){}
     const c=await caches.open(cacheName);
-    const results=await Promise.allSettled(assets.map(async u=>{
+    // Activate only a complete offline snapshot. HTTP errors, opaque responses,
+    // network failures and cache-write failures all reject installation, while
+    // the previous cache name and its valid contents remain untouched.
+    await Promise.all(assets.map(async u=>{
       const r=await fetch(u,{cache:'no-store'});
-      if(r&&r.ok&&r.type==='basic') await c.put(u,r.clone());
+      if(!r||!r.ok||r.type!=='basic') throw new Error('precache asset failed: '+u);
+      await c.put(u,r.clone());
     }));
-    // Only commit the new cache name once the precache actually succeeded.
-    // A failed update must never delete a previously valid offline cache.
-    if(manifestOk||results.some(r=>r.status==='fulfilled')){
-      CACHE=cacheName; PRECACHE=assets;
-    }
+    CACHE=cacheName; PRECACHE=assets;
     await self.skipWaiting();
   })());
 });
