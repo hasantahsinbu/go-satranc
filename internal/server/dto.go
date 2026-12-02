@@ -355,8 +355,10 @@ type ArenaResponse struct {
 }
 
 type ClaimRequest struct {
-	GameID string `json:"gameId"`
-	Reason string `json:"reason"`
+	GameID       string `json:"gameId"`
+	Reason       string `json:"reason"`
+	ClientID     string `json:"clientId,omitempty"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type ArenaSeatRequest struct {

@@ -518,14 +518,22 @@ func (m *RoomManager) RequestTakeback(roomID, clientID, token string) (bool, err
 		room.mu.Unlock()
 		return false, errors.New("seat authorization failed")
 	}
+	if !room.FinishedAt.IsZero() {
+		room.mu.Unlock()
+		return false, errors.New("finished games cannot be taken back")
+	}
 	room.TakebackAsked[colorIndex(seat.Color)] = true
 	both := room.TakebackAsked[0] && room.TakebackAsked[1]
 	applied := false
 	if both {
 		room.Game.mu.Lock()
 		applied = room.Game.takebackLocked()
+		if applied {
+			room.Game.persistTransitionLocked()
+		}
 		room.Game.mu.Unlock()
 		room.TakebackAsked = [2]bool{}
+		room.Premove = [2]*pendingPremove{}
 		room.DrawOfferedBy = chess.Color(0)
 		room.Version++
 	}
@@ -956,16 +964,18 @@ func (m *RoomManager) CleanupExpired(now time.Time) []string {
 		room.Game.mu.Lock()
 		moveCount := len(room.Game.history)
 		room.Game.mu.Unlock()
-		finishedAt, created, last := room.FinishedAt, room.Created, room.LastActivityAt
+		finishedAt, last, started := room.FinishedAt, room.LastActivityAt, room.Started
 		room.mu.Unlock()
 
 		deleteRoom := false
 		switch {
 		case !finishedAt.IsZero() && now.Sub(finishedAt) > FinishedGrace:
 			deleteRoom = true
-		case moveCount == 0 && now.Sub(created) > EmptyRoomTTL:
+		case !started && moveCount == 0 && now.Sub(last) > EmptyRoomTTL:
+			// A started game may think for a long time before its first move;
+			// only unstarted, inactive rooms use the empty-room timeout.
 			deleteRoom = true
-		case now.Sub(last) > IdleRoomTTL:
+		case !started && now.Sub(last) > IdleRoomTTL:
 			deleteRoom = true
 		}
 		if deleteRoom && m.Delete(room.ID) {

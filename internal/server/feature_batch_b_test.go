@@ -2,8 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
+
+	"go-satranc/internal/chess"
 )
 
 func TestAnalyzeEndpoint(t *testing.T) {
@@ -96,28 +99,20 @@ func TestBerserkEndpoint(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
 	h := APIHandler(mgr)
 	g, id := mgr.Create(Settings{BaseSeconds: 180, TimeControl: "3+0", Difficulty: "easy"})
-	_ = g
 	rec := postJSON(t, h, "/api/games/"+id+"/berserk", `{"color":"w"}`)
 	var resp SuccessResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if !resp.OK {
-		t.Fatalf("berserk failed: %s", rec.Body.String())
+	if resp.OK || rec.Code != http.StatusForbidden {
+		t.Fatalf("single-player berserk was allowed: %d %s", rec.Code, rec.Body.String())
 	}
 	g.mu.Lock()
 	used := g.berserkWhite
 	rem := g.clock.Remaining[0]
 	g.mu.Unlock()
-	if !used || rem < 90*1e9 {
-		t.Fatalf("berserk did not halve clock: used=%v rem=%v", used, rem)
-	}
-	rec = postJSON(t, h, "/api/games/"+id+"/berserk", `{"color":"w"}`)
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.OK {
-		t.Fatal("berserk allowed twice")
+	if used || rem != 180*time.Second {
+		t.Fatalf("rejected berserk changed clock: used=%v rem=%v", used, rem)
 	}
 }
 
@@ -140,16 +135,14 @@ func TestBestOfSeriesState(t *testing.T) {
 
 func TestBerserkOnlyAffectsClaimingSideIncrement(t *testing.T) {
 	mgr := NewManagerWithConfig("internal", "")
-	h := APIHandler(mgr)
-	g, id := mgr.Create(Settings{BaseSeconds: 180, IncrementSeconds: 2, TimeControl: "3+2", Difficulty: "easy"})
-	rec := postJSON(t, h, "/api/games/"+id+"/berserk", `{"color":"w"}`)
-	var resp SuccessResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK {
-		t.Fatalf("berserk failed: %v %s", err, rec.Body.String())
-	}
+	g, _ := mgr.Create(Settings{BaseSeconds: 180, IncrementSeconds: 2, TimeControl: "3+2", Difficulty: "easy"})
 	g.mu.Lock()
+	err := g.Berserk(chess.White)
 	whiteInc, blackInc := g.clock.Increments[0], g.clock.Increments[1]
 	g.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if whiteInc != 0 || blackInc != 2*time.Second {
 		t.Fatalf("berserk increments: white=%v black=%v", whiteInc, blackInc)
 	}

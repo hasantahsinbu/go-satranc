@@ -101,7 +101,9 @@ func TestRoundRobinSchedulePersistsInSnapshot(t *testing.T) {
 	restored := NewArenaManager(mgr.Transport(), mgr.Rooms())
 	restored.RestoreArena(snap)
 	got := restored.resolve(a.ID)
-	if got == nil || len(got.Rounds) != 3 || got.RoundIndex != 1 || len(got.PlayedPairs) != 2 {
-		t.Fatalf("schedule not restored: %+v", got)
+	// The static schedule survives, but unfinished process-local rooms are
+	// aborted and their progress rebuilt for safe re-pairing after a restart.
+	if got == nil || len(got.Rounds) != 3 || got.RoundIndex != 0 || len(got.PlayedPairs) != 0 || len(got.Pairings) != 0 {
+		t.Fatalf("schedule was not safely recovered: %+v", got)
 	}
 }

@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"testing"
+
+	"go-satranc/internal/chess"
 )
 
 func TestRematchClearsBerserkFlags(t *testing.T) {
@@ -14,11 +16,15 @@ func TestRematchClearsBerserkFlags(t *testing.T) {
 		t.Fatalf("create: %v %s", err, created.Body.String())
 	}
 	id := resp.ID
-	berserk := postJSON(t, h, "/api/games/"+id+"/berserk", `{"color":"w"}`)
-	var okResp SuccessResponse
-	if err := json.Unmarshal(berserk.Body.Bytes(), &okResp); err != nil || !okResp.OK {
-		t.Fatalf("berserk: %v %s", err, berserk.Body.String())
+	game, found := mgr.Get(id)
+	if !found {
+		t.Fatal("created game missing")
 	}
+	game.mu.Lock()
+	if err := game.Berserk(chess.White); err != nil {
+		t.Fatal(err)
+	}
+	game.mu.Unlock()
 	rematch := postJSON(t, h, "/api/rematch", `{"gameId":"`+id+`","variant":"standard","baseSeconds":180,"incrementSeconds":2,"side":"white","difficulty":"easy","timeControl":"3+2"}`)
 	var rematchResp GameResponse
 	if err := json.Unmarshal(rematch.Body.Bytes(), &rematchResp); err != nil || !rematchResp.OK || rematchResp.State == nil {

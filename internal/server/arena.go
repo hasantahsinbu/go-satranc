@@ -101,6 +101,7 @@ type Arena struct {
 	Rounds      [][]arenaRoundPair
 	RoundIndex  int
 	PlayedPairs map[string]bool
+	Byes        map[string]bool
 	Forfeits    []ArenaForfeit
 }
 
@@ -158,6 +159,7 @@ type arenaSnapshot struct {
 	Rounds      [][]arenaRoundPair
 	RoundIndex  int
 	PlayedPairs map[string]bool
+	Byes        map[string]bool
 	Forfeits    []ArenaForfeit
 }
 
@@ -193,7 +195,7 @@ func snapshotArena(a *Arena) arenaSnapshot {
 		Players: a.Players, Pairings: a.Pairings, Status: a.Status,
 		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
 		AllowBerserk: a.AllowBerserk, HostID: a.HostID, HostKey: a.HostKey, kicked: a.kicked,
-		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs,
+		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs, Byes: a.Byes,
 		Forfeits: a.Forfeits,
 	}
 }
@@ -237,7 +239,7 @@ func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
 		Players: snap.Players, Pairings: snap.Pairings, Status: snap.Status,
 		lastPairingTime: snap.lastPairingTime, Format: snap.Format, Password: snap.Password,
 		AllowBerserk: snap.AllowBerserk, HostID: snap.HostID, HostKey: snap.HostKey, kicked: snap.kicked,
-		Rounds: snap.Rounds, RoundIndex: snap.RoundIndex, PlayedPairs: snap.PlayedPairs,
+		Rounds: snap.Rounds, RoundIndex: snap.RoundIndex, PlayedPairs: snap.PlayedPairs, Byes: snap.Byes,
 		Forfeits: snap.Forfeits,
 	}
 	if a.Players == nil {
@@ -249,10 +251,47 @@ func (m *ArenaManager) RestoreArena(snap arenaSnapshot) {
 	if a.PlayedPairs == nil {
 		a.PlayedPairs = make(map[string]bool)
 	}
+	if a.Byes == nil {
+		a.Byes = make(map[string]bool)
+	}
+	// Rooms are process-local and are not reconstructed from tournament JSON.
+	// Abort unfinished pairings without awarding points instead of leaving
+	// players permanently stuck on references to nonexistent rooms.
+	aborted := false
+	completed := make([]*arenaPairing, 0, len(a.Pairings))
+	for _, pair := range a.Pairings {
+		if pair == nil {
+			continue
+		}
+		if !pair.Finished {
+			aborted = true
+			continue
+		}
+		completed = append(completed, pair)
+	}
+	if aborted {
+		a.Pairings = completed
+		a.lastPairingTime = time.Time{}
+		for _, player := range a.Players {
+			if player.Status == "playing" {
+				player.Status = "waiting"
+			}
+		}
+		if a.Format == "round_robin" {
+			a.RoundIndex = 0
+			a.PlayedPairs = make(map[string]bool)
+			for _, pair := range completed {
+				a.PlayedPairs[pairKey(pair.White, pair.Black)] = true
+			}
+		}
+	}
 	m.mu.Lock()
 	m.arenas[a.ID] = a
 	m.arenas[a.Code] = a
 	m.mu.Unlock()
+	if aborted {
+		m.persistLocked(a)
+	}
 }
 
 func NewArenaManager(t realtime.Transport, rooms *RoomManager) *ArenaManager {
@@ -366,7 +405,7 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 		Settings: s, MaxPlayers: req.MaxPlayers, IsPublic: req.IsPublic,
 		Players: make(map[string]*arenaPlayer), Status: "open",
 		Format: format, Password: password, AllowBerserk: req.AllowBerserk,
-		HostID: hostID, HostKey: hostKey, kicked: make(map[string]bool),
+		HostID: hostID, HostKey: hostKey, kicked: make(map[string]bool), Byes: make(map[string]bool),
 	}
 	m.mu.Lock()
 	m.arenas[id] = a
@@ -978,6 +1017,11 @@ func (m *ArenaManager) Delete(id string) {
 	delete(m.arenas, a.Code)
 	m.mu.Unlock()
 	m.transport.CloseRoom("arena:" + a.ID)
+	if m.store != nil {
+		if err := m.store.DeleteTournament(a.ID); err != nil {
+			log.Printf("delete tournament %s: %v", a.ID, err)
+		}
+	}
 }
 
 func (m *ArenaManager) PublicArenas() []*Arena {

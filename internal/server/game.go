@@ -443,6 +443,21 @@ func cacheEvaluation(g *Game, hash uint64, ev ai.Evaluation) {
 func (g *Game) ClaimDraw(reason string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.claimDrawLocked(reason)
+}
+
+// ClaimDrawForColor additionally binds a multiplayer claim to the player whose
+// turn it is, preventing the opponent from racing a claim on their behalf.
+func (g *Game) ClaimDrawForColor(reason string, color chess.Color) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.pos.STM != color {
+		return false
+	}
+	return g.claimDrawLocked(reason)
+}
+
+func (g *Game) claimDrawLocked(reason string) bool {
 	if g.result.Over || g.claimableReason == "" || !strings.EqualFold(reason, g.claimableReason) {
 		return false
 	}

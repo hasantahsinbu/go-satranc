@@ -35,11 +35,11 @@ func tournamentBerserkFixture(t *testing.T, allow bool) (*Manager, *Arena, strin
 		}
 	}
 	pair := a.Pairings[0]
-	whiteClient, _, whiteColor, err := am.ProvisionSeat(a.ID, pair.RoomID, pair.White)
+	whiteClient, whiteToken, whiteColor, err := am.ProvisionSeat(a.ID, pair.RoomID, pair.White)
 	if err != nil || whiteColor != "white" {
 		t.Fatalf("provision white: %q %v", whiteColor, err)
 	}
-	blackClient, _, blackColor, err := am.ProvisionSeat(a.ID, pair.RoomID, pair.Black)
+	blackClient, blackToken, blackColor, err := am.ProvisionSeat(a.ID, pair.RoomID, pair.Black)
 	if err != nil || blackColor != "black" {
 		t.Fatalf("provision black: %q %v", blackColor, err)
 	}
@@ -49,7 +49,7 @@ func tournamentBerserkFixture(t *testing.T, allow bool) (*Manager, *Arena, strin
 		t.Fatalf("start: %v", err)
 	}
 	room, _ := mgr.Rooms().Get(pair.RoomID)
-	return mgr, a, room.Game.ID, whiteClient, blackClient
+	return mgr, a, room.Game.ID, whiteToken, blackToken
 }
 
 func TestBerserkRejectedWhenTournamentDisallowsIt(t *testing.T) {
@@ -101,7 +101,7 @@ func TestBerserkUsesServerSeatAndRejectsForeignIdentity(t *testing.T) {
 		t.Fatalf("client colour flag was trusted: white=%v black=%v", whiteUsed, blackUsed)
 	}
 	foreign := `{"roomId":"` + room.ID + `","color":"w","clientId":"outsider"}`
-	if rec := berserkPost(t, h, "/api/games/"+gameID+"/berserk", foreign); rec.Code != http.StatusBadRequest {
+	if rec := berserkPost(t, h, "/api/games/"+gameID+"/berserk", foreign); rec.Code != http.StatusForbidden {
 		t.Fatalf("foreign seat status %d: %s", rec.Code, rec.Body.String())
 	}
 }

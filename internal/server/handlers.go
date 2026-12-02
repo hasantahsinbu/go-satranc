@@ -583,6 +583,24 @@ func handleClaimDraw(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
 		return
 	}
+	if room := mgr.Rooms().RoomForGame(req.GameID); room != nil {
+		if err := requireRoomCredential(mgr, room.ID, req.ClientID, req.SessionToken); err != nil {
+			writeJSON(w, http.StatusForbidden, APIError{Error: "seat credential required"})
+			return
+		}
+		room.mu.Lock()
+		seat := seatOfLocked(room, req.ClientID)
+		claimed := seat != nil && room.Game.ClaimDrawForColor(req.Reason, seat.Color)
+		room.mu.Unlock()
+		if !claimed {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "draw is not claimable by this player"})
+			return
+		}
+		mgr.Rooms().finalizeGame(room)
+		mgr.Rooms().Broadcast(room, "draw_claimed")
+		writeJSON(w, http.StatusOK, GameResponse{OK: true})
+		return
+	}
 	g, ok := mgr.Get(req.GameID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})

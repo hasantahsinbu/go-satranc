@@ -50,16 +50,12 @@ func handleBerserk(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			writeJSON(w, http.StatusBadRequest, APIError{Error: errBerserkNotStarted.Error()})
 			return
 		}
-		seat := seatByTokenLocked(room, req.ClientID)
-		if seat == nil {
-			seat = seatOfLocked(room, req.ClientID)
+		authorized := seatByTokenLocked(room, req.ClientID) != nil
+		if mgr.Sessions() != nil {
+			authorized = mgr.Sessions().AuthorizeSeat(room, req.ClientID, requestToken(r, req.Token))
 		}
-		if seat == nil {
-			room.mu.Unlock()
-			writeJSON(w, http.StatusBadRequest, APIError{Error: errBerserkNoSeat.Error()})
-			return
-		}
-		if mgr.Sessions() != nil && req.Token != "" && !mgr.Sessions().AuthorizeSeat(room, req.ClientID, req.Token) {
+		seat := seatOfLocked(room, req.ClientID)
+		if !authorized || seat == nil {
 			room.mu.Unlock()
 			writeJSON(w, http.StatusForbidden, APIError{Error: errBerserkNoSeat.Error()})
 			return
@@ -70,7 +66,11 @@ func handleBerserk(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		room.mu.Unlock()
 
 		arena, pairing := mgr.Arenas().PairingForRoom(roomID)
-		if arena != nil {
+		if arena == nil || pairing == nil {
+			writeJSON(w, http.StatusForbidden, APIError{Error: errBerserkNotEligible.Error()})
+			return
+		}
+		{
 			if !arena.AllowBerserk || arena.Status != "running" {
 				writeJSON(w, http.StatusForbidden, APIError{Error: errBerserkNotAllowed.Error()})
 				return
@@ -79,7 +79,7 @@ func handleBerserk(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 				writeJSON(w, http.StatusForbidden, APIError{Error: errBerserkNotEligible.Error()})
 				return
 			}
-			playerID := req.ClientID
+			playerID := seat.ID
 			if playerID == pairing.WhiteClientID {
 				playerID = pairing.White
 			} else if playerID == pairing.BlackClientID {
@@ -101,6 +101,9 @@ func handleBerserk(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 		game.mu.Lock()
 		err := game.Berserk(color)
+		if err == nil {
+			game.persistTransitionLocked()
+		}
 		game.mu.Unlock()
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, APIError{Error: err.Error()})
@@ -113,25 +116,5 @@ func handleBerserk(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 
-	g, ok := mgr.Get(id)
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, APIError{Error: "game not found"})
-		return
-	}
-	color := chessColor(req.Color)
-	g.mu.Lock()
-	err := g.Berserk(color)
-	g.mu.Unlock()
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, APIError{Error: err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, SuccessResponse{OK: true})
-}
-
-func chessColor(s string) chess.Color {
-	if s == "b" || s == "black" {
-		return chess.Black
-	}
-	return chess.White
+	writeJSON(w, http.StatusForbidden, APIError{Error: errBerserkNotEligible.Error()})
 }

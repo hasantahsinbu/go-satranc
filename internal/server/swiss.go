@@ -24,8 +24,14 @@ func (m *ArenaManager) pairSwissLocked(a *Arena, waiting []*arenaPlayer) {
 	pairs, bye := swissPairing(players, played, whiteCounts)
 	if bye != "" {
 		if p := a.Players[bye]; p != nil {
-			p.Score++
-			p.GamesPlayed++
+			if a.Byes == nil {
+				a.Byes = make(map[string]bool)
+			}
+			if !a.Byes[bye] {
+				p.Score += arenaWinPoints
+				p.GamesPlayed++
+				a.Byes[bye] = true
+			}
 			p.Status = "waiting"
 		}
 	}
@@ -45,8 +51,6 @@ func (m *ArenaManager) pairSwissLocked(a *Arena, waiting []*arenaPlayer) {
 		a.Pairings = append(a.Pairings, newPair)
 		white.Status, black.Status = "playing", "playing"
 		white.LastOpponent, black.LastOpponent = black.ID, white.ID
-		white.GamesPlayed++
-		black.GamesPlayed++
 		payload := map[string]any{"arenaId": a.ID, "roomId": room.ID, "white": white.ID, "black": black.ID}
 		m.transport.Publish(room.ID, realtime.NewEvent("arena_pairing", room.ID, payload))
 		m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_pairing", "arena:"+a.ID, payload))
@@ -69,7 +73,6 @@ func swissStateExtras(a *Arena) (map[string]float64, map[string]int, map[string]
 	sb, bh := swissTiebreaks(players, results)
 	return sb, bh, swissCrosstable(results)
 }
-
 
 // SwissPlayer is the minimal standings input required for Swiss pairing.
 type SwissPlayer struct {

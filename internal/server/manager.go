@@ -149,14 +149,18 @@ func (m *Manager) RestoreArenas() error {
 	if err != nil {
 		return err
 	}
+	var firstErr error
 	for _, rec := range records {
 		var snap arenaSnapshot
-		if json.Unmarshal([]byte(rec.Standings), &snap) != nil {
+		if err := json.Unmarshal([]byte(rec.Standings), &snap); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("restore arena %s: %w", rec.ID, err)
+			}
 			continue
 		}
 		m.arenas.RestoreArena(snap)
 	}
-	return nil
+	return firstErr
 }
 
 // RestoreGames reloads and validates every persisted game. Corrupt records are

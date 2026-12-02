@@ -93,8 +93,8 @@ func TestV40JourneyCoverage(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/rematch/state?roomId=missing", nil))
 	var rs rematchResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &rs)
-	if !rs.OK {
-		t.Fatalf("rematch state failed: %s", rec.Body.String())
+	if rs.OK || rec.Code != 403 {
+		t.Fatalf("anonymous rematch state was exposed: %d %s", rec.Code, rec.Body.String())
 	}
 	if room.HostIDForSession() == "" {
 		t.Fatal("host session helper empty")
