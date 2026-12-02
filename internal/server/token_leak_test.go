@@ -57,7 +57,7 @@ func TestArenaPairingEventDoesNotLeakTokens(t *testing.T) {
 func TestAblyTokenCapabilitiesAreScoped(t *testing.T) {
 	mgr := NewManagerWithConfig("ably", "app.key:secret")
 	h := APIHandler(mgr)
-	created := postJSONAny(t, h, "/api/room/create", map[string]string{"timeControl": "unlimited"})
+	created := postJSONAny(t, h, "/api/room/create", map[string]any{"timeControl": "unlimited", "isPublic": true})
 	var room RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil || !room.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())
@@ -80,7 +80,7 @@ func TestAblyTokenCapabilitiesAreScoped(t *testing.T) {
 		t.Fatalf("seat token = %d %v", status, body)
 	}
 	cap, _ := body["capability"].(string)
-	want := `{"room:` + room.RoomID + `":["subscribe","publish","presence"]}`
+	want := `{"room:` + room.RoomID + `":["subscribe","presence"]}`
 	if cap != want {
 		t.Fatalf("capability = %q, want %q", cap, want)
 	}

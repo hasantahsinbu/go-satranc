@@ -265,16 +265,17 @@ type TokenRequest struct {
 // CreateTokenRequest signs an Ably token request with HMAC-SHA256 using the
 // secret portion of an "appId.keyId:secret" API key.
 func CreateTokenRequest(apiKey, clientID string) (TokenRequest, error) {
-	return createTokenRequest(apiKey, clientID, `{"room:*":["subscribe","publish","presence"]}`, 3600_000)
+	return createTokenRequest(apiKey, clientID, `{"room:*":["subscribe","presence"]}`, 3600_000)
 }
 
-// CreateScopedTokenRequest grants a single room channel and role. Spectators
+// CreateScopedTokenRequest grants a single room channel and role. Clients may
+// maintain presence, but only the server can publish room messages. Spectators
 // receive subscribe-only permissions and every token uses a short TTL.
 func CreateScopedTokenRequest(apiKey, clientID, roomID, role string) (TokenRequest, error) {
 	if roomID == "" || !validChannelID(roomID) {
 		return TokenRequest{}, errors.New("invalid room channel")
 	}
-	permissions := `["subscribe","publish","presence"]`
+	permissions := `["subscribe","presence"]`
 	if role == "spectator" {
 		permissions = `["subscribe"]`
 	}

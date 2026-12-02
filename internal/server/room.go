@@ -245,6 +245,25 @@ func seatByTokenLocked(room *Room, token string) *Seat {
 	return nil
 }
 
+// canonicalRoomViewerLocked maps a seat credential to the public identity used
+// by viewer-scoped realtime envelopes. Unknown credentials remain unknown; in
+// particular, they must never be inferred to be a seated player.
+func canonicalRoomViewerLocked(room *Room, credential string) string {
+	if seat := seatByTokenLocked(room, credential); seat != nil {
+		return seat.ID
+	}
+	return credential
+}
+
+func canonicalRoomViewer(room *Room, credential string) string {
+	if room == nil {
+		return credential
+	}
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	return canonicalRoomViewerLocked(room, credential)
+}
+
 // authorizeRoomSeatLocked checks the caller's credential under room.mu.
 // Managers without a session manager are in-process/test instances.
 func authorizeRoomSeatLocked(m *RoomManager, room *Room, clientID, token string) bool {
@@ -806,9 +825,12 @@ func (m *RoomManager) Broadcast(room *Room, note string) {
 	m.transport.Publish(room.ID, realtime.NewEvent("state", room.ID, payload))
 }
 
-// Signal broadcasts a lightweight ephemeral event (emoji reaction, chat pill)
-// from a seated player to the rest of the room. It never mutates game state.
+// Signal broadcasts an ephemeral emoji reaction from a seated player. All
+// authoritative room events are reserved for server-produced state transitions.
 func (m *RoomManager) Signal(roomID, clientID, eventType string, data json.RawMessage) error {
+	if eventType != "reaction" {
+		return errors.New("unsupported room signal type")
+	}
 	if m.transport == nil {
 		return errors.New("realtime transport unavailable")
 	}
@@ -825,9 +847,6 @@ func (m *RoomManager) Signal(roomID, clientID, eventType string, data json.RawMe
 	room.mu.Unlock()
 	if seat == nil {
 		return errors.New("you are not seated at this table")
-	}
-	if eventType == "" {
-		eventType = "signal"
 	}
 	m.publishMu.Lock()
 	m.transport.Publish(roomID, realtime.NewEvent(eventType, roomID, json.RawMessage(data)))

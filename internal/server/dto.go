@@ -103,11 +103,12 @@ type GameState struct {
 }
 
 // RoomEventForViewer narrows a shared state event to one subscriber's view.
-// Non-state events are forwarded unchanged.
+// Malformed state envelopes fail closed instead of forwarding an authoritative
+// payload whose viewer fields could not be verified.
 func RoomEventForViewer(raw []byte, viewerID string, spectator bool) []byte {
 	var shared roomBroadcast
 	if err := json.Unmarshal(raw, &shared); err != nil || shared.Host == nil {
-		return raw
+		return []byte(`{}`)
 	}
 	view := publicRoomState(shared.Host)
 	if !spectator {

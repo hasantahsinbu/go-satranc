@@ -41,6 +41,19 @@ func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			writeJSON(w, http.StatusUnauthorized, APIError{Error: "authentication required to spectate"})
 			return
 		}
+		room.mu.Lock()
+		public := room.IsPublic
+		room.mu.Unlock()
+		if !public {
+			// Match SSE: the spectator capability must have been registered, and
+			// private rooms remain closed even to authenticated spectators.
+			if !mgr.Rooms().IsSpectator(roomID, spectatorID) {
+				writeJSON(w, http.StatusForbidden, APIError{Error: "spectator session not registered"})
+				return
+			}
+			writeJSON(w, http.StatusForbidden, APIError{Error: "private room: spectators forbidden"})
+			return
+		}
 		role, clientID = "spectator", spectatorID
 	} else {
 		credential := strings.TrimSpace(r.URL.Query().Get("clientId"))
@@ -108,7 +121,7 @@ func requireSSEViewer(w http.ResponseWriter, r *http.Request, mgr *Manager, room
 	if public {
 		return true
 	}
-	if spectatorID != "" || viewerID == "" || requireRoomCredential(mgr, roomID, viewerID, "") != nil {
+	if spectatorID != "" || viewerID == "" || requireRoomCredential(mgr, roomID, viewerID, r.URL.Query().Get("sessionToken")) != nil {
 		writeJSON(w, http.StatusForbidden, RoomResponse{Error: "private room: authentication required"})
 		return false
 	}
@@ -284,7 +297,24 @@ func handleRoomPing(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 }
 
 func handleRoomState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
-	st, err := mgr.Rooms().Snapshot(r.URL.Query().Get("roomId"), r.URL.Query().Get("clientId"))
+	roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
+	credential := strings.TrimSpace(r.URL.Query().Get("clientId"))
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
+		roomError(w, errors.New("room not found"))
+		return
+	}
+	room.mu.Lock()
+	public := room.IsPublic
+	room.mu.Unlock()
+	if !public {
+		if err := requireRoomCredential(mgr, roomID, credential, r.URL.Query().Get("sessionToken")); err != nil {
+			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "private room: authentication required"})
+			return
+		}
+	}
+	viewerID := canonicalRoomViewer(room, credential)
+	st, err := mgr.Rooms().Snapshot(roomID, viewerID)
 	if err != nil {
 		roomError(w, err)
 		return
@@ -364,6 +394,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if !requireSSEViewer(w, r, mgr, roomID, clientID, spectatorID) {
 		return
 	}
+	projectionID := canonicalRoomViewer(room, clientID)
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -385,7 +416,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	defer cancel()
 
 	send := func(name string, payload any) {
-		raw := filteredSSEData(name, payload, clientID, spectatorID != "")
+		raw := filteredSSEData(name, payload, projectionID, spectatorID != "")
 		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
 			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
 		}
@@ -395,7 +426,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
 		send(replayed.Type, replayed)
 	}
-	snap, _ := mgr.Rooms().Snapshot(roomID, clientID)
+	snap, _ := mgr.Rooms().Snapshot(roomID, projectionID)
 	send("hello", snap)
 
 	ticker := time.NewTicker(RoomStreamTick)
@@ -422,13 +453,15 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	roomID := r.URL.Query().Get("roomId")
 	clientID := r.URL.Query().Get("clientId")
 	spectatorID := r.URL.Query().Get("spectatorId")
-	if _, ok := mgr.Rooms().Get(roomID); !ok {
+	room, ok := mgr.Rooms().Get(roomID)
+	if !ok {
 		http.Error(w, "room not found", http.StatusNotFound)
 		return
 	}
 	if !requireSSEViewer(w, r, mgr, roomID, clientID, spectatorID) {
 		return
 	}
+	projectionID := canonicalRoomViewer(room, clientID)
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -443,7 +476,7 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	defer cancel()
 
 	send := func(name string, payload any) {
-		raw := filteredSSEData(name, payload, clientID, spectatorID != "")
+		raw := filteredSSEData(name, payload, projectionID, spectatorID != "")
 		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
 			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
 		}
@@ -457,7 +490,7 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
 		send(replayed.Type, replayed)
 	}
-	snap, _ := mgr.Rooms().Snapshot(roomID, clientID)
+	snap, _ := mgr.Rooms().Snapshot(roomID, projectionID)
 	send("hello", snap)
 	keepalive := time.NewTicker(RoomKeepaliveTick)
 	defer keepalive.Stop()
