@@ -67,9 +67,11 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	m.arenas = NewArenaManager(t, m.rooms)
 	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
 		m.arenas.recordRoomResult(room.ID, result)
-		// Ratings must observe the colors used by the game that just ended;
-		// recordSeriesResult rotates those colors for the next game.
+		// Result consumers must observe the colors used by the game that just
+		// ended; rematch/series transitions rotate them for the next game.
+		hostIsWhite := hostColor(room) == "w"
 		m.ratings.RecordRoomResult(room, result)
+		m.rematch.RecordResult(room.ID, chess.ResultString(result), hostIsWhite)
 		m.recordSeriesResult(room, result)
 	})
 	return m
