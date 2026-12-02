@@ -129,6 +129,7 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 				now := time.Now()
 				m.arenas.Tick(now)
 				m.rooms.CleanupExpired(now)
+				m.match.Sweep(now)
 				globalChatLimiter.sweep(now)
 				m.CleanupGames(now, 30*time.Minute)
 			case <-done:

@@ -11,16 +11,36 @@ import (
 	"go-satranc/internal/matchmaking"
 )
 
-// MatchmakingService bridges the queue with HTTP callers. A found pairing is
-// held for both players so either poll receives the same opponent.
+const (
+	matchmakingQueueTTL    = 15 * time.Minute
+	matchmakingDeliveryTTL = 2 * time.Minute
+)
+
+type matchDelivery struct {
+	details    MatchDetails
+	opponentID string
+	expiresAt  time.Time
+}
+
+// MatchmakingService bridges the queue with HTTP callers. Pairing and delivery
+// transitions share mu so leave-after-pair cannot race a stale delivery back
+// into existence. Deliveries are idempotent until they expire or are cancelled.
 type MatchmakingService struct {
 	queue     *matchmaking.Queue
 	mu        sync.Mutex
-	delivered map[string]MatchDetails
+	delivered map[string]matchDelivery
+	now       func() time.Time
 }
 
 func NewMatchmakingService() *MatchmakingService {
-	return &MatchmakingService{queue: matchmaking.NewQueue(), delivered: make(map[string]MatchDetails)}
+	return &MatchmakingService{queue: matchmaking.NewQueue(), delivered: make(map[string]matchDelivery), now: time.Now}
+}
+
+func (s *MatchmakingService) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 func matchmakingVariant(v string) string {
@@ -39,22 +59,38 @@ func matchmakingControl(c string) string {
 	return c
 }
 
-// invalidMatchToken reports a supplied but unusable credential: it must never
-// silently fall back to a client-controlled id.
-func invalidMatchToken(mgr *Manager, req MatchmakingRequest) bool {
-	return req.Token != "" && IdentityFromToken(mgr.Sessions(), req.Token) == ""
+// invalidMatchToken rejects a supplied but unusable credential; it never
+// silently falls back to a client-controlled identity.
+func invalidMatchToken(mgr *Manager, r *http.Request, req MatchmakingRequest) bool {
+	token := requestToken(r, req.Token)
+	return token != "" && IdentityFromToken(mgr.Sessions(), token) == ""
 }
 
-func (s *MatchmakingService) identity(mgr *Manager, req MatchmakingRequest) (string, float64) {
-	if req.Token != "" {
+func (s *MatchmakingService) identity(mgr *Manager, r *http.Request, req MatchmakingRequest) (string, float64) {
+	token := requestToken(r, req.Token)
+	if token != "" {
 		if mgr.Sessions() == nil {
 			return "", 1500
 		}
-		if sess, ok := mgr.Sessions().Validate(req.Token); ok && sess.UserID != "" {
-			return sess.UserID, mgr.Ratings().Get(sess.UserID, matchmakingVariant(req.Variant)).Rating
+		sess, ok := mgr.Sessions().Validate(token)
+		if !ok {
+			return "", 1500
 		}
+		if sess.UserID != "" {
+			rating := 1500.0
+			if mgr.Ratings() != nil {
+				rating = mgr.Ratings().Get(sess.UserID, matchmakingVariant(req.Variant)).Rating
+			}
+			return sess.UserID, rating
+		}
+		return sess.GuestID, 1500
+	}
+	if mgr.Sessions() != nil {
+		// Public client IDs are display hints, not credentials.
 		return "", 1500
 	}
+	// Trusted in-process managers without a session service retain the legacy
+	// guest API. The production HTTP server always installs SessionManager.
 	id := strings.TrimSpace(req.ClientID)
 	if id == "" {
 		return "", 1500
@@ -62,40 +98,58 @@ func (s *MatchmakingService) identity(mgr *Manager, req MatchmakingRequest) (str
 	return id, 1500
 }
 
-func (s *MatchmakingService) join(mgr *Manager, req MatchmakingRequest) (bool, error) {
-	id, rating := s.identity(mgr, req)
+func (s *MatchmakingService) join(mgr *Manager, r *http.Request, req MatchmakingRequest) (bool, error) {
+	id, rating := s.identity(mgr, r, req)
 	if id == "" {
 		return false, errInvalidAccount
 	}
-	if s.queue.Has(id) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, found := s.delivered[id]; found {
+		return false, errors.New("match already found")
+	}
+	added := s.queue.AddIfAbsent(matchmaking.Player{
+		ID: id, ClientID: strings.TrimSpace(req.ClientID), Variant: matchmakingVariant(req.Variant),
+		TimeControl: matchmakingControl(req.TimeControl), Rating: rating,
+		EnqueuedAt: s.clock(),
+	})
+	if !added {
 		return false, errors.New("already queued")
 	}
-	s.queue.Add(matchmaking.Player{
-		ID: id, ClientID: req.ClientID, Variant: matchmakingVariant(req.Variant),
-		TimeControl: matchmakingControl(req.TimeControl), Rating: rating,
-		EnqueuedAt: time.Now(),
-	})
 	return true, nil
 }
 
-func (s *MatchmakingService) leave(mgr *Manager, req MatchmakingRequest) bool {
-	id, _ := s.identity(mgr, req)
+func (s *MatchmakingService) leave(mgr *Manager, r *http.Request, req MatchmakingRequest) bool {
+	id, _ := s.identity(mgr, r, req)
+	if id == "" {
+		return false
+	}
 	s.mu.Lock()
-	delete(s.delivered, id)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if delivery, found := s.delivered[id]; found {
+		delete(s.delivered, id)
+		delete(s.delivered, delivery.opponentID)
+	}
 	return s.queue.Remove(id)
 }
 
 func (s *MatchmakingService) poll(id string) *MatchDetails {
-	s.mu.Lock()
-	if details, ok := s.delivered[id]; ok {
-		delete(s.delivered, id)
-		s.mu.Unlock()
-		return &details
+	if id == "" {
+		return nil
 	}
-	s.mu.Unlock()
-
-	match, ok := s.queue.Find(time.Now())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock()
+	if delivery, ok := s.delivered[id]; ok {
+		if now.Before(delivery.expiresAt) {
+			details := delivery.details
+			return &details
+		}
+		delete(s.delivered, id)
+		delete(s.delivered, delivery.opponentID)
+	}
+	s.queue.SweepExpired(now, matchmakingQueueTTL)
+	match, ok := s.queue.Find(now)
 	if !ok {
 		return nil
 	}
@@ -109,18 +163,29 @@ func (s *MatchmakingService) poll(id string) *MatchDetails {
 		TimeControl: match.B.TimeControl, RatingGap: match.RatingGap,
 		WaitSeconds: match.WaitB.Seconds(),
 	}
-	s.mu.Lock()
-	s.delivered[first.PlayerID] = first
-	s.delivered[second.PlayerID] = second
-	details, mine := s.delivered[id]
-	if mine {
-		delete(s.delivered, id)
+	expires := now.Add(matchmakingDeliveryTTL)
+	s.delivered[first.PlayerID] = matchDelivery{details: first, opponentID: second.PlayerID, expiresAt: expires}
+	s.delivered[second.PlayerID] = matchDelivery{details: second, opponentID: first.PlayerID, expiresAt: expires}
+	if first.PlayerID == id {
+		return &first
 	}
-	s.mu.Unlock()
-	if mine {
-		return &details
+	if second.PlayerID == id {
+		return &second
 	}
 	return nil
+}
+
+// Sweep expires abandoned queue entries and undelivered matches.
+func (s *MatchmakingService) Sweep(now time.Time) {
+	s.mu.Lock()
+	for id, delivery := range s.delivered {
+		if !now.Before(delivery.expiresAt) {
+			delete(s.delivered, id)
+			delete(s.delivered, delivery.opponentID)
+		}
+	}
+	s.queue.SweepExpired(now, matchmakingQueueTTL)
+	s.mu.Unlock()
 }
 
 func handleMatchmakingJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -132,13 +197,31 @@ func handleMatchmakingJoin(w http.ResponseWriter, r *http.Request, mgr *Manager)
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
 		return
 	}
-	if invalidMatchToken(mgr, req) {
+	if invalidMatchToken(mgr, r, req) {
 		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
 		return
 	}
-	queued, err := mgr.Matchmaking().join(mgr, req)
+	if requestToken(r, req.Token) == "" && mgr.Sessions() != nil {
+		if strings.TrimSpace(req.ClientID) == "" {
+			writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "player identity required"})
+			return
+		}
+		guestID, err := newSessionToken()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, MatchmakingResponse{Error: "could not issue guest identity"})
+			return
+		}
+		sess, err := mgr.Sessions().Issue("", "guest-"+guestID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, MatchmakingResponse{Error: "could not issue guest identity"})
+			return
+		}
+		setSessionCookie(w, r, sess.Token)
+		req.Token = sess.Token
+	}
+	queued, err := mgr.Matchmaking().join(mgr, r, req)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "player identity required"})
+		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, MatchmakingResponse{OK: true, Queued: queued})
@@ -153,11 +236,16 @@ func handleMatchmakingLeave(w http.ResponseWriter, r *http.Request, mgr *Manager
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
 		return
 	}
-	if invalidMatchToken(mgr, req) {
+	if invalidMatchToken(mgr, r, req) {
 		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
 		return
 	}
-	mgr.Matchmaking().leave(mgr, req)
+	id, _ := mgr.Matchmaking().identity(mgr, r, req)
+	if id == "" {
+		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "player credential required"})
+		return
+	}
+	mgr.Matchmaking().leave(mgr, r, req)
 	writeJSON(w, http.StatusOK, MatchmakingResponse{OK: true})
 }
 
@@ -170,13 +258,13 @@ func handleMatchmakingPoll(w http.ResponseWriter, r *http.Request, mgr *Manager)
 		writeJSON(w, http.StatusBadRequest, MatchmakingResponse{Error: "invalid JSON"})
 		return
 	}
-	if invalidMatchToken(mgr, req) {
+	if invalidMatchToken(mgr, r, req) {
 		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "invalid credential"})
 		return
 	}
-	id, _ := mgr.Matchmaking().identity(mgr, req)
+	id, _ := mgr.Matchmaking().identity(mgr, r, req)
 	if id == "" {
-		writeJSON(w, http.StatusOK, MatchmakingResponse{OK: true})
+		writeJSON(w, http.StatusUnauthorized, MatchmakingResponse{Error: "player credential required"})
 		return
 	}
 	writeJSON(w, http.StatusOK, MatchmakingResponse{OK: true, Match: mgr.Matchmaking().poll(id)})

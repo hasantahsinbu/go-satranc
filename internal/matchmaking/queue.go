@@ -3,6 +3,7 @@ package matchmaking
 
 import (
 	"math"
+	"sort"
 	"sync"
 	"time"
 )
@@ -72,6 +73,41 @@ func (q *Queue) Add(p Player) {
 	q.mu.Unlock()
 }
 
+// AddIfAbsent atomically enqueues p only when the same identity is not
+// already waiting. It closes the Has/Add race in concurrent HTTP joins.
+func (q *Queue) AddIfAbsent(p Player) bool {
+	if p.ID == "" {
+		return false
+	}
+	if p.EnqueuedAt.IsZero() {
+		p.EnqueuedAt = time.Now()
+	}
+	if p.Rating <= 0 {
+		p.Rating = 1500
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if _, exists := q.players[p.ID]; exists {
+		return false
+	}
+	q.players[p.ID] = p
+	return true
+}
+
+// SweepExpired removes abandoned searches and returns the number removed.
+func (q *Queue) SweepExpired(now time.Time, ttl time.Duration) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	removed := 0
+	for id, p := range q.players {
+		if ttl > 0 && now.Sub(p.EnqueuedAt) >= ttl {
+			delete(q.players, id)
+			removed++
+		}
+	}
+	return removed
+}
+
 // Has reports whether a player id is already in the queue.
 func (q *Queue) Has(id string) bool {
 	q.mu.Lock()
@@ -106,6 +142,12 @@ func (q *Queue) Find(now time.Time) (Match, bool) {
 	for _, p := range q.players {
 		list = append(list, p)
 	}
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].EnqueuedAt.Equal(list[j].EnqueuedAt) {
+			return list[i].EnqueuedAt.Before(list[j].EnqueuedAt)
+		}
+		return list[i].ID < list[j].ID
+	})
 	var best Match
 	found := false
 	bestScore := math.Inf(1)
@@ -120,7 +162,9 @@ func (q *Queue) Find(now time.Time) (Match, bool) {
 			if gap > q.RangeFor(waitA) || gap > q.RangeFor(waitB) {
 				continue
 			}
-			score := waitA.Seconds() + waitB.Seconds() + gap/50
+			// Prefer pairs which have waited longer, then smaller rating gaps.
+			// The deterministic sorted list makes exact ties reproducible.
+			score := gap/50 - waitA.Seconds() - waitB.Seconds()
 			if found && score >= bestScore {
 				continue
 			}
