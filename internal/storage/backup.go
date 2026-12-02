@@ -908,7 +908,7 @@ func snapshotHasRecords(snap snapshotData) bool {
 		len(snap.Repertoires) != 0 || len(snap.Reviews) != 0 || len(snap.PuzzleProgress) != 0 ||
 		len(snap.Studies) != 0 || len(snap.RushSessions) != 0 || len(snap.RushBests) != 0 ||
 		len(snap.CustomPuzzles) != 0 || len(snap.Articles) != 0 || len(snap.ArticleReactions) != 0 ||
-		len(snap.ArticleComments) != 0 {
+		len(snap.ArticleComments) != 0 || len(snap.Challenges) != 0 {
 		return true
 	}
 	for _, events := range snap.Events {

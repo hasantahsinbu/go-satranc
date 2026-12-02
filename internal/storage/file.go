@@ -45,6 +45,7 @@ type snapshotData struct {
 	Articles         map[string]Article              `json:"articles"`
 	ArticleReactions map[string]ArticleReaction      `json:"articleReactions"`
 	ArticleComments  map[string]ArticleComment       `json:"articleComments"`
+	Challenges       map[string]time.Time            `json:"challenges,omitempty"`
 	SegmentGen       uint64                          `json:"segmentGen,omitempty"`
 }
 
@@ -59,6 +60,7 @@ func newSnapshotData() snapshotData {
 		RushSessions: make(map[string]RushSession), RushBests: make(map[string]RushBest),
 		CustomPuzzles: make(map[string]CustomPuzzle), Articles: make(map[string]Article),
 		ArticleReactions: make(map[string]ArticleReaction), ArticleComments: make(map[string]ArticleComment),
+		Challenges: make(map[string]time.Time),
 	}
 }
 
@@ -284,6 +286,9 @@ func (d *snapshotData) ensureMaps() {
 	if d.ArticleComments == nil {
 		d.ArticleComments = make(map[string]ArticleComment)
 	}
+	if d.Challenges == nil {
+		d.Challenges = make(map[string]time.Time)
+	}
 }
 
 type replayOutcome struct {
@@ -444,6 +449,10 @@ func validateLogPayload(ev logEvent) error {
 		destination = new(ArticleComment)
 	case "backup.import":
 		destination = new(backupImport)
+	case "challenge.put":
+		destination = new(ChallengeRecord)
+	case "challenge.delete":
+		destination = new(string)
 	case compactionLogKind:
 		destination = new(map[string]any)
 	default:
@@ -600,6 +609,16 @@ func (s *FileStore) apply(ev logEvent) error {
 		var v ArticleComment
 		if json.Unmarshal(ev.Payload, &v) == nil {
 			s.snap.ArticleComments[v.ID] = v
+		}
+	case "challenge.put":
+		var v ChallengeRecord
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Challenges[v.Code] = v.ExpiresAt
+		}
+	case "challenge.delete":
+		var code string
+		if json.Unmarshal(ev.Payload, &code) == nil {
+			delete(s.snap.Challenges, code)
 		}
 	case "backup.import":
 		var plan backupImport

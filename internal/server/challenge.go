@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"go-satranc/internal/chess"
+	"go-satranc/internal/storage"
 )
 
 // V30-26: versioned HMAC-signed expiring challenge links. The link carries
@@ -24,11 +25,11 @@ import (
 const challengeVersion = 1
 
 var (
-	ErrChallengeVersion = errors.New("unsupported challenge version")
+	ErrChallengeVersion   = errors.New("unsupported challenge version")
 	ErrChallengeSignature = errors.New("challenge signature mismatch")
-	ErrChallengeExpired = errors.New("challenge expired")
-	ErrChallengeReplay = errors.New("challenge already used")
-	ErrChallengeFields = errors.New("challenge contains forbidden fields")
+	ErrChallengeExpired   = errors.New("challenge expired")
+	ErrChallengeReplay    = errors.New("challenge already used")
+	ErrChallengeFields    = errors.New("challenge contains forbidden fields")
 )
 
 var challengeKey = func() []byte {
@@ -84,10 +85,9 @@ var (
 	challengeUsed     = make(map[string]time.Time)
 )
 
-// ChallengeDecode verifies version, HMAC and expiry and rejects replay. It
-// also rejects forbidden payload keys, so a signed-looking JSON value with a
-// token field can never be treated as a challenge.
-func ChallengeDecode(code string, key []byte, now time.Time) (ChallengePayload, error) {
+// decodeChallengePayload verifies version, HMAC, fields and expiry without
+// consuming the challenge. Replay marking is a separate atomic boundary.
+func decodeChallengePayload(code string, key []byte, now time.Time) (ChallengePayload, error) {
 	var out ChallengePayload
 	parts := strings.Split(code, ".")
 	if len(parts) != 2 || len(code) > 4096 {
@@ -120,20 +120,71 @@ func ChallengeDecode(code string, key []byte, now time.Time) (ChallengePayload, 
 	if now.Unix() > out.ExpiresAt {
 		return out, ErrChallengeExpired
 	}
+	return out, nil
+}
+
+func markChallengeMemory(code string, expiresAt time.Time, now time.Time) error {
 	challengeReplayMu.Lock()
 	defer challengeReplayMu.Unlock()
-	for used, at := range challengeUsed {
-		if now.Sub(at) > 48*time.Hour {
+	for used, expiry := range challengeUsed {
+		if !now.Before(expiry) {
 			delete(challengeUsed, used)
 		}
 	}
 	if _, used := challengeUsed[code]; used {
-		return out, ErrChallengeReplay
+		return ErrChallengeReplay
 	}
-	if len(challengeUsed) > 1024 {
-		challengeUsed = make(map[string]time.Time)
+	if len(challengeUsed) >= 1024 {
+		// Evict only the earliest-expiring entry; never reset all replay state.
+		oldestCode, oldest := "", time.Time{}
+		for used, expiry := range challengeUsed {
+			if oldest.IsZero() || expiry.Before(oldest) {
+				oldestCode, oldest = used, expiry
+			}
+		}
+		if oldestCode != "" {
+			delete(challengeUsed, oldestCode)
+		}
 	}
-	challengeUsed[code] = now
+	challengeUsed[code] = expiresAt
+	return nil
+}
+
+// ChallengeDecode verifies a challenge and consumes it through the bounded
+// in-memory replay cache used by standalone callers and tests.
+func ChallengeDecode(code string, key []byte, now time.Time) (ChallengePayload, error) {
+	out, err := decodeChallengePayload(code, key, now)
+	if err != nil {
+		return out, err
+	}
+	if err := markChallengeMemory(code, time.Unix(out.ExpiresAt, 0), now); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ChallengeDecodeWithStore consumes a challenge through durable replay state
+// when available, preserving single-use semantics across process restarts.
+func ChallengeDecodeWithStore(code string, key []byte, now time.Time, store storage.Store) (ChallengePayload, error) {
+	out, err := decodeChallengePayload(code, key, now)
+	if err != nil {
+		return out, err
+	}
+	if replay, ok := store.(interface {
+		MarkChallengeUsed(code string, expiresAt, now time.Time) (bool, error)
+	}); ok {
+		used, err := replay.MarkChallengeUsed(code, time.Unix(out.ExpiresAt, 0), now)
+		if err != nil {
+			return out, err
+		}
+		if used {
+			return out, ErrChallengeReplay
+		}
+		return out, nil
+	}
+	if err := markChallengeMemory(code, time.Unix(out.ExpiresAt, 0), now); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -150,16 +201,16 @@ type challengeRequest struct {
 }
 
 type challengeResponse struct {
-	OK       bool         `json:"ok"`
-	Error    string       `json:"error,omitempty"`
-	Code     string       `json:"code,omitempty"`
-	RoomID   string       `json:"roomId,omitempty"`
-	ClientID string       `json:"clientId,omitempty"`
-	SeatToken string      `json:"seatToken,omitempty"`
-	Variant  string       `json:"variant,omitempty"`
-	TimeControl string    `json:"timeControl,omitempty"`
-	Color    string       `json:"color,omitempty"`
-	ExpiresAt string      `json:"expiresAt,omitempty"`
+	OK          bool   `json:"ok"`
+	Error       string `json:"error,omitempty"`
+	Code        string `json:"code,omitempty"`
+	RoomID      string `json:"roomId,omitempty"`
+	ClientID    string `json:"clientId,omitempty"`
+	SeatToken   string `json:"seatToken,omitempty"`
+	Variant     string `json:"variant,omitempty"`
+	TimeControl string `json:"timeControl,omitempty"`
+	Color       string `json:"color,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
 }
 
 func handleChallengeCreate(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +268,7 @@ func handleChallengeAccept(w http.ResponseWriter, r *http.Request, mgr *Manager)
 		writeJSON(w, http.StatusBadRequest, challengeResponse{Error: "invalid challenge type"})
 		return
 	}
-	payload, err := ChallengeDecode(req.Code, challengeKey, time.Now())
+	payload, err := ChallengeDecodeWithStore(req.Code, challengeKey, time.Now(), mgr.Store())
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, challengeResponse{Error: err.Error()})
 		return
