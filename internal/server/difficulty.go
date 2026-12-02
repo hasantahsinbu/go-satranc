@@ -56,6 +56,7 @@ func (g *Game) SetDifficulty(name string) (ai.Profile, bool) {
 		// Re-plan with the new profile immediately; no page reload is required.
 		g.maybeStartAI()
 	}
+	g.persistTransitionLocked()
 	return profile, true
 }
 

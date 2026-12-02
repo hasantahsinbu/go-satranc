@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"sync"
@@ -87,6 +88,9 @@ func (m *Manager) Create(s Settings) (*Game, string) {
 	m.mu.Lock()
 	m.games[id] = g
 	m.mu.Unlock()
+	g.mu.Lock()
+	g.persistTransitionLocked()
+	g.mu.Unlock()
 	return g, id
 }
 
@@ -106,6 +110,7 @@ func (m *Manager) Abort(id string) bool {
 	}
 	g.mu.Lock()
 	g.abort()
+	g.persistTransitionLocked()
 	g.mu.Unlock()
 	return true
 }
@@ -153,7 +158,9 @@ func (m *Manager) RestoreArenas() error {
 	return nil
 }
 
-// RestoreGames reloads persisted games and their event streams.
+// RestoreGames reloads and validates every persisted game. Corrupt records are
+// reported rather than replaced with a different position or silently cut to a
+// valid prefix; independent valid records are still restored.
 func (m *Manager) RestoreGames() error {
 	if m.store == nil {
 		return nil
@@ -162,45 +169,104 @@ func (m *Manager) RestoreGames() error {
 	if err != nil {
 		return err
 	}
+	var firstErr error
 	for _, rec := range records {
-		var snap gameSnapshot
-		if json.Unmarshal([]byte(rec.SnapshotJSON), &snap) != nil {
-			continue
-		}
-		pos, err := chess.FromFEN(snap.InitialFEN)
+		g, err := restoreGameRecord(rec, m.store)
 		if err != nil {
-			pos = chess.NewGame()
-		}
-		hashes := map[uint64]int{pos.Hash: 1}
-		history := []chess.Move{}
-		for _, mv := range snap.Moves {
-			legal := false
-			for _, candidate := range chess.GenerateLegalMoves(&pos) {
-				if candidate == mv {
-					legal = true
-					break
-				}
+			if firstErr == nil {
+				firstErr = err
 			}
-			if !legal {
-				break
-			}
-			chess.MakeMove(&pos, mv)
-			hashes[pos.Hash]++
-			history = append(history, mv)
-		}
-		g := &Game{
-			ID: rec.ID, Settings: snap.Settings, pos: pos, initialFEN: snap.InitialFEN,
-			history: history, san: append([]string(nil), snap.SAN...), hashes: hashes,
-			clock: snap.Clock, playerColor: snap.PlayerColor, level: ai.GetLevel(snap.Settings.Difficulty),
-			evalCache: make(map[uint64]ai.Evaluation), result: snap.Result,
-			berserkWhite: snap.BerserkWhite, berserkBlack: snap.BerserkBlack,
-			store: m.store, LastActivityAt: time.Now(),
+			continue
 		}
 		m.mu.Lock()
 		m.games[rec.ID] = g
 		m.mu.Unlock()
 	}
-	return nil
+	return firstErr
+}
+
+func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, error) {
+	var snap gameSnapshot
+	if err := json.Unmarshal([]byte(rec.SnapshotJSON), &snap); err != nil {
+		return nil, fmt.Errorf("restore game %s: invalid snapshot: %w", rec.ID, err)
+	}
+	if err := chess.ValidateFEN(snap.InitialFEN); err != nil {
+		return nil, fmt.Errorf("restore game %s: invalid initial FEN: %w", rec.ID, err)
+	}
+	initial, err := chess.FromFEN(snap.InitialFEN)
+	if err != nil {
+		return nil, fmt.Errorf("restore game %s: invalid initial FEN: %w", rec.ID, err)
+	}
+	variant := chess.NormalizeVariant(snap.Settings.Variant)
+	if variant != string(chess.VariantStandard) && chess.NormalizeVariant(initial.Variant) == string(chess.VariantStandard) {
+		initial.Variant = variant
+		initial.Hash = initial.ComputeHash()
+	}
+	if len(snap.Moves) != len(snap.SAN) {
+		return nil, fmt.Errorf("restore game %s: %d moves have %d SAN records", rec.ID, len(snap.Moves), len(snap.SAN))
+	}
+	pos := initial.Clone()
+	hashes := map[uint64]int{pos.Hash: 1}
+	history := make([]chess.Move, 0, len(snap.Moves))
+	undos := make([]chess.Undo, 0, len(snap.Moves))
+	sans := make([]string, 0, len(snap.SAN))
+	for i, mv := range snap.Moves {
+		legal := false
+		for _, candidate := range chess.GenerateLegalMoves(&pos) {
+			if candidate == mv {
+				legal = true
+				break
+			}
+		}
+		if !legal {
+			return nil, fmt.Errorf("restore game %s: illegal move at ply %d", rec.ID, i+1)
+		}
+		san := chess.MoveToSAN(&pos, mv)
+		if snap.SAN[i] != san {
+			return nil, fmt.Errorf("restore game %s: SAN mismatch at ply %d", rec.ID, i+1)
+		}
+		sans = append(sans, san)
+		undos = append(undos, chess.MakeMove(&pos, mv))
+		history = append(history, mv)
+		hashes[pos.Hash]++
+	}
+	now := time.Now()
+	created := snap.CreatedAt
+	if created.IsZero() {
+		created = rec.CreatedAt
+	}
+	if created.IsZero() {
+		created = now
+	}
+	clock := snap.Clock
+	clock.LastTick = now
+	clock.Active = pos.STM
+	clock.Running = clock.Running && clock.Base > 0 && !snap.Result.Over
+	g := &Game{
+		ID: rec.ID, Settings: snap.Settings, pos: pos, initialFEN: initial.FEN(),
+		history: history, undos: undos, san: sans, hashes: hashes,
+		clock: clock, playerColor: snap.PlayerColor, level: ai.GetLevel(snap.Settings.Difficulty),
+		evalCache: make(map[uint64]ai.Evaluation), result: snap.Result,
+		claimableReason: snap.ClaimableReason, createdAt: created,
+		ownerID: snap.OwnerID, whiteID: snap.WhiteID, blackID: snap.BlackID, multiplayer: snap.Multiplayer,
+		berserkWhite: snap.BerserkWhite, berserkBlack: snap.BerserkBlack,
+		berserkBonusW: snap.BerserkBonusW, berserkBonusB: snap.BerserkBonusB,
+		tournamentID: snap.TournamentID, bestOf: snap.BestOf,
+		seriesWhite: snap.SeriesWhite, seriesBlack: snap.SeriesBlack,
+		seriesDraws: snap.SeriesDraws, seriesGame: snap.SeriesGame,
+		store: store, LastActivityAt: now,
+	}
+	if g.playerColor != chess.Black {
+		g.playerColor = chess.White
+	}
+	if !g.multiplayer && g.whiteID == "" && g.blackID == "" {
+		g.setOwnerLocked(g.ownerID)
+	}
+	g.syncClock(now)
+	if !g.result.Over {
+		g.checkGameEnd()
+	}
+	return g, nil
 }
 
 // CleanupGames evicts finished single-player games so m.games cannot grow

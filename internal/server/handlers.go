@@ -438,6 +438,8 @@ func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	g, id := mgr.Create(s)
 	g.mu.Lock()
+	g.setOwnerLocked(AuthenticatedUserID(mgr, r, ""))
+	g.persistTransitionLocked()
 	g.maybeStartAI()
 	g.requestAnalysisLocked()
 	st := g.stateLocked()
@@ -633,6 +635,7 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		}
 	}
 	g.reset(s)
+	g.persistTransitionLocked()
 	g.maybeStartAI()
 	g.requestAnalysisLocked()
 	st := g.stateLocked()

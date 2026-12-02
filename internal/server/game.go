@@ -67,18 +67,36 @@ type Game struct {
 	seriesDraws     int
 	seriesGame      int
 	store           storage.Store
+	createdAt       time.Time
+	ownerID         string
+	whiteID         string
+	blackID         string
 }
 
 type gameSnapshot struct {
-	Settings     Settings
-	InitialFEN   string
-	Moves        []chess.Move
-	SAN          []string
-	Result       chess.Result
-	PlayerColor  chess.Color
-	Clock        Clock
-	BerserkWhite bool
-	BerserkBlack bool
+	Settings        Settings
+	InitialFEN      string
+	Moves           []chess.Move
+	SAN             []string
+	Result          chess.Result
+	PlayerColor     chess.Color
+	Clock           Clock
+	ClaimableReason string
+	CreatedAt       time.Time
+	OwnerID         string
+	WhiteID         string
+	BlackID         string
+	Multiplayer     bool
+	BerserkWhite    bool
+	BerserkBlack    bool
+	BerserkBonusW   int
+	BerserkBonusB   int
+	TournamentID    string
+	BestOf          int
+	SeriesWhite     int
+	SeriesBlack     int
+	SeriesDraws     int
+	SeriesGame      int
 }
 
 func (g *Game) snapshotLocked() ([]byte, error) {
@@ -86,7 +104,12 @@ func (g *Game) snapshotLocked() ([]byte, error) {
 		Settings: g.Settings, InitialFEN: g.initialFEN,
 		Moves: append([]chess.Move(nil), g.history...), SAN: append([]string(nil), g.san...),
 		Result: g.result, PlayerColor: g.playerColor, Clock: g.clock,
+		ClaimableReason: g.claimableReason, CreatedAt: g.createdAt,
+		OwnerID: g.ownerID, WhiteID: g.whiteID, BlackID: g.blackID, Multiplayer: g.multiplayer,
 		BerserkWhite: g.berserkWhite, BerserkBlack: g.berserkBlack,
+		BerserkBonusW: g.berserkBonusW, BerserkBonusB: g.berserkBonusB,
+		TournamentID: g.tournamentID, BestOf: g.bestOf,
+		SeriesWhite: g.seriesWhite, SeriesBlack: g.seriesBlack, SeriesDraws: g.seriesDraws, SeriesGame: g.seriesGame,
 	})
 }
 
@@ -99,10 +122,15 @@ func (g *Game) persistLocked() error {
 		return err
 	}
 	now := time.Now().UTC()
+	created := g.createdAt
+	if created.IsZero() {
+		created = now
+		g.createdAt = created
+	}
 	rec := storage.GameRecord{
-		ID: g.ID, Variant: g.pos.Variant, Result: g.result.Reason,
-		PGN: g.pgnLocked(), SnapshotJSON: string(snap),
-		CreatedAt: now, UpdatedAt: now,
+		ID: g.ID, Variant: g.pos.Variant, WhiteID: g.whiteID, BlackID: g.blackID,
+		Result: chess.ResultString(g.result), PGN: g.pgnLocked(), SnapshotJSON: string(snap),
+		CreatedAt: created, UpdatedAt: now,
 	}
 	if err := g.store.PutGame(rec); err != nil {
 		return err
@@ -110,6 +138,28 @@ func (g *Game) persistLocked() error {
 	return g.store.AppendGameEvent(storage.GameEvent{
 		GameID: g.ID, Type: "state", Payload: string(snap), CreatedAt: now,
 	})
+}
+
+// persistTransitionLocked makes every acknowledged transition recoverable,
+// not just moves. Persistence failures are logged without changing the result
+// already serialized under the game lock.
+func (g *Game) persistTransitionLocked() {
+	if err := g.persistLocked(); err != nil {
+		log.Printf("persist game %s: %v", g.ID, err)
+	}
+}
+
+func (g *Game) setOwnerLocked(owner string) {
+	g.ownerID = owner
+	if g.multiplayer {
+		return
+	}
+	g.whiteID, g.blackID = "", ""
+	if g.playerColor == chess.White {
+		g.whiteID = owner
+	} else {
+		g.blackID = owner
+	}
 }
 
 func positionFromSettings(s Settings) chess.Position {
@@ -159,6 +209,7 @@ func newGame(id string, s Settings) *Game {
 			player = chess.Black
 		}
 	}
+	now := time.Now()
 	g := &Game{
 		ID:             id,
 		Settings:       s,
@@ -169,7 +220,8 @@ func newGame(id string, s Settings) *Game {
 		playerColor:    player,
 		level:          ai.GetLevel(s.Difficulty),
 		evalCache:      make(map[uint64]ai.Evaluation),
-		LastActivityAt: time.Now(),
+		LastActivityAt: now,
+		createdAt:      now,
 	}
 	g.clock.Active = pos.STM
 	return g
@@ -270,6 +322,9 @@ func (g *Game) reset(s Settings) {
 	g.level = ng.level
 	g.opening = ai.EcoOpening{}
 	g.result = ng.result
+	g.claimableReason = ""
+	g.LastActivityAt = time.Now()
+	g.setOwnerLocked(g.ownerID)
 	g.evalCache = ng.evalCache
 	g.berserkWhite = false
 	g.berserkBlack = false
@@ -392,6 +447,7 @@ func (g *Game) ClaimDraw(reason string) bool {
 		return false
 	}
 	g.finish(chess.Draw(g.claimableReason))
+	g.persistTransitionLocked()
 	return g.result.Over && g.result.Winner == 0 && g.result.Reason == g.claimableReason
 }
 
@@ -422,9 +478,7 @@ func (g *Game) applyMove(m chess.Move) bool {
 	if !g.result.Over {
 		g.requestAnalysisLocked()
 	}
-	if err := g.persistLocked(); err != nil {
-		log.Printf("persist game %s: %v", g.ID, err)
-	}
+	g.persistTransitionLocked()
 	return true
 }
 

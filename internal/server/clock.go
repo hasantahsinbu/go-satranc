@@ -115,6 +115,7 @@ func (g *Game) syncClock(now time.Time) {
 			} else {
 				g.result = chess.Draw("insufficient material on time")
 			}
+			g.persistTransitionLocked()
 		}
 	}
 }
