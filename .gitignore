@@ -5,6 +5,11 @@ satranc
 # Local editor/agent tooling and scratch files
 .commandcode/
 promt*.txt
+prompt*.txt
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
 *.tmp
 *.bak
 *~

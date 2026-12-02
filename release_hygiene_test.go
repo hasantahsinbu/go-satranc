@@ -14,7 +14,11 @@ func TestReleaseHygieneGitignore(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(string(data), "\n")
-	want := map[string]bool{"satranc": false, "/data/": false}
+	want := map[string]bool{
+		"satranc": false, "/data/": false,
+		"promt*.txt": false, "prompt*.txt": false,
+		"*.db": false, "*.db-shm": false, "*.db-wal": false, "*.sqlite*": false,
+	}
 	for _, line := range lines {
 		clean := strings.TrimSpace(line)
 		if _, ok := want[clean]; ok {
