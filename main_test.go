@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -149,6 +150,11 @@ func TestE2E(t *testing.T) {
 	srv := httptest.NewServer(newHandler(mgr, webFS))
 	defer srv.Close()
 	client := srv.Client()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Jar = jar
 
 	get := func(path string) (int, string) {
 		t.Helper()
