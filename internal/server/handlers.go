@@ -74,6 +74,67 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+const gameGuestCookieName = "gs_game_guest"
+
+func gameRequestToken(r *http.Request, explicit string) string {
+	if token := strings.TrimSpace(explicit); token != "" {
+		return token
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+		return strings.TrimSpace(cookie.Value)
+	}
+	if cookie, err := r.Cookie(gameGuestCookieName); err == nil {
+		return strings.TrimSpace(cookie.Value)
+	}
+	return ""
+}
+
+func setGameGuestCookie(w http.ResponseWriter, r *http.Request, token string) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name: gameGuestCookieName, Value: token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: int((24 * time.Hour) / time.Second),
+	})
+}
+
+// ensureGameOwner keeps guest creation frictionless while binding every game
+// to a server-issued identity. Supplied invalid credentials fail closed.
+func ensureGameOwner(w http.ResponseWriter, r *http.Request, mgr *Manager) (string, bool) {
+	if mgr.Sessions() == nil {
+		return "", true // trusted in-process manager
+	}
+	if token := gameRequestToken(r, ""); token != "" {
+		identity := IdentityFromToken(mgr.Sessions(), token)
+		if identity == "" {
+			writeJSON(w, http.StatusUnauthorized, APIError{Error: "invalid game owner credential"})
+			return "", false
+		}
+		return identity, true
+	}
+	guestID, err := newSessionToken()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, APIError{Error: "could not issue guest identity"})
+		return "", false
+	}
+	sess, err := mgr.Sessions().Issue("", "guest-"+guestID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, APIError{Error: "could not issue guest identity"})
+		return "", false
+	}
+	setGameGuestCookie(w, r, sess.Token)
+	return sess.GuestID, true
+}
+
+func authorizeGame(mgr *Manager, r *http.Request, g *Game, explicit string) bool {
+	if mgr.Sessions() == nil {
+		return true
+	}
+	if g == nil || g.ownerID == "" {
+		return false
+	}
+	return IdentityFromToken(mgr.Sessions(), gameRequestToken(r, explicit)) == g.ownerID
+}
+
 func normalize(s *Settings) {
 	if s.Side == "" {
 		s.Side = "white"
@@ -444,9 +505,13 @@ func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			return
 		}
 	}
+	owner, ok := ensureGameOwner(w, r, mgr)
+	if !ok {
+		return
+	}
 	g, id := mgr.Create(s)
 	g.mu.Lock()
-	g.setOwnerLocked(AuthenticatedUserID(mgr, r, ""))
+	g.setOwnerLocked(owner)
 	g.persistTransitionLocked()
 	g.maybeStartAI()
 	g.requestAnalysisLocked()
@@ -464,6 +529,10 @@ func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	g, ok := mgr.Get(req.GameID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
 		return
 	}
 	g.mu.Lock()
@@ -502,6 +571,10 @@ func handleState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
 		return
 	}
+	if !authorizeGame(mgr, r, g, r.URL.Query().Get("sessionToken")) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
+		return
+	}
 	g.mu.Lock()
 	st := g.stateReadOnlyLocked(g.playerColor)
 	g.mu.Unlock()
@@ -512,6 +585,10 @@ func handlePGN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	g, ok := mgr.Get(r.URL.Query().Get("gameId"))
 	if !ok {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	if !authorizeGame(mgr, r, g, r.URL.Query().Get("sessionToken")) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
 		return
 	}
 	g.mu.Lock()
@@ -577,6 +654,10 @@ func handleEval(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
 			return
 		}
+		if !authorizeGame(mgr, r, g, r.URL.Query().Get("sessionToken")) {
+			writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
+			return
+		}
 		g.mu.Lock()
 		st := g.stateLocked()
 		g.mu.Unlock()
@@ -614,6 +695,10 @@ func handleClaimDraw(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
 		return
 	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
+		return
+	}
 	if !g.ClaimDraw(req.Reason) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "draw is not claimable"})
 		return
@@ -625,6 +710,15 @@ func handleAbort(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req MoveRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
+		return
+	}
+	g, ok := mgr.Get(req.GameID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
+		return
+	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
 		return
 	}
 	if !mgr.Abort(req.GameID) {
@@ -645,7 +739,16 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
 		return
 	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
+		return
+	}
 	g.mu.Lock()
+	if !g.result.Over {
+		g.mu.Unlock()
+		writeJSON(w, http.StatusConflict, APIError{Error: "match is still in progress"})
+		return
+	}
 	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
 		DelaySeconds: req.DelaySeconds, DelayType: req.DelayType,
 		Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}

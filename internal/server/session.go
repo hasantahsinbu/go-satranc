@@ -95,6 +95,11 @@ func (sm *SessionManager) Issue(userID, guestID string) (storage.Session, error)
 	sm.mu.Unlock()
 	if sm.store != nil {
 		if err := sm.store.PutSession(sess); err != nil {
+			// A credential that was not durably accepted must never remain usable
+			// from the in-memory cache.
+			sm.mu.Lock()
+			delete(sm.local, token)
+			sm.mu.Unlock()
 			return storage.Session{}, err
 		}
 	}

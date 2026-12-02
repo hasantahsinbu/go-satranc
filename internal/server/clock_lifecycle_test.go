@@ -72,6 +72,7 @@ func TestAbortEndpoint(t *testing.T) {
 func httptestState(t *testing.T, h http.Handler, id string) GameState {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/state?gameId="+id, nil)
+	attachTestGameCredential(req, id)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var resp GameResponse

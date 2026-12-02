@@ -6,17 +6,56 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"go-satranc/internal/chess"
 )
 
+var testGameCookies sync.Map // game ID -> guest cookie; no cross-game/auth leakage
+
+func testGameID(path, body string) string {
+	var req struct {
+		GameID string `json:"gameId"`
+	}
+	_ = json.Unmarshal([]byte(body), &req)
+	if req.GameID != "" {
+		return req.GameID
+	}
+	const prefix, suffix = "/api/game/", "/difficulty"
+	if strings.HasPrefix(path, prefix) && strings.HasSuffix(path, suffix) {
+		return strings.TrimSuffix(strings.TrimPrefix(path, prefix), suffix)
+	}
+	return ""
+}
+
+func attachTestGameCredential(req *http.Request, gameID string) {
+	if gameID == "" {
+		return
+	}
+	if token, ok := testGameCookies.Load(gameID); ok {
+		req.AddCookie(&http.Cookie{Name: gameGuestCookieName, Value: token.(string)})
+	}
+}
+
 func postJSON(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	gameID := testGameID(path, body)
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
+	attachTestGameCredential(req, gameID)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	if (path == "/api/new" || path == "/api/newgame") && rec.Code == http.StatusOK {
+		var response GameResponse
+		if json.Unmarshal(rec.Body.Bytes(), &response) == nil && response.ID != "" {
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == gameGuestCookieName && cookie.Value != "" {
+					testGameCookies.Store(response.ID, cookie.Value)
+				}
+			}
+		}
+	}
 	return rec
 }
 

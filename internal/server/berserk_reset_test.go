@@ -25,6 +25,10 @@ func TestRematchClearsBerserkFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	game.mu.Unlock()
+	aborted := postJSON(t, h, "/api/abort", `{"gameId":"`+id+`"}`)
+	if aborted.Code != 200 {
+		t.Fatalf("abort before rematch: %d %s", aborted.Code, aborted.Body.String())
+	}
 	rematch := postJSON(t, h, "/api/rematch", `{"gameId":"`+id+`","variant":"standard","baseSeconds":180,"incrementSeconds":2,"side":"white","difficulty":"easy","timeControl":"3+2"}`)
 	var rematchResp GameResponse
 	if err := json.Unmarshal(rematch.Body.Bytes(), &rematchResp); err != nil || !rematchResp.OK || rematchResp.State == nil {

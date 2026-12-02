@@ -30,6 +30,7 @@ type MoveRequest struct {
 
 type RematchRequest struct {
 	GameID           string `json:"gameId"`
+	SessionToken     string `json:"sessionToken,omitempty"`
 	TimeControl      string `json:"timeControl"`
 	BaseSeconds      int    `json:"baseSeconds"`
 	IncrementSeconds int    `json:"incrementSeconds"`
@@ -208,8 +209,9 @@ type LobbyResponse struct {
 // DifficultyRequest is the PATCH /api/game/{id}/difficulty contract. Exactly
 // one of difficulty (string token) or level (1..10) is required.
 type DifficultyRequest struct {
-	Difficulty string `json:"difficulty,omitempty"`
-	Level      int    `json:"level,omitempty"`
+	Difficulty   string `json:"difficulty,omitempty"`
+	Level        int    `json:"level,omitempty"`
+	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 // DifficultyResponse confirms the applied engine configuration and returns a

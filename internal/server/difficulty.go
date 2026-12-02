@@ -81,6 +81,10 @@ func handleSetDifficulty(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusNotFound, APIError{Error: "game not found"})
 		return
 	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "game owner credential required"})
+		return
+	}
 	profile, ok := g.SetDifficulty(key)
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid difficulty"})
