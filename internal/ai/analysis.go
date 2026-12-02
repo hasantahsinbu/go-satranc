@@ -101,6 +101,9 @@ func searchMultiPV(p chess.Position, cfg Level, deadline time.Time, cancel <-cha
 // searchMultiPVDepth also reports the last fully completed sweep depth.
 func searchMultiPVDepth(p chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, multiPV int, gen uint32, nodesOut *uint64, depthOut *int) []rootCandidate {
 	root := p.Clone()
+	if _, terminal := variantTerminalScore(&root, 0); terminal {
+		return nil
+	}
 	moves := chess.GenerateLegalMoves(&root)
 	if len(moves) == 0 {
 		return nil
@@ -114,6 +117,7 @@ func searchMultiPVDepth(p chess.Position, cfg Level, deadline time.Time, cancel 
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
 	}
+	finishedDepth := 0
 	for depth := 1; depth <= cfg.MaxDepth; depth++ {
 		if s.timeUp() {
 			break
@@ -172,9 +176,13 @@ func searchMultiPVDepth(p chess.Position, cfg Level, deadline time.Time, cancel 
 			}
 			completed[i].score = score
 		}
+		if s.stopped {
+			break
+		}
 		candidates = completed
+		finishedDepth = depth
 		if depthOut != nil {
-			*depthOut = depth
+			*depthOut = finishedDepth
 		}
 		if candidates[0].score >= mateThreshold || time.Now().After(s.deadline) {
 			break
@@ -183,6 +191,9 @@ func searchMultiPVDepth(p chess.Position, cfg Level, deadline time.Time, cancel 
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 	if nodesOut != nil {
 		*nodesOut = s.nodes
+	}
+	if finishedDepth == 0 {
+		return nil
 	}
 	if len(candidates) > multiPV {
 		candidates = candidates[:multiPV]

@@ -146,6 +146,9 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int) SearchResult {
 	gen := NewTTSearch()
 	root := pos.Clone()
+	if score, terminal := variantTerminalScore(&root, 0); terminal {
+		return SearchResult{Score: score}
+	}
 	all := chess.GenerateLegalMoves(&root)
 	moves := make([]chess.Move, 0, len(all))
 	for _, m := range all {
@@ -154,22 +157,12 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 		}
 	}
 	if len(moves) == 0 {
-		return SearchResult{}
-	}
-	if len(moves) == 1 {
-		var score int
-		u := chess.MakeMove(&root, moves[0])
-		if terminalScore, terminal := variantTerminalScore(&root, 1); terminal {
-			// After the move it is the opponent's turn, so a terminal score
-			// must be negated back into the original mover's perspective.
-			score = -terminalScore
-		} else if chess.InCheck(&root) && root.NoLegalMoves() {
-			score = MATE - 1
-		} else {
-			score = Evaluate(&root)
+		// Excluding every root candidate is not checkmate. A genuinely
+		// moveless checked position has already been lost by the side to move.
+		if len(all) == 0 && chess.InCheck(&root) {
+			return SearchResult{Score: -MATE}
 		}
-		chess.UnmakeMove(&root, moves[0], u)
-		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
+		return SearchResult{}
 	}
 
 	repeats := make(map[uint64]int, len(history)+1)
@@ -185,6 +178,28 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	}
 	if s.timeUp() {
 		return SearchResult{Move: moves[0], Depth: 0}
+	}
+	if len(moves) == 1 {
+		var score int
+		u := chess.MakeMove(&root, moves[0])
+		s.repeats[root.Hash]++
+		noMoves := root.NoLegalMoves()
+		inCheck := chess.InCheck(&root)
+		if terminalScore, terminal := variantTerminalScore(&root, 1); terminal {
+			// After the move it is the opponent's turn, so a terminal score
+			// must be negated back into the original mover's perspective.
+			score = -terminalScore
+		} else if inCheck && noMoves {
+			score = MATE - 1
+		} else if noMoves || root.Halfmove >= chess.SeventyFiveMovePlies ||
+			(root.IsStandardChess() && chess.InsufficientMaterial(&root)) || repetitionDraw(s.repeats[root.Hash]) {
+			score = 0
+		} else {
+			score = -evaluateForSearch(&root, cfg)
+		}
+		s.repeats[root.Hash]--
+		chess.UnmakeMove(&root, moves[0], u)
+		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
 	}
 
 	best := moves[0]

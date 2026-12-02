@@ -593,7 +593,7 @@ const maxThreeCheckScanMoves = 8
 func moveGivesCheckFast(p *chess.Position, m chess.Move) bool {
 	u := chess.MakeMove(p, m)
 	king := p.KingSq[colorIndex(p.STM)]
-	check := king != chess.NoSquare && chess.IsSquareAttacked(p, king, p.STM)
+	check := king.Valid() && chess.IsSquareAttacked(p, king, p.STM.Opponent())
 	chess.UnmakeMove(p, m, u)
 	return check
 }
@@ -610,10 +610,18 @@ func evaluateForSearch(p *chess.Position, cfg Profile) int {
 	}
 	score := evaluate(p, true)
 	if p.IsKOTH() {
-		score += kothKingCenterBonus(p)
+		bonus := kothKingCenterBonus(p)
+		if p.STM == chess.Black {
+			bonus = -bonus
+		}
+		score += bonus
 	}
 	if p.IsAtomic() {
-		score += atomicEvalBonus(p)
+		bonus := atomicEvalBonus(p)
+		if p.STM == chess.Black {
+			bonus = -bonus
+		}
+		score += bonus
 	}
 	if cfg.Weights.TempoBonus != 0 {
 		score += cfg.Weights.TempoBonus

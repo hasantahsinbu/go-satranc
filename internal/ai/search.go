@@ -143,8 +143,12 @@ func givesCheck(p *chess.Position, m chess.Move) bool {
 	return check
 }
 
-// variantTerminalScore returns a mate score if a variant win condition is met.
+// variantTerminalScore returns a mate score for a variant win and a draw score
+// for an Atomic double explosion, whose terminal state has no winning colour.
 func variantTerminalScore(p *chess.Position, ply int) (int, bool) {
+	if chess.AtomicDraw(p) {
+		return 0, true
+	}
 	winner := chess.VariantWinner(p)
 	if winner == 0 {
 		return 0, false
@@ -186,6 +190,13 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 		return 0
 	}
 	inCheck := chess.InCheck(p)
+	if p.Halfmove >= chess.SeventyFiveMovePlies || (p.IsStandardChess() && chess.InsufficientMaterial(p)) {
+		// Automatic draws yield to checkmate, just as they do in negamax.
+		if inCheck && p.NoLegalMoves() {
+			return -MATE + ply
+		}
+		return 0
+	}
 	maxChecks := s.cfg.MaxCheckPlies
 	if maxChecks <= 0 {
 		maxChecks = 4
