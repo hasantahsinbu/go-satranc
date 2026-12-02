@@ -47,15 +47,18 @@ func handleArenaCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	state, _ := mgr.Arenas().State(a.ID)
 	state.InviteURL = "/?arena=" + a.Code
+	playerToken := ""
 	if req.PlayerID != "" {
-		if _, err := mgr.Arenas().Join(a.ID, req.PlayerID, req.PlayerName); err != nil {
-			writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+		req.PlayerID = identity
+		if _, err := mgr.Arenas().JoinWithSession(a.ID, req.PlayerID, req.PlayerName, req.Password, identity); err != nil {
+			writeJSON(w, http.StatusForbidden, ArenaResponse{Error: err.Error()})
 			return
 		}
+		playerToken = requestToken(r, req.SessionToken)
 		state, _ = mgr.Arenas().State(a.ID)
 		state.InviteURL = "/?arena=" + a.Code
 	}
-	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, State: &state})
+	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code, HostKey: a.HostKey, PlayerToken: playerToken, State: &state})
 }
 
 // issuePlayerToken binds a tournament player id to a server-issued credential
@@ -77,15 +80,39 @@ func handleArenaJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
-	a, err := mgr.Arenas().JoinWithPassword(req.Code, req.PlayerID, req.PlayerName, req.Password)
-	if err != nil {
-		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+	credential := requestToken(r, req.SessionToken)
+	identity := IdentityFromToken(mgr.Sessions(), credential)
+	if credential != "" && identity == "" {
+		writeJSON(w, http.StatusUnauthorized, ArenaResponse{Error: "invalid player credential"})
 		return
+	}
+	if identity != "" {
+		req.PlayerID = identity
+	}
+	a, err := mgr.Arenas().JoinWithSession(req.Code, req.PlayerID, req.PlayerName, req.Password, identity)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrArenaPlayerAuth) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, ArenaResponse{Error: err.Error()})
+		return
+	}
+	playerToken := credential
+	if identity == "" {
+		// Only a proven first join reaches this branch. Existing IDs without a
+		// credential are rejected inside the manager's locked join transition.
+		playerToken = issuePlayerToken(mgr, req.PlayerID)
+		if playerToken == "" {
+			writeJSON(w, http.StatusInternalServerError, ArenaResponse{Error: "could not issue player credential"})
+			return
+		}
+		setSessionCookie(w, r, playerToken)
 	}
 	state, _ := mgr.Arenas().State(a.ID)
 	state.InviteURL = "/?arena=" + a.Code
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code,
-		PlayerToken: issuePlayerToken(mgr, req.PlayerID), State: &state})
+		PlayerToken: playerToken, State: &state})
 }
 
 func handleArenaState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -188,16 +215,19 @@ func handleTournamentCreate(w http.ResponseWriter, r *http.Request, mgr *Manager
 	}
 	state, _ := mgr.Arenas().State(a.ID)
 	state.InviteURL = "/?arena=" + a.Code
+	playerToken := ""
 	if req.PlayerID != "" {
-		if _, err := mgr.Arenas().JoinWithPassword(a.ID, req.PlayerID, req.PlayerName, req.Password); err != nil {
-			writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: err.Error()})
+		req.PlayerID = identity
+		if _, err := mgr.Arenas().JoinWithSession(a.ID, req.PlayerID, req.PlayerName, req.Password, identity); err != nil {
+			writeJSON(w, http.StatusForbidden, ArenaResponse{Error: err.Error()})
 			return
 		}
+		playerToken = requestToken(r, req.SessionToken)
 		state, _ = mgr.Arenas().State(a.ID)
 		state.InviteURL = "/?arena=" + a.Code
 	}
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true, ID: a.ID, Code: a.Code,
-		HostKey: a.HostKey, PlayerToken: req.SessionToken, State: &state})
+		HostKey: a.HostKey, PlayerToken: playerToken, State: &state})
 }
 
 func handleTournamentSettings(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -257,7 +287,7 @@ func handleArenaSeat(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
-	identity := IdentityFromToken(mgr.Sessions(), req.SessionToken)
+	identity := IdentityFromToken(mgr.Sessions(), requestToken(r, req.SessionToken))
 	if identity == "" || identity != req.PlayerID {
 		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "player credential required"})
 		return
@@ -279,8 +309,17 @@ func handleArenaLeave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, ArenaResponse{Error: "invalid JSON"})
 		return
 	}
-	if err := mgr.Arenas().Leave(id, req.PlayerID); err != nil {
-		writeJSON(w, http.StatusOK, ArenaResponse{Error: err.Error()})
+	identity := IdentityFromToken(mgr.Sessions(), requestToken(r, req.SessionToken))
+	if identity == "" {
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "player credential required"})
+		return
+	}
+	if req.PlayerID != identity {
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "player credential does not match identity"})
+		return
+	}
+	if err := mgr.Arenas().LeaveWithIdentity(id, req.PlayerID, identity); err != nil {
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, ArenaResponse{OK: true})

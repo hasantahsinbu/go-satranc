@@ -279,7 +279,7 @@ func TestArenaCreateStateAndLeaveEndpoints(t *testing.T) {
 		t.Fatalf("arena state = %d %s", stateRec.Code, stateRec.Body.String())
 	}
 
-	left := postJSON(t, h, "/api/arenas/"+arena.ID+"/leave", `{"playerId":"host"}`)
+	left := postJSON(t, h, "/api/arenas/"+arena.ID+"/leave", `{"playerId":"host","sessionToken":"`+token+`"}`)
 	var leftBody ArenaResponse
 	if err := json.Unmarshal(left.Body.Bytes(), &leftBody); err != nil || !leftBody.OK {
 		t.Fatalf("leave: %v %s (%d)", err, left.Body.String(), left.Code)

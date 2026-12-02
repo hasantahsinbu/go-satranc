@@ -25,7 +25,10 @@ const (
 	arenaStreakBonus = 1
 )
 
-var ErrArenaUnauthorized = errors.New("only the host may perform this action")
+var (
+	ErrArenaUnauthorized = errors.New("only the host may perform this action")
+	ErrArenaPlayerAuth   = errors.New("player credential required")
+)
 
 type arenaPlayer struct {
 	ID           string
@@ -384,6 +387,23 @@ func (m *ArenaManager) Join(identifier, playerID, name string) (*Arena, error) {
 }
 
 func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password string) (*Arena, error) {
+	return m.joinWithPassword(identifier, playerID, name, password, "", false)
+}
+
+// JoinWithSession joins a player through the untrusted HTTP boundary. Existing
+// player IDs must prove ownership with a session already bound to that ID;
+// the check and insertion share m.mu so a concurrent first join cannot race an
+// anonymous rejoin into an identity takeover.
+func (m *ArenaManager) JoinWithSession(identifier, playerID, name, password, identity string) (*Arena, error) {
+	return m.joinWithPassword(identifier, playerID, name, password, identity, true)
+}
+
+func (m *ArenaManager) joinWithPassword(identifier, playerID, name, password, identity string, requireIdentity bool) (*Arena, error) {
+	playerID = strings.TrimSpace(playerID)
+	identity = strings.TrimSpace(identity)
+	if playerID == "" || requireIdentity && identity != "" && identity != playerID {
+		return nil, ErrArenaPlayerAuth
+	}
 	a := m.resolve(identifier)
 	if a == nil {
 		return nil, errors.New("arena not found")
@@ -396,7 +416,8 @@ func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password str
 		m.mu.Unlock()
 		return nil, errors.New("you were kicked from this tournament")
 	}
-	if a.Password != "" && !verifyArenaPassword(a.Password, password) && playerID != a.HostID {
+	hostPasswordBypass := playerID == a.HostID && (!requireIdentity || identity == a.HostID)
+	if a.Password != "" && !verifyArenaPassword(a.Password, password) && !hostPasswordBypass {
 		m.mu.Unlock()
 		return nil, errors.New("invalid tournament password")
 	}
@@ -405,6 +426,10 @@ func (m *ArenaManager) JoinWithPassword(identifier, playerID, name, password str
 		return nil, errors.New("arena has finished")
 	}
 	if _, exists := a.Players[playerID]; exists {
+		if requireIdentity && identity != playerID {
+			m.mu.Unlock()
+			return nil, ErrArenaPlayerAuth
+		}
 		m.mu.Unlock()
 		return a, nil
 	}
@@ -599,9 +624,23 @@ func (m *ArenaManager) HostAction(identifier string, req TournamentSettingsReque
 }
 
 func (m *ArenaManager) Leave(identifier, playerID string) error {
+	return m.leave(identifier, playerID, "", false)
+}
+
+// LeaveWithIdentity removes a player only after the caller proves the same
+// server-issued identity. Leave remains for trusted in-process callers.
+func (m *ArenaManager) LeaveWithIdentity(identifier, playerID, identity string) error {
+	return m.leave(identifier, playerID, identity, true)
+}
+
+func (m *ArenaManager) leave(identifier, playerID, identity string, requireIdentity bool) error {
 	a := m.resolve(identifier)
 	if a == nil {
 		return errors.New("arena not found")
+	}
+	playerID = strings.TrimSpace(playerID)
+	if requireIdentity && (playerID == "" || identity != playerID) {
+		return ErrArenaPlayerAuth
 	}
 	m.mu.Lock()
 	delete(a.Players, playerID)
@@ -1001,7 +1040,7 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 		Players: players, Pairings: pairings, Leaderboard: append([]ArenaPlayerJSON(nil), players...),
 		Format: a.Format, AllowBerserk: a.AllowBerserk, HasPassword: a.Password != "", HostID: a.HostID,
 		SonnebornBerger: sb, Buchholz: bh, Crosstable: cross,
-		Forfeits: append([]ArenaForfeit(nil), a.Forfeits...),
+		Forfeits:    append([]ArenaForfeit(nil), a.Forfeits...),
 		BaseSeconds: a.Settings.BaseSeconds, IncSeconds: a.Settings.IncrementSeconds,
 	}
 }
