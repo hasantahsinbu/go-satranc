@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -381,6 +382,9 @@ func (m *Manager) SetStore(store storage.Store) {
 		m.sessions = NewSessionManager(store)
 		m.accounts = NewAccountService(store, m.sessions)
 		m.ratings = NewRatingService(store)
+		if err := m.rush.Restore(); err != nil {
+			log.Printf("rush restore: %v", err)
+		}
 		m.rooms.SetSessionManager(m.sessions)
 		m.arenas.SetStore(store)
 	}

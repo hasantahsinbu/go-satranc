@@ -45,16 +45,10 @@ func handleRushEvent(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RushResponse{Error: "invalid JSON"})
 		return
 	}
-	outcome := strings.TrimSpace(req.Outcome)
-	if outcome == "solved" {
-		verified, reason := verifyPuzzleEvent(req.PuzzleID, req.FEN, req.From, req.To, req.Promo)
-		if !verified {
-			writeJSON(w, http.StatusBadRequest, RushResponse{Error: reason})
-			return
-		}
-		if reason == "puzzle solved" {
-			outcome = "failed"
-		}
+	outcome, err := verifyPuzzleEvent(req.PuzzleID, req.FEN, req.From, req.To, req.Promo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, RushResponse{Error: err.Error()})
+		return
 	}
 	session, err := mgr.Rush().Record(req.SessionID, req.EventID, req.PuzzleID, outcome, time.UnixMilli(req.ClientTime))
 	if err != nil {
@@ -100,7 +94,7 @@ func handleRushState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	remaining := 0
 	if session.DurationSec > 0 && session.Status == "active" {
 		deadline := session.StartedAt.Add(time.Duration(session.DurationSec) * time.Second)
-		remaining = int(time.Until(deadline) / time.Second)
+		remaining = int(deadline.Sub(mgr.Rush().clock()) / time.Second)
 		if remaining < 0 {
 			remaining = 0
 		}

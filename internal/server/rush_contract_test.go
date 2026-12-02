@@ -34,8 +34,9 @@ func TestRushContract(t *testing.T) {
 		t.Fatalf("forged event accepted: %d %s", forged.Code, forged.Body.String())
 	}
 
-	// Verified failed events are accepted but the client's score is ignored.
-	ev := postJSON(t, srv.Config.Handler, "/api/rush/event", `{"sessionId":"`+started.SessionID+`","eventId":"e2","puzzleId":"p1","outcome":"failed","score":99999,"timestamp":1}`)
+	// A verified legal wrong move is a failed event; the claimed outcome and
+	// client score are both ignored in favour of server verification.
+	ev := postJSON(t, srv.Config.Handler, "/api/rush/event", `{"sessionId":"`+started.SessionID+`","eventId":"e2","puzzleId":"tk01","outcome":"solved","fen":"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1","from":"a1","to":"a2","score":99999,"timestamp":1}`)
 	if ev.Code != http.StatusOK {
 		t.Fatalf("event status %d: %s", ev.Code, ev.Body.String())
 	}
@@ -98,7 +99,9 @@ func TestRushTiming(t *testing.T) {
 		}
 		// The client claims to be ten minutes ahead; the server clock is not.
 		now = base.Add(10 * time.Minute)
-		_, _ = mgr.Rush().Record(session.ID, "e"+session.ID, "p1", "failed", now)
+		if _, err := mgr.Rush().Record(session.ID, "e"+session.ID, "p1", "failed", now); err == nil {
+			t.Fatal("post-deadline event was accepted")
+		}
 		finished, err := mgr.Rush().Finish(session.ID)
 		if err != nil {
 			t.Fatal(err)

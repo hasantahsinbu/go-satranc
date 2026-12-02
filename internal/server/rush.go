@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go-satranc/internal/ai"
+	"go-satranc/internal/chess"
 	"go-satranc/internal/storage"
 )
 
@@ -37,6 +38,40 @@ type RushService struct {
 
 func NewRushService(mgr *Manager) *RushService {
 	return &RushService{mgr: mgr, sessions: make(map[string]*storage.RushSession), now: time.Now}
+}
+
+func cloneRushSession(session *storage.RushSession) *storage.RushSession {
+	if session == nil {
+		return nil
+	}
+	copy := *session
+	copy.Events = append([]storage.RushEvent(nil), session.Events...)
+	return &copy
+}
+
+// Restore hydrates all persisted runs when a manager is attached to an
+// existing store. Records are cloned so callers cannot mutate service state
+// without passing through the locked state machine.
+func (s *RushService) Restore() error {
+	if s == nil || s.mgr == nil || s.mgr.Store() == nil {
+		return nil
+	}
+	records, err := s.mgr.Store().ListRushSessions("")
+	if err != nil {
+		return err
+	}
+	restored := make(map[string]*storage.RushSession, len(records))
+	for i := range records {
+		if strings.TrimSpace(records[i].ID) == "" {
+			return fmt.Errorf("persisted rush session has an empty id")
+		}
+		session := records[i]
+		restored[session.ID] = cloneRushSession(&session)
+	}
+	s.mu.Lock()
+	s.sessions = restored
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *RushService) clock() time.Time {
@@ -79,7 +114,7 @@ func (s *RushService) Start(owner, mode string, durationSec int) (*storage.RushS
 	s.sessions[session.ID] = session
 	s.mu.Unlock()
 	s.persist(*session)
-	return session, nil
+	return cloneRushSession(session), nil
 }
 
 func (s *RushService) persist(session storage.RushSession) {
@@ -92,7 +127,7 @@ func (s *RushService) Get(id string) (*storage.RushSession, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if session, ok := s.sessions[id]; ok {
-		return session, true
+		return cloneRushSession(session), true
 	}
 	return nil, false
 }
@@ -112,16 +147,28 @@ func (s *RushService) Record(id, eventID, puzzleID, outcome string, at time.Time
 	if outcome != "solved" && outcome != "failed" {
 		return nil, fmt.Errorf("invalid outcome")
 	}
-	if strings.TrimSpace(puzzleID) == "" {
+	eventID = strings.TrimSpace(eventID)
+	puzzleID = strings.TrimSpace(puzzleID)
+	if eventID == "" {
+		return nil, fmt.Errorf("event id required")
+	}
+	if puzzleID == "" {
 		return nil, fmt.Errorf("puzzle id required")
+	}
+	for _, ev := range session.Events {
+		if ev.EventID == eventID {
+			return cloneRushSession(session), nil // idempotent replay cannot extend the deadline
+		}
+	}
+	now := s.clock()
+	if session.DurationSec > 0 {
+		deadline := session.StartedAt.Add(time.Duration(session.DurationSec) * time.Second)
+		if !now.Before(deadline) {
+			return nil, fmt.Errorf("session has expired")
+		}
 	}
 	// Server clock only: a client timestamp is never trusted.
 	_ = at
-	for _, ev := range session.Events {
-		if ev.EventID == eventID {
-			return session, nil // idempotent replay
-		}
-	}
 	if session.Mode == "survival" {
 		_, strikes := ScoreRushEvents(session.Events)
 		if strikes >= RushSurvivalStrikes {
@@ -129,13 +176,12 @@ func (s *RushService) Record(id, eventID, puzzleID, outcome string, at time.Time
 		}
 	}
 	session.Events = append(session.Events, storage.RushEvent{
-		EventID: eventID, PuzzleID: puzzleID, Outcome: outcome, At: s.clock(),
+		EventID: eventID, PuzzleID: puzzleID, Outcome: outcome, At: now,
 	})
 	session.Score, session.Strikes = ScoreRushEvents(session.Events)
 	session.Version++
-	copy := *session
-	s.persist(copy)
-	return session, nil
+	s.persist(*session)
+	return cloneRushSession(session), nil
 }
 
 // Finish closes a session using the server clock. The returned score and
@@ -148,51 +194,85 @@ func (s *RushService) Finish(id string) (*storage.RushSession, error) {
 		return nil, fmt.Errorf("unknown session")
 	}
 	if session.Status != "active" {
-		return session, nil
+		return cloneRushSession(session), nil
 	}
+	now := s.clock()
 	expired := session.DurationSec > 0 &&
-		!s.clock().Before(session.StartedAt.Add(time.Duration(session.DurationSec)*time.Second))
+		!now.Before(session.StartedAt.Add(time.Duration(session.DurationSec)*time.Second))
 	session.Score, session.Strikes = ScoreRushEvents(session.Events)
 	if expired {
 		session.Status = "expired"
 	} else {
 		session.Status = "finished"
 	}
-	session.EndedAt = s.clock()
+	session.EndedAt = now
 	session.Version++
-	copy := *session
-	s.persist(copy)
+	s.persist(*session)
 	if s.mgr != nil && s.mgr.Store() != nil {
 		bestKey := session.OwnerID + "\x00" + session.Mode
 		best, found, _ := s.mgr.Store().GetRushBest(session.OwnerID, session.Mode)
 		if !found || session.Score > best.Score {
 			_ = s.mgr.Store().PutRushBest(storage.RushBest{
 				OwnerID: session.OwnerID, Mode: session.Mode, Score: session.Score,
-				SessionID: session.ID, UpdatedAt: s.clock(),
+				SessionID: session.ID, UpdatedAt: now,
 			})
 		}
 		_ = bestKey
 	}
-	return session, nil
+	return cloneRushSession(session), nil
 }
 
-// verifyPuzzleEvent applies the same solution check as the puzzle move
-// endpoint so a forged "solved" event cannot enter the scoring function.
-func verifyPuzzleEvent(puzzleID, fen, from, to, promo string) (bool, string) {
+// verifyPuzzleEvent derives the authoritative outcome from the submitted
+// position and legal move. The requested outcome is deliberately not an input:
+// correct moves are solves, other legal moves are failures, and malformed or
+// illegal moves are rejected without changing the run.
+func verifyPuzzleEvent(puzzleID, fen, from, to, promo string) (string, error) {
 	problem, ok := ai.PuzzleByID(puzzleID)
 	if !ok {
-		return false, "unknown puzzle"
+		return "", fmt.Errorf("unknown puzzle")
 	}
-	ply, err := ai.PuzzlePly(problem, strings.TrimSpace(fen))
+	fen = strings.TrimSpace(fen)
+	ply, err := ai.PuzzlePly(problem, fen)
 	if err != nil || ply >= len(problem.Solution) {
-		return false, "invalid puzzle position"
+		return "", fmt.Errorf("invalid puzzle position")
+	}
+	pos, err := chess.FromFEN(fen)
+	if err != nil {
+		return "", fmt.Errorf("invalid puzzle position")
+	}
+	fromSquare, toSquare := chess.ParseSquare(from), chess.ParseSquare(to)
+	if !fromSquare.Valid() || !toSquare.Valid() {
+		return "", fmt.Errorf("invalid move")
+	}
+	promotion := chess.Empty
+	switch strings.ToLower(strings.TrimSpace(promo)) {
+	case "":
+	case "q":
+		promotion = chess.Queen
+	case "r":
+		promotion = chess.Rook
+	case "b":
+		promotion = chess.Bishop
+	case "n":
+		promotion = chess.Knight
+	default:
+		return "", fmt.Errorf("invalid promotion")
+	}
+	legal := false
+	for _, move := range chess.GenerateLegalMoves(&pos) {
+		if move.From == fromSquare && move.To == toSquare && move.Promo == promotion {
+			legal = true
+			break
+		}
+	}
+	if !legal {
+		return "", fmt.Errorf("illegal puzzle move")
 	}
 	expected := problem.Solution[ply]
-	if len(expected) < 4 || !strings.EqualFold(from, expected[:2]) || !strings.EqualFold(to, expected[2:4]) {
-		return true, "" // a legal but wrong move is a legitimate failed event
+	if len(expected) >= 4 && strings.EqualFold(from, expected[:2]) && strings.EqualFold(to, expected[2:4]) {
+		if len(expected) == 4 || len(expected) == 5 && strings.EqualFold(promo, expected[4:5]) {
+			return "solved", nil
+		}
 	}
-	if len(expected) == 5 && !strings.EqualFold(promo, expected[4:5]) {
-		return true, ""
-	}
-	return false, "puzzle solved"
+	return "failed", nil
 }
