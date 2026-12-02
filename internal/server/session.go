@@ -3,8 +3,6 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -272,8 +270,7 @@ func spectatorToken(r *http.Request) string {
 		SessionToken string `json:"sessionToken"`
 		Token        string `json:"token"`
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, MaxRequestBodySize))
-	if err := dec.Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		return ""
 	}
 	if body.SessionToken != "" {
