@@ -101,14 +101,17 @@ func TestPuzzleProgressEndpoints(t *testing.T) {
 	mgr.SetStore(store)
 	h := APIHandler(mgr)
 
-	rec := postJSON(t, h, "/api/tactics/result", `{"puzzleId":"bm01","correct":true}`)
+	problem, _ := ai.PuzzleByID("bm01")
+	move := problem.Solution[0]
+	payload, _ := json.Marshal(PuzzleResultRequest{PuzzleID: problem.ID, FEN: problem.FEN, From: move[:2], To: move[2:4], Correct: false})
+	rec := postJSON(t, h, "/api/tactics/result", string(payload))
 	var result PuzzleProgressResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || !result.OK || result.Rating <= 0 || result.Streak != 1 {
 		t.Fatalf("result: %v %s", err, rec.Body.String())
 	}
 	// Replaying the same solved puzzle must not move the persisted rating.
 	rating := result.Rating
-	rec = postJSON(t, h, "/api/tactics/result", `{"puzzleId":"bm01","correct":true}`)
+	rec = postJSON(t, h, "/api/tactics/result", string(payload))
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || result.Rating != rating {
 		t.Fatalf("replay changed stored rating: %v %s", err, rec.Body.String())
 	}

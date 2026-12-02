@@ -36,9 +36,9 @@ type MotifDTO struct {
 }
 
 type TacticsResponse struct {
-	OK     bool        `json:"ok"`
-	Error  string      `json:"error,omitempty"`
-	Motifs []MotifDTO  `json:"motifs,omitempty"`
+	OK      bool        `json:"ok"`
+	Error   string      `json:"error,omitempty"`
+	Motifs  []MotifDTO  `json:"motifs,omitempty"`
 	Puzzles []ai.Puzzle `json:"puzzles,omitempty"`
 }
 
@@ -106,15 +106,19 @@ func applyPuzzleResult(progress storage.PuzzleProgressRecord, puzzleID string, p
 
 type PuzzleResultRequest struct {
 	PuzzleID     string `json:"puzzleId"`
-	Correct      bool   `json:"correct"`
+	Correct      bool   `json:"correct,omitempty"` // ignored compatibility field
+	FEN          string `json:"fen,omitempty"`
+	From         string `json:"from,omitempty"`
+	To           string `json:"to,omitempty"`
+	Promo        string `json:"promo,omitempty"`
 	SessionToken string `json:"sessionToken,omitempty"`
 }
 
 type PuzzleProgressDTO struct {
-	Rating      float64        `json:"rating"`
-	Streak      int            `json:"streak"`
-	BestStreak  int            `json:"bestStreak"`
-	Reviewed    int            `json:"reviewed"`
+	Rating      float64         `json:"rating"`
+	Streak      int             `json:"streak"`
+	BestStreak  int             `json:"bestStreak"`
+	Reviewed    int             `json:"reviewed"`
 	ReviewQueue []ReviewCardDTO `json:"reviewQueue"`
 }
 
@@ -142,6 +146,11 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusNotFound, PuzzleProgressResponse{Error: "puzzle not found"})
 		return
 	}
+	outcome, err := verifyPuzzleEvent(req.PuzzleID, req.FEN, req.From, req.To, req.Promo)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, PuzzleProgressResponse{Error: err.Error()})
+		return
+	}
 	owner := repertoireOwner(r, mgr, req.SessionToken)
 	progress, found, err := store.GetPuzzleProgress(owner)
 	if err != nil {
@@ -151,7 +160,7 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if !found {
 		progress = storage.PuzzleProgressRecord{UserID: owner}
 	}
-	updated := applyPuzzleResult(progress, puzzle.ID, float64(puzzle.Rating), req.Correct, time.Now())
+	updated := applyPuzzleResult(progress, puzzle.ID, float64(puzzle.Rating), outcome == "solved", time.Now())
 	if err := store.PutPuzzleProgress(updated); err != nil {
 		writeJSON(w, http.StatusInternalServerError, PuzzleProgressResponse{Error: "storage error"})
 		return

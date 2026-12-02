@@ -46,11 +46,11 @@
     }
   }
 
-  async function submitResult(puzzleId,correct){
+  async function submitResult(puzzleId,correct,evidence){
     const api=gs().api;
     if(!api) return null;
     try{
-      const d=await api('/api/tactics/result',{puzzleId:puzzleId,correct:!!correct});
+      const d=await api('/api/tactics/result',Object.assign({puzzleId:puzzleId},evidence||{}));
       if(d&&d.ok) await loadProgress();
       return d;
     }catch(e){ return null; }
