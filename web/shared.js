@@ -2713,7 +2713,7 @@
   }
   let puzzleStats=loadPuzzleStats();
   let puzzleRush=null;
-  const RUSH_SECONDS=180, RUSH_STRIKES=3;
+  const RUSH_STRIKES=3;
   // V30-01..05: the server owns the clock, score and strikes. The local timer
   // is a display-only countdown; a hidden tab or altered client clock cannot
   // extend a run because /api/rush/state and /api/rush/finish use server time.
@@ -2726,7 +2726,11 @@
     const el=$('rushStats'); if(!el) return;
     el.hidden=!puzzleRush;
     if(!puzzleRush) return;
-    const duration=puzzleRush.duration||RUSH_SECONDS;
+    if(puzzleRush.mode==='survival'){
+      el.textContent='Sınırsız · '+puzzleRush.score+' puan · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
+      return;
+    }
+    const duration=puzzleRush.duration;
     const left=Math.max(0,puzzleRush.remaining!==undefined?puzzleRush.remaining:duration-Math.floor((Date.now()-puzzleRush.started)/1000));
     el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' · '+puzzleRush.score+' puan · '+(RUSH_STRIKES-puzzleRush.strikes)+' ✕';
   }
@@ -2738,64 +2742,79 @@
     }catch(e){}
   }
   async function syncRushState(){
-    if(!puzzleRush||!puzzleRush.sessionId) return;
+    const run=puzzleRush;
+    if(!run||!run.sessionId) return;
     try{
-      const d=await api('/api/rush/state?sessionId='+encodeURIComponent(puzzleRush.sessionId));
+      const d=await api('/api/rush/state?sessionId='+encodeURIComponent(run.sessionId));
+      if(puzzleRush!==run) return;
       if(d&&d.ok){
-        puzzleRush.score=d.score; puzzleRush.strikes=d.strikes; puzzleRush.remaining=d.remainingSec;
-        puzzleRush.started=Date.parse(d.startedAt)||Date.now();
-        if(d.status!=='active'){ applyRushVerdict(d); return; }
+        run.score=d.score; run.strikes=d.strikes; run.remaining=d.remainingSec;
+        if(d.status!=='active'){ applyRushVerdict(d,run); return; }
         renderRush();
-      }
-    }catch(e){}
+      }else{ toast((d&&d.error)||'Rush durumu alınamadı'); }
+    }catch(e){ if(puzzleRush===run) toast('Rush durumu alınamadı'); }
   }
-  function applyRushVerdict(d){
-    if(!d) return;
-    puzzleRush.score=d.score; puzzleRush.strikes=d.strikes;
+  function applyRushVerdict(d,run){
+    if(!d||puzzleRush!==run) return;
+    run.score=d.score; run.strikes=d.strikes;
     saveRushScore(d.score,d.sessionId);
     toast('Puzzle Rush tamamlandı · '+d.score+' puan');
-    if(window.GSTimers&&puzzleRush.timer==='rush') GSTimers.clear('rush'); else clearInterval(puzzleRush.timer);
+    if(window.GSTimers) GSTimers.clear('rush'); else clearInterval(run.timer);
     puzzleRush=null; puzzle=null; renderRush();
   }
   async function endPuzzleRush(){
-    if(!puzzleRush) return;
-    if(!puzzleRush.sessionId){ applyRushVerdict(puzzleRush); return; }
+    const run=puzzleRush;
+    if(!run||run.ending) return;
+    run.ending=true;
     try{
-      const d=await api('/api/rush/finish',{sessionId:puzzleRush.sessionId,score:puzzleRush.score,strikes:puzzleRush.strikes});
-      applyRushVerdict(d&&d.ok?d:puzzleRush);
-    }catch(e){ applyRushVerdict(puzzleRush); }
+      const d=await api('/api/rush/finish',{sessionId:run.sessionId});
+      if(puzzleRush!==run) return;
+      if(!d||!d.ok){ run.ending=false; toast((d&&d.error)||'Rush bitirilemedi'); return; }
+      applyRushVerdict(d,run);
+    }catch(e){ if(puzzleRush===run){ run.ending=false; toast('Rush bitirilemedi, tekrar deneyin'); } }
   }
+  let rushStarting=false;
   async function startPuzzleRush(mode){
+    if(rushStarting||puzzleRush) return;
+    rushStarting=true;
     mode=mode||'rush';
-    const duration=mode==='rush'?rushDuration():0;
-    let sessionId='', started=Date.now();
     try{
-      const d=await api('/api/rush/start',{mode:mode,durationSec:duration,clientId:safeStorageGet('gs-client')||'guest'});
-      if(d&&d.ok){ sessionId=d.sessionId; started=Date.parse(d.startedAt)||started; }
-    }catch(e){}
-    puzzleRush={started:started,score:0,strikes:0,streak:0,timer:null,sessionId:sessionId,duration:duration||RUSH_SECONDS,mode:mode};
-    puzzleRush.timer='rush';
-    if(window.GSTimers) GSTimers.add('rush',()=>{
-      if(puzzleRush) puzzleRush.remaining=Math.max(0,puzzleRush.duration-Math.floor((Date.now()-puzzleRush.started)/1000));
+      const duration=mode==='rush'?rushDuration():0;
+      const d=await api('/api/rush/start',{mode:mode,durationSec:duration});
+      if(!d||!d.ok||!d.sessionId){ toast((d&&d.error)||'Rush başlatılamadı'); return; }
+      const run={started:Date.parse(d.startedAt)||Date.now(),score:0,strikes:0,streak:0,
+        timer:'rush',sessionId:d.sessionId,duration:duration,mode:mode,eventCount:0,ending:false};
+      puzzleRush=run;
+      if(window.GSTimers) GSTimers.add('rush',()=>{
+        if(puzzleRush!==run) return;
+        if(run.mode==='rush'){
+          run.remaining=Math.max(0,run.duration-Math.floor((Date.now()-run.started)/1000));
+          if(Date.now()-run.started>=run.duration*1000) endPuzzleRush();
+        }
+        renderRush();
+      },250,['play','puzzles']);
+      puzzleIndex=0;
+      startPuzzle(puzzleList[puzzleIndex]);
       renderRush();
-      if(puzzleRush&&puzzleRush.duration&&Date.now()-puzzleRush.started>=puzzleRush.duration*1000) endPuzzleRush();
-    },250,['play','puzzles']);
-    puzzleIndex=0;
-    startPuzzle(puzzleList[puzzleIndex]);
-    renderRush();
-    if(sessionId) await syncRushState();
+      await syncRushState();
+    }catch(e){ toast('Rush başlatılamadı'); }
+    finally{ rushStarting=false; }
   }
-  async function reportRushEvent(outcome,correct){
-    if(!puzzleRush||!puzzleRush.sessionId||!puzzle) return;
-    const id='ev-'+(puzzleRush.eventCount=(puzzleRush.eventCount||0)+1);
+  async function reportRushEvent(outcome,correct,evidence){
+    const run=puzzleRush;
+    if(!run||!run.sessionId||!puzzle||!evidence) return false;
+    const id='ev-'+(++run.eventCount);
     try{
       const d=await api('/api/rush/event',{
-        sessionId:puzzleRush.sessionId,eventId:id,puzzleId:puzzle.id,
+        sessionId:run.sessionId,eventId:id,puzzleId:puzzle.id,
         outcome:outcome==='solved'||correct?'solved':'failed',
-        fen:puzzle.currentFen||'',score:0,strikes:0,timestamp:0
+        fen:evidence.fen,from:evidence.from,to:evidence.to,promo:evidence.promo||''
       });
-      if(d&&d.ok){ puzzleRush.score=d.score; puzzleRush.strikes=d.strikes; renderRush(); }
-    }catch(e){}
+      if(puzzleRush!==run) return false;
+      if(d&&d.ok){ run.score=d.score; run.strikes=d.strikes; renderRush(); return true; }
+      toast((d&&d.error)||'Rush hamlesi kaydedilemedi');
+    }catch(e){ if(puzzleRush===run) toast('Rush hamlesi kaydedilemedi'); }
+    return false;
   }
   function renderPuzzleStats(){
     $('puzzleStats').textContent=puzzleStats.solved+' çözüldü · seri '+puzzleStats.streak;
@@ -2869,12 +2888,16 @@
     simulatePremove(state.board,{from:from,to:to,promotion:'q'},state.turn);
   }
   async function submitPuzzleMove(from,to){
+    if(!puzzle) return;
+    const evidence={fen:puzzle.currentFen,from:from,to:to,promo:''};
+    const moving=state.board[idxOf(from)]||0, destinationRank=parseInt(to[1],10);
+    if(Math.abs(moving)===1&&(destinationRank===1||destinationRank===8)) evidence.promo='q';
     try{
-      const d=await api('/api/puzzle/move',{id:puzzle.id,fen:puzzle.currentFen,from:from,to:to});
+      const d=await api('/api/puzzle/move',{id:puzzle.id,fen:evidence.fen,from:evidence.from,to:evidence.to,promo:evidence.promo});
       if(!d.ok){ toast(d.error||'Puzzle error'); return; }
       if(!d.correct){
         if(puzzleRush){
-          await reportRushEvent('failed',false);
+          await reportRushEvent('failed',false,evidence);
           if(puzzleRush&&puzzleRush.strikes>=RUSH_STRIKES){ await endPuzzleRush(); return; }
         }
         toast('Yanlış hamle, tekrar dene'); renderBoard(); return;
@@ -2889,7 +2912,7 @@
           puzzleStats.best=Math.max(puzzleStats.best,puzzleStats.streak);
           safeStorageSet(PUZZLE_KEY,JSON.stringify(puzzleStats));
         }
-        if(puzzleRush) await reportRushEvent('solved',true);
+        if(puzzleRush) await reportRushEvent('solved',true,evidence);
         $('puzzlePromptText').textContent='Bulmaca çözüldü! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
         renderPuzzleStats(); toast('Bulmaca çözüldü!');
       }else if(d.autoMove&&d.autoFen){
@@ -3056,18 +3079,14 @@
       startPuzzle(puzzleList[0]);
     }catch(e){ toast('Puzzles unavailable offline'); }
   });
-  on('puzzleRushBtn', 'click',async()=>{
-    try{
-      if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
-      await startPuzzleRush('rush');
-    }catch(e){ toast('Puzzles çevrimdışı kullanılamıyor'); }
-  });
-  on('puzzleSurvivalBtn', 'click',async()=>{
-    try{
-      if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
-      await startPuzzleRush('survival');
-    }catch(e){ toast('Puzzles çevrimdışı kullanılamıyor'); }
-  });
+  on('puzzleRushBtn', 'click',()=>guardedButton($('puzzleRushBtn'),async()=>{
+    if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+    await startPuzzleRush('rush');
+  }));
+  on('puzzleSurvivalBtn', 'click',()=>guardedButton($('puzzleSurvivalBtn'),async()=>{
+    if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+    await startPuzzleRush('survival');
+  }));
   on('arenaCreateBtn', 'click',createArena);
   on('arenaJoinBtn', 'click',()=>joinArena());
   on('arenaLeaveBtn', 'click',leaveArena);

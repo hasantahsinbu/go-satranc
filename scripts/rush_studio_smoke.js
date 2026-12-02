@@ -28,4 +28,20 @@ for (const english of ['Puzzle Rush ended', 'Rush Score', 'Survival Mode']) {
 }
 assert.ok(puzzles.includes('id="rushDuration"'), 'duration selector missing');
 assert.ok(puzzles.includes('id="puzzleSurvivalBtn"'), 'survival control missing');
-console.log('rush_studio_smoke: PASS');
+assert.ok(shared.includes('const evidence={fen:puzzle.currentFen,from:from,to:to,promo'), 'pre-move proof is not captured');
+for (const field of ['fen:evidence.fen', 'from:evidence.from', 'to:evidence.to', 'promo:evidence.promo']) {
+  assert.ok(shared.includes(field), 'Rush event missing proof field '+field);
+}
+assert.ok(shared.includes("reportRushEvent('solved',true,evidence)"), 'solved proof not forwarded');
+assert.ok(shared.includes("reportRushEvent('failed',false,evidence)"), 'failed proof not forwarded');
+assert.ok(shared.indexOf('const evidence={fen:puzzle.currentFen') < shared.indexOf('puzzle.currentFen=d.nextFen'), 'proof is captured after advancing FEN');
+assert.ok(!shared.includes("clientId:safeStorageGet('gs-client')"), 'shared guest identity is still forced');
+assert.ok(shared.includes('if(!run||run.ending) return'), 'finish has no in-flight guard');
+assert.ok(shared.includes('if(rushStarting||puzzleRush) return'), 'start has no in-flight/active-run guard');
+assert.ok(shared.includes('puzzleRush!==run'), 'stale run responses are not rejected');
+assert.ok(shared.includes("puzzleRush.mode==='survival'"), 'survival has no distinct unlimited rendering');
+assert.ok(!shared.includes('duration:duration||RUSH_SECONDS'), 'survival still inherits a wall-clock deadline');
+assert.ok(shared.includes("guardedButton($('puzzleRushBtn')"), 'Rush start button is not in-flight locked');
+assert.ok(shared.includes("guardedButton($('puzzleSurvivalBtn')"), 'Survival start button is not in-flight locked');
+assert.ok(handlers.includes('authorizeRushSession'), 'Rush routes lack owner authorization');
+console.log('rush_studio_smoke: PASS (proof, ownership, generation, survival)');
