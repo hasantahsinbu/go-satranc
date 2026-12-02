@@ -72,6 +72,7 @@ type hub struct {
 	seq    map[string]uint64
 	subs   map[string]map[chan Event]struct{}
 	buffer map[string][]Event
+	closed map[string]time.Time
 }
 
 // NewHub creates the built-in in-process realtime transport.
@@ -80,7 +81,24 @@ func NewHub() *hub {
 		seq:    make(map[string]uint64),
 		subs:   make(map[string]map[chan Event]struct{}),
 		buffer: make(map[string][]Event),
+		closed: make(map[string]time.Time),
 	}
+}
+
+const roomClosedTombstoneTTL = time.Hour
+
+// roomClosedLocked reports whether a room is closed and lazily expires old
+// tombstones. No ticker or background goroutine is required.
+func (h *hub) roomClosedLocked(room string, now time.Time) bool {
+	closedAt, exists := h.closed[room]
+	if !exists {
+		return false
+	}
+	if now.Sub(closedAt) >= roomClosedTombstoneTTL {
+		delete(h.closed, room)
+		return false
+	}
+	return true
 }
 
 func (h *hub) Mode() string { return ModeInternal }
@@ -94,6 +112,10 @@ func (h *hub) Publish(room string, ev Event) {
 func (h *hub) publishSequenced(room string, ev Event) Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.roomClosedLocked(room, time.Now()) {
+		ev.Seq = 0
+		return ev
+	}
 	h.seq[room]++
 	ev.Seq = h.seq[room]
 	buf := h.buffer[room]
@@ -127,6 +149,11 @@ func (h *hub) Replay(room string, after uint64) []Event {
 func (h *hub) Subscribe(room string) (<-chan Event, func()) {
 	ch := make(chan Event, 128)
 	h.mu.Lock()
+	if h.roomClosedLocked(room, time.Now()) {
+		close(ch)
+		h.mu.Unlock()
+		return ch, func() {}
+	}
 	if h.subs[room] == nil {
 		h.subs[room] = make(map[chan Event]struct{})
 	}
@@ -151,6 +178,7 @@ func (h *hub) Subscribe(room string) (<-chan Event, func()) {
 // channel as a signal to return, so no goroutine is left behind.
 func (h *hub) CloseRoom(room string) {
 	h.mu.Lock()
+	h.closed[room] = time.Now()
 	subscribers := h.subs[room]
 	delete(h.subs, room)
 	delete(h.seq, room)
@@ -207,7 +235,7 @@ func (t *ablyTransport) Replay(room string, after uint64) []Event {
 
 func (t *ablyTransport) Publish(room string, ev Event) {
 	ev = t.hub.publishSequenced(room, ev) // keep the assigned seq for the mirror
-	if t.apiKey == "" {
+	if ev.Seq == 0 || t.apiKey == "" {
 		return
 	}
 	t.once.Do(func() {

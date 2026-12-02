@@ -121,8 +121,10 @@ func (m *Manager) Abort(id string) bool {
 // started in a goroutine; Stop() closes it when the process exits.
 func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 	done := make(chan struct{})
+	stopped := make(chan struct{})
 	var once sync.Once
 	go func() {
+		defer close(stopped)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -139,7 +141,10 @@ func (m *Manager) RunRoomJanitor(interval time.Duration) func() {
 			}
 		}
 	}()
-	return func() { once.Do(func() { close(done) }) }
+	return func() {
+		once.Do(func() { close(done) })
+		<-stopped
+	}
 }
 
 // RestoreArenas reloads persisted tournaments and standings.
@@ -276,8 +281,6 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 	return g, nil
 }
 
-// CleanupGames evicts finished single-player games so m.games cannot grow
-// without bound over the lifetime of the process.
 // recordSeriesResult updates a best-of series when a game finishes and starts
 // the next game with swapped colors until the target number of wins is reached.
 func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
@@ -334,18 +337,24 @@ func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
 	notify = true
 }
 
+// CleanupGames aborts and evicts stale single-player games, whether finished or
+// abandoned in progress, so m.games and engine work cannot grow without bound.
 func (m *Manager) CleanupGames(now time.Time, ttl time.Duration) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	removed := 0
 	for id, g := range m.games {
 		g.mu.Lock()
-		expired := g.result.Over && now.Sub(g.LastActivityAt) > ttl
-		g.mu.Unlock()
+		expired := ttl > 0 && now.Sub(g.LastActivityAt) > ttl
 		if expired {
+			if !g.result.Over {
+				g.abort()
+			}
+			g.persistTransitionLocked()
 			delete(m.games, id)
 			removed++
 		}
+		g.mu.Unlock()
 	}
 	return removed
 }
