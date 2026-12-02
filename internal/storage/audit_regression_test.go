@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,6 +34,23 @@ func TestSnapshotLogOverlapDoesNotDuplicateEvents(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Seq != want.Seq || got[0].Payload != want.Payload {
 		t.Fatalf("overlap replay produced %#v, want one copy of %#v", got, want)
+	}
+}
+
+func TestReadSegmentsRejectsCorruptMiddleGeneration(t *testing.T) {
+	dir := t.TempDir()
+	for gen := uint64(1); gen <= 3; gen++ {
+		events := []logEvent{{Kind: "user.put", Payload: json.RawMessage(fmt.Sprintf(`{"id":"u%d","username":"user-%d"}`, gen, gen))}}
+		if err := WriteSegment(dir, gen, events); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, segmentName(2)), []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	events, _, err := ReadSegments(dir, 0)
+	if err == nil {
+		t.Fatalf("corrupt middle generation returned no error and %d events", len(events))
 	}
 }
 

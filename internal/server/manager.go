@@ -317,6 +317,7 @@ func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
 	if room.Guest != nil {
 		room.Guest.Color = swapped.Opponent()
 	}
+	syncRoomGamePlayersLocked(room)
 	g := room.Game
 	g.mu.Lock()
 	g.reset(settings)
@@ -468,6 +469,7 @@ func (m *Manager) SetStore(store storage.Store) {
 			log.Printf("rush restore: %v", err)
 		}
 		m.rooms.SetSessionManager(m.sessions)
+		m.rooms.SetStore(store)
 		m.arenas.SetStore(store)
 	}
 }

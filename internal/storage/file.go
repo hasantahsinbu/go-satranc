@@ -132,7 +132,7 @@ func Open(dir string) (*FileStore, error) {
 		return nil, snapshotErr
 	}
 	// Segments written after the snapshot are replayed in generation order;
-	// a partial segment is skipped by ReadSegments.
+	// corruption aborts recovery instead of creating a silent generation gap.
 	segmented, lastGen, err := ReadSegments(dir, s.snap.SegmentGen)
 	if err != nil {
 		return nil, err

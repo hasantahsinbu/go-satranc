@@ -198,6 +198,7 @@ func (s *RematchService) Accept(roomID, from, nonce string) (*RematchOffer, erro
 	}
 	hostColor, guestColor := room.Host.Color, room.Guest.Color
 	room.Host.Color, room.Guest.Color = guestColor, hostColor
+	syncRoomGamePlayersLocked(room)
 	settings := room.Settings
 	settings.Side = colorSide(hostColor)
 	room.Settings = settings

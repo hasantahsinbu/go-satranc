@@ -13,6 +13,7 @@ import (
 )
 
 var testGameCookies sync.Map // game ID -> guest cookie; no cross-game/auth leakage
+var testRushCookies sync.Map // rush session ID -> owner cookie
 
 func testGameID(path, body string) string {
 	var req struct {
@@ -38,12 +39,30 @@ func attachTestGameCredential(req *http.Request, gameID string) {
 	}
 }
 
+func testRushSessionID(body string) string {
+	var req struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal([]byte(body), &req)
+	return req.SessionID
+}
+
+func attachTestRushCredential(req *http.Request, sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	if token, ok := testRushCookies.Load(sessionID); ok {
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token.(string)})
+	}
+}
+
 func postJSON(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	gameID := testGameID(path, body)
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	attachTestGameCredential(req, gameID)
+	attachTestRushCredential(req, testRushSessionID(body))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if (path == "/api/new" || path == "/api/newgame") && rec.Code == http.StatusOK {
@@ -52,6 +71,16 @@ func postJSON(t *testing.T, h http.Handler, path, body string) *httptest.Respons
 			for _, cookie := range rec.Result().Cookies() {
 				if cookie.Name == gameGuestCookieName && cookie.Value != "" {
 					testGameCookies.Store(response.ID, cookie.Value)
+				}
+			}
+		}
+	}
+	if path == "/api/rush/start" && rec.Code == http.StatusOK {
+		var response RushResponse
+		if json.Unmarshal(rec.Body.Bytes(), &response) == nil && response.SessionID != "" {
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == sessionCookieName && cookie.Value != "" {
+					testRushCookies.Store(response.SessionID, cookie.Value)
 				}
 			}
 		}

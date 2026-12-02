@@ -107,8 +107,9 @@ func WriteSegment(dir string, gen uint64, events []logEvent) error {
 	return writeFileAtomic(path, []byte(out.String()), 0o600)
 }
 
-// ReadSegments replays complete segments in generation order, skipping any
-// segment whose header is incomplete or whose checksum does not match.
+// ReadSegments replays complete segments in generation order. Any corrupt or
+// incomplete generation aborts recovery: later events can never be applied
+// across a gap while silently presenting the result as complete state.
 func ReadSegments(dir string, afterGen uint64) ([]logEvent, uint64, error) {
 	paths, gens, err := segmentPathList(dir)
 	if err != nil {
@@ -122,9 +123,7 @@ func ReadSegments(dir string, afterGen uint64) ([]logEvent, uint64, error) {
 		}
 		events, err := readSegmentFile(path, gens[i])
 		if err != nil {
-			// A partial or corrupt segment is skipped, not applied. The live
-			// log and snapshot still hold every acknowledged write.
-			continue
+			return nil, afterGen, fmt.Errorf("read segment generation %d: %w", gens[i], err)
 		}
 		out = append(out, events...)
 		last = gens[i]

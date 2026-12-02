@@ -25,12 +25,19 @@ func TestCompactReplayAndSegments(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, segmentName(1))); err != nil {
 		t.Fatalf("segment missing: %v", err)
 	}
-	// A partial segment never drops acknowledged state: a corrupt tail file
-	// is skipped while the snapshot still carries every user.
+	// A corrupt generation must fail loudly rather than being skipped. The
+	// complete snapshot still permits recovery after the bad artifact is removed.
 	if err := os.WriteFile(filepath.Join(dir, segmentName(2)), []byte("not-a-complete-segment"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := Open(dir); err == nil {
+		failed.Close()
+		t.Fatal("corrupt segment was silently skipped")
+	}
+	if err := os.Remove(filepath.Join(dir, segmentName(2))); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := Open(dir)

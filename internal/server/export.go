@@ -14,15 +14,15 @@ import (
 // password hashes, host keys and seat credentials are never copied from the
 // store records, so an export cannot leak a session.
 type ExportResponse struct {
-	OK          bool                     `json:"ok"`
-	Error       string                   `json:"error,omitempty"`
-	OwnerID     string                   `json:"ownerId"`
-	Format      string                   `json:"format,omitempty"`
-	PGN         string                   `json:"pgn,omitempty"`
-	Games       []exportedGame           `json:"games,omitempty"`
-	Repertoires []exportedRepertoire     `json:"repertoires,omitempty"`
-	Analyses    []exportedAnalysis       `json:"analyses,omitempty"`
-	Redacted    []string                 `json:"redactedFields"`
+	OK          bool                 `json:"ok"`
+	Error       string               `json:"error,omitempty"`
+	OwnerID     string               `json:"ownerId"`
+	Format      string               `json:"format,omitempty"`
+	PGN         string               `json:"pgn,omitempty"`
+	Games       []exportedGame       `json:"games,omitempty"`
+	Repertoires []exportedRepertoire `json:"repertoires,omitempty"`
+	Analyses    []exportedAnalysis   `json:"analyses,omitempty"`
+	Redacted    []string             `json:"redactedFields"`
 }
 
 type exportedGame struct {
@@ -143,11 +143,11 @@ func handleExport(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 // V30-47: authenticated, redacted personal backup. Only records owned by the
 // caller leave the process; session credentials never appear in the archive.
 type backupResponse struct {
-	OK       bool                 `json:"ok"`
-	Error    string               `json:"error,omitempty"`
-	OwnerID  string               `json:"ownerId,omitempty"`
+	OK       bool                   `json:"ok"`
+	Error    string                 `json:"error,omitempty"`
+	OwnerID  string                 `json:"ownerId,omitempty"`
 	Archive  *storage.BackupArchive `json:"archive,omitempty"`
-	Redacted []string             `json:"redacted,omitempty"`
+	Redacted []string               `json:"redacted,omitempty"`
 }
 
 func backupOwner(r *http.Request, mgr *Manager, explicit string) string {
@@ -185,6 +185,11 @@ func filterBackupForOwner(in storage.BackupArchive, owner string) storage.Backup
 	for _, rating := range in.Ratings {
 		if rating.UserID == owner {
 			out.Ratings = append(out.Ratings, rating)
+		}
+	}
+	for _, tournament := range in.Tournaments {
+		if tournament.HostID == owner {
+			out.Tournaments = append(out.Tournaments, tournament)
 		}
 	}
 	for _, analysis := range in.Analyses {
@@ -225,6 +230,21 @@ func filterBackupForOwner(in storage.BackupArchive, owner string) storage.Backup
 	for _, puzzle := range in.CustomPuzzles {
 		if puzzle.OwnerID == owner {
 			out.CustomPuzzles = append(out.CustomPuzzles, puzzle)
+		}
+	}
+	for _, article := range in.Articles {
+		if article.OwnerID == owner {
+			out.Articles = append(out.Articles, article)
+		}
+	}
+	for _, reaction := range in.ArticleReactions {
+		if reaction.UserID == owner {
+			out.ArticleReactions = append(out.ArticleReactions, reaction)
+		}
+	}
+	for _, comment := range in.ArticleComments {
+		if comment.AuthorID == owner {
+			out.ArticleComments = append(out.ArticleComments, comment)
 		}
 	}
 	// The checksum covers the filtered payload, not the source archive.

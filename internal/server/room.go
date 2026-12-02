@@ -8,6 +8,7 @@ import (
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
+	"go-satranc/internal/storage"
 )
 
 // Seat is one player's place at a multiplayer table. Host is seat 1 and Guest
@@ -56,6 +57,32 @@ type pendingPremove struct {
 
 func touchLocked(room *Room) { room.LastActivityAt = time.Now() }
 
+// syncRoomGamePlayersLocked keeps durable color/identity metadata aligned with
+// the seats used by the current game. Caller holds room.mu (or is constructing).
+func syncRoomGamePlayersLocked(room *Room) {
+	if room == nil || room.Game == nil {
+		return
+	}
+	whiteID, blackID := "", ""
+	if room.Host != nil {
+		if room.Host.Color == chess.White {
+			whiteID = room.Host.ID
+		} else {
+			blackID = room.Host.ID
+		}
+	}
+	if room.Guest != nil {
+		if room.Guest.Color == chess.White {
+			whiteID = room.Guest.ID
+		} else {
+			blackID = room.Guest.ID
+		}
+	}
+	room.Game.mu.Lock()
+	room.Game.whiteID, room.Game.blackID = whiteID, blackID
+	room.Game.mu.Unlock()
+}
+
 func hostColor(room *Room) string {
 	if room == nil || room.Host == nil {
 		return ""
@@ -71,6 +98,7 @@ type RoomManager struct {
 	publishMu  sync.Mutex // serialises snapshot+publish so seq order matches state order
 	onGameOver func(room *Room, result chess.Result)
 	sessions   *SessionManager
+	store      storage.Store
 	giftAt     map[string]time.Time
 }
 
@@ -80,6 +108,22 @@ func (m *RoomManager) SetSessionManager(sm *SessionManager) {
 	m.mu.Lock()
 	m.sessions = sm
 	m.mu.Unlock()
+}
+
+// SetStore attaches persistence to every current and future room game.
+func (m *RoomManager) SetStore(store storage.Store) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.store = store
+	for _, room := range m.rooms {
+		room.mu.Lock()
+		if room.Game != nil {
+			room.Game.mu.Lock()
+			room.Game.store = store
+			room.Game.mu.Unlock()
+		}
+		room.mu.Unlock()
+	}
 }
 
 func NewRoomManager(t realtime.Transport) *RoomManager {
@@ -178,6 +222,7 @@ func (m *RoomManager) CreateWithVisibility(s Settings, hostColor chess.Color, is
 		id = realtime.RoomID()
 	}
 	g := newMultiplayerGame(id, s, hostColor)
+	g.store = m.store
 	hostID := "host-" + realtime.RoomID()
 	room := &Room{
 		ID:             id,
@@ -190,6 +235,7 @@ func (m *RoomManager) CreateWithVisibility(s Settings, hostColor chess.Color, is
 		LastActivityAt: time.Now(),
 		Version:        1,
 	}
+	syncRoomGamePlayersLocked(room)
 	m.rooms[id] = room
 	m.mu.Unlock()
 	return room, hostID
@@ -228,6 +274,7 @@ func (m *RoomManager) Join(roomID, clientID string) (*Seat, error) {
 	}
 	seat := &Seat{ID: guestID, Token: realtime.Secret(), Color: room.Host.Color.Opponent(), Connected: true, LastSeen: time.Now()}
 	room.Guest = seat
+	syncRoomGamePlayersLocked(room)
 	room.Version++
 	return seat, nil
 }

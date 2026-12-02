@@ -165,6 +165,8 @@ type RoomRequest struct {
 	TimeControl      string          `json:"timeControl"`
 	BaseSeconds      int             `json:"baseSeconds"`
 	IncrementSeconds int             `json:"incrementSeconds"`
+	DelaySeconds     int             `json:"delaySeconds"`
+	DelayType        string          `json:"delayType"`
 	IsPublic         bool            `json:"isPublic"`
 	Variant          string          `json:"variant"`
 	From             string          `json:"from"`
@@ -694,14 +696,15 @@ type RushStartRequest struct {
 }
 
 type RushEventRequest struct {
-	SessionID string `json:"sessionId"`
-	EventID   string `json:"eventId"`
-	PuzzleID  string `json:"puzzleId"`
-	Outcome   string `json:"outcome"`
-	FEN       string `json:"fen,omitempty"`
-	From      string `json:"from,omitempty"`
-	To        string `json:"to,omitempty"`
-	Promo     string `json:"promo,omitempty"`
+	SessionID    string `json:"sessionId"`
+	SessionToken string `json:"sessionToken,omitempty"`
+	EventID      string `json:"eventId"`
+	PuzzleID     string `json:"puzzleId"`
+	Outcome      string `json:"outcome"`
+	FEN          string `json:"fen,omitempty"`
+	From         string `json:"from,omitempty"`
+	To           string `json:"to,omitempty"`
+	Promo        string `json:"promo,omitempty"`
 	// Untrusted fields retained for backwards compatibility with clients
 	// that still send them; they are never read by the server.
 	ClientScore   int   `json:"score,omitempty"`
@@ -711,6 +714,7 @@ type RushEventRequest struct {
 
 type RushFinishRequest struct {
 	SessionID     string `json:"sessionId"`
+	SessionToken  string `json:"sessionToken,omitempty"`
 	ClientScore   int    `json:"score,omitempty"`
 	ClientStrikes int    `json:"strikes,omitempty"`
 	ClientTime    int64  `json:"timestamp,omitempty"`
