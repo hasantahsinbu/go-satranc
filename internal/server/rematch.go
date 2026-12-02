@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,40 +12,39 @@ import (
 	"go-satranc/internal/realtime"
 )
 
-// V40-34..V40-40: server-authoritative rematch state machine.
-//
-// States: idle -> offered -> accepted -> idle. An offer is idempotent per
-// (room, from): repeating it returns the same nonce instead of creating a
-// second offer. Only a seated, credentialed player in a finished game may
-// offer; only the opponent may accept. Acceptance reverses colours exactly
-// once and resets the game under the Room.mu -> Game.mu lock order.
+// Server-authoritative rematch state machine. Offers contain only public seat
+// IDs; credentials are canonicalized at the boundary and never persisted in an
+// offer or emitted in a state response.
 type RematchOffer struct {
 	RoomID     string    `json:"roomId"`
 	From       string    `json:"from"`
 	To         string    `json:"to"`
 	Nonce      string    `json:"nonce"`
-	Status     string    `json:"status"` // offered | accepted | declined | expired
+	Status     string    `json:"status"` // offered | accepting | accepted | declined | expired
 	CreatedAt  time.Time `json:"createdAt"`
 	AcceptedAt time.Time `json:"acceptedAt,omitempty"`
 }
 
 type SeriesScore struct {
-	RoomID   string `json:"roomId"`
-	Games    int    `json:"games"`
-	WinsHost int    `json:"winsHost"`
-	WinsGuest int   `json:"winsGuest"`
-	Draws    int    `json:"draws"`
+	RoomID    string `json:"roomId"`
+	Games     int    `json:"games"`
+	WinsHost  int    `json:"winsHost"`
+	WinsGuest int    `json:"winsGuest"`
+	Draws     int    `json:"draws"`
 }
+
+const rematchOfferTTL = time.Minute
 
 type RematchService struct {
 	mu     sync.Mutex
 	rooms  *RoomManager
-	offers map[string]*RematchOffer // room id -> current offer
+	offers map[string]*RematchOffer
 	series map[string]*SeriesScore
+	now    func() time.Time
 }
 
 func NewRematchService(rooms *RoomManager) *RematchService {
-	return &RematchService{rooms: rooms, offers: map[string]*RematchOffer{}, series: map[string]*SeriesScore{}}
+	return &RematchService{rooms: rooms, offers: map[string]*RematchOffer{}, series: map[string]*SeriesScore{}, now: time.Now}
 }
 
 var (
@@ -57,90 +54,166 @@ var (
 	ErrRematchNotSeated   = errors.New("you are not seated at this table")
 )
 
-// Offer is idempotent: a duplicate from the same player returns the same
-// offer and nonce. A different player's offer replaces the previous one only
-// after the previous offer has expired.
+func (s *RematchService) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func cloneRematchOffer(offer *RematchOffer) *RematchOffer {
+	if offer == nil {
+		return nil
+	}
+	copy := *offer
+	return &copy
+}
+
+// canonicalRematchSeat accepts either a public seat ID or its secret token and
+// returns the public identity. It never treats an unknown credential as seated.
+func canonicalRematchSeat(room *Room, credential string) (string, error) {
+	if room == nil {
+		return "", ErrRematchNotSeated
+	}
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	seat := seatByTokenLocked(room, strings.TrimSpace(credential))
+	if seat == nil {
+		seat = seatOfLocked(room, strings.TrimSpace(credential))
+	}
+	if seat == nil || room.Host == nil || room.Guest == nil {
+		return "", ErrRematchNotSeated
+	}
+	return seat.ID, nil
+}
+
+func rematchGameFinished(room *Room) bool {
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	if room.Game == nil {
+		return false
+	}
+	room.Game.mu.Lock()
+	defer room.Game.mu.Unlock()
+	return room.Game.result.Over
+}
+
+// Offer is idempotent per player. A pending opponent offer must be answered or
+// expire before it can be replaced.
 func (s *RematchService) Offer(roomID, from string) (*RematchOffer, error) {
 	room, ok := s.rooms.Get(roomID)
 	if !ok {
 		return nil, errors.New("room not found")
 	}
-	room.mu.Lock()
-	seat := seatOfLocked(room, from)
-	if seat == nil {
-		room.mu.Unlock()
-		return nil, ErrRematchNotSeated
+	from, err := canonicalRematchSeat(room, from)
+	if err != nil {
+		return nil, err
 	}
-	finished := room.Game != nil && room.Game.result.Over
+	if !rematchGameFinished(room) {
+		return nil, ErrRematchNotFinished
+	}
+	room.mu.Lock()
 	to := ""
 	if room.Host != nil && room.Guest != nil {
-		if seat == room.Host {
+		if from == room.Host.ID {
 			to = room.Guest.ID
-		} else {
+		} else if from == room.Guest.ID {
 			to = room.Host.ID
 		}
 	}
 	room.mu.Unlock()
-	if !finished {
-		return nil, ErrRematchNotFinished
-	}
 	if to == "" {
 		return nil, ErrRematchNoOffer
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if current := s.offers[roomID]; current != nil && current.From == from && current.Status == "offered" {
-		return current, nil
+	now := s.clock().UTC()
+	if current := s.offers[roomID]; current != nil && current.Status == "offered" {
+		if now.Sub(current.CreatedAt) >= rematchOfferTTL {
+			current.Status = "expired"
+		} else if current.From == from {
+			return cloneRematchOffer(current), nil
+		} else {
+			return nil, ErrRematchNoOffer
+		}
 	}
 	offer := &RematchOffer{
-		RoomID: roomID, From: from, To: to, Status: "offered", CreatedAt: time.Now().UTC(),
-		Nonce: rematchNonce(roomID + "|" + from + "|" + time.Now().UTC().Format("2006-01-02T15")),
+		RoomID: roomID, From: from, To: to, Status: "offered", CreatedAt: now,
+		Nonce: realtime.Secret(),
 	}
 	s.offers[roomID] = offer
-	return offer, nil
+	return cloneRematchOffer(offer), nil
 }
 
-// Accept validates the opponent, reverses colours and resets the game once.
-// The nonce is required, so a stale or replayed acceptance is rejected.
+// Accept reserves the offer before releasing s.mu, then resets the room once.
+// Concurrent callers therefore cannot pass nonce validation together.
 func (s *RematchService) Accept(roomID, from, nonce string) (*RematchOffer, error) {
+	room, ok := s.rooms.Get(roomID)
+	if !ok {
+		return nil, errors.New("room not found")
+	}
+	from, err := canonicalRematchSeat(room, from)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	offer := s.offers[roomID]
 	if offer == nil || offer.Status != "offered" {
 		s.mu.Unlock()
 		return nil, ErrRematchNoOffer
 	}
-	if nonce != offer.Nonce || from != offer.To {
+	if s.clock().Sub(offer.CreatedAt) >= rematchOfferTTL {
+		offer.Status = "expired"
+		s.mu.Unlock()
+		return nil, ErrRematchNoOffer
+	}
+	if nonce == "" || nonce != offer.Nonce || from != offer.To {
 		s.mu.Unlock()
 		return nil, ErrRematchNotOpponent
 	}
+	offer.Status = "accepting"
 	s.mu.Unlock()
 
-	room, ok := s.rooms.Get(roomID)
-	if !ok {
-		return nil, errors.New("room not found")
+	rollback := func(err error) (*RematchOffer, error) {
+		s.mu.Lock()
+		if offer.Status == "accepting" {
+			offer.Status = "offered"
+		}
+		s.mu.Unlock()
+		return nil, err
 	}
 	room.mu.Lock()
-	seat := seatOfLocked(room, from)
-	if seat == nil || (room.Host == nil || room.Guest == nil) {
+	if room.Host == nil || room.Guest == nil || seatOfLocked(room, from) == nil || room.Game == nil {
 		room.mu.Unlock()
-		return nil, ErrRematchNotSeated
+		return rollback(ErrRematchNotSeated)
 	}
-	// Reverse colours exactly once, then mirror the reversal into settings.
+	g := room.Game
+	g.mu.Lock()
+	finished := g.result.Over
+	g.mu.Unlock()
+	if !finished {
+		room.mu.Unlock()
+		return rollback(ErrRematchNotFinished)
+	}
 	hostColor, guestColor := room.Host.Color, room.Guest.Color
 	room.Host.Color, room.Guest.Color = guestColor, hostColor
 	settings := room.Settings
 	settings.Side = colorSide(hostColor)
 	room.Settings = settings
-	g := room.Game
 	g.mu.Lock()
 	g.reset(settings)
 	g.multiplayer = true
 	g.playerColor = room.Host.Color
 	g.resumeClock()
 	g.requestAnalysisLocked()
+	g.persistTransitionLocked()
 	g.mu.Unlock()
 	room.DrawOfferedBy = chess.Color(0)
+	room.Premove = [2]*pendingPremove{}
+	room.TakebackAsked = [2]bool{}
 	room.FinishedAt = time.Time{}
+	room.Started = true
 	room.Created = time.Now()
 	room.Version++
 	touchLocked(room)
@@ -148,17 +221,29 @@ func (s *RematchService) Accept(roomID, from, nonce string) (*RematchOffer, erro
 
 	s.mu.Lock()
 	offer.Status = "accepted"
-	offer.AcceptedAt = time.Now().UTC()
+	offer.AcceptedAt = s.clock().UTC()
 	s.mu.Unlock()
 	s.publish(roomID, "rematch_accepted", offer)
-	return offer, nil
+	return cloneRematchOffer(offer), nil
 }
 
 func (s *RematchService) Decline(roomID, from string) error {
+	room, ok := s.rooms.Get(roomID)
+	if !ok {
+		return errors.New("room not found")
+	}
+	from, err := canonicalRematchSeat(room, from)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	offer := s.offers[roomID]
 	if offer == nil || offer.Status != "offered" || from != offer.To {
+		return ErrRematchNoOffer
+	}
+	if s.clock().Sub(offer.CreatedAt) >= rematchOfferTTL {
+		offer.Status = "expired"
 		return ErrRematchNoOffer
 	}
 	offer.Status = "declined"
@@ -174,7 +259,9 @@ func colorSide(color chess.Color) string {
 }
 
 func (s *RematchService) publish(roomID, note string, offer *RematchOffer) {
-	// Spectator-safe payload: no session token, seat token or client id.
+	if s.rooms.transport == nil {
+		return
+	}
 	payload := struct {
 		Note   string `json:"note"`
 		RoomID string `json:"roomId"`
@@ -191,12 +278,15 @@ func (s *RematchService) State(roomID string) (*RematchOffer, *SeriesScore) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	offer := s.offers[roomID]
+	if offer != nil && offer.Status == "offered" && s.clock().Sub(offer.CreatedAt) >= rematchOfferTTL {
+		offer.Status = "expired"
+	}
 	series := s.series[roomID]
 	if series == nil {
 		series = &SeriesScore{RoomID: roomID}
 	}
 	copy := *series
-	return offer, &copy
+	return cloneRematchOffer(offer), &copy
 }
 
 // RecordResult updates the consecutive head-to-head score after a game.
@@ -227,11 +317,6 @@ func (s *RematchService) RecordResult(roomID, result string, hostIsWhite bool) {
 	}
 }
 
-func rematchNonce(seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	return hex.EncodeToString(sum[:])[:16]
-}
-
 // --- HTTP handlers ---
 
 type rematchRequest struct {
@@ -242,25 +327,19 @@ type rematchRequest struct {
 }
 
 type rematchResponse struct {
-	OK       bool          `json:"ok"`
-	Error    string        `json:"error,omitempty"`
-	Offer    *RematchOffer `json:"offer,omitempty"`
-	Series   *SeriesScore  `json:"series,omitempty"`
-	HostColor string       `json:"hostColor,omitempty"`
+	OK        bool          `json:"ok"`
+	Error     string        `json:"error,omitempty"`
+	Offer     *RematchOffer `json:"offer,omitempty"`
+	Series    *SeriesScore  `json:"series,omitempty"`
+	HostColor string        `json:"hostColor,omitempty"`
+	CanAccept bool          `json:"canAccept,omitempty"`
 }
 
 func rematchHandlerIdentity(r *http.Request, mgr *Manager, req rematchRequest) string {
-	if token := strings.TrimSpace(req.SessionToken); token != "" {
-		if id := IdentityFromToken(mgr.Sessions(), token); id != "" {
-			return id
-		}
+	if credential := strings.TrimSpace(req.ClientID); credential != "" {
+		return credential
 	}
-	if cookie, err := r.Cookie(sessionCookieName); err == nil {
-		if id := IdentityFromToken(mgr.Sessions(), cookie.Value); id != "" {
-			return id
-		}
-	}
-	return strings.TrimSpace(req.ClientID)
+	return IdentityFromToken(mgr.Sessions(), requestToken(r, req.SessionToken))
 }
 
 func handleRematchOfferAPI(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -320,7 +399,24 @@ func handleRematchDeclineAPI(w http.ResponseWriter, r *http.Request, mgr *Manage
 }
 
 func handleRematchStateAPI(w http.ResponseWriter, r *http.Request, mgr *Manager) {
-	roomID := strings.TrimSpace(r.URL.Query().Get("roomId"))
-	offer, series := mgr.Rematch().State(roomID)
-	writeJSON(w, http.StatusOK, rematchResponse{OK: true, Offer: offer, Series: series})
+	req := rematchRequest{
+		RoomID:       strings.TrimSpace(r.URL.Query().Get("roomId")),
+		ClientID:     strings.TrimSpace(r.URL.Query().Get("clientId")),
+		SessionToken: strings.TrimSpace(r.URL.Query().Get("sessionToken")),
+	}
+	if err := requireRoomCredential(mgr, req.RoomID, req.ClientID, req.SessionToken); err != nil {
+		writeJSON(w, http.StatusForbidden, rematchResponse{Error: "seat credential required"})
+		return
+	}
+	offer, series := mgr.Rematch().State(req.RoomID)
+	canAccept := false
+	if offer != nil && offer.Status == "offered" {
+		identity := rematchHandlerIdentity(r, mgr, req)
+		if room, ok := mgr.Rooms().Get(req.RoomID); ok {
+			if canonical, err := canonicalRematchSeat(room, identity); err == nil {
+				canAccept = canonical == offer.To
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, rematchResponse{OK: true, Offer: offer, Series: series, CanAccept: canAccept})
 }

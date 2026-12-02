@@ -3226,14 +3226,15 @@
   async function refreshRematchState(){
     if(!roomId||mode!=='online') return;
     try{
-      const d=await api('/api/rematch/state?roomId='+encodeURIComponent(roomId));
+      const credential=seatToken||clientId;
+      const d=await api('/api/rematch/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(credential));
       window.GSRematchOffer=d&&d.offer||null;
       const badge=$('seriesBadge');
       if(badge&&d.series){ badge.hidden=false; badge.textContent='Seri '+d.series.winsHost+'-'+d.series.winsGuest+'-'+d.series.draws; }
       const accept=$('rematchAcceptBtn'), decline=$('rematchDeclineBtn');
-      const canAccept=!!(d.offer&&d.offer.status==='offered');
+      const canAccept=!!d.canAccept;
       if(accept) accept.hidden=!canAccept; if(decline) decline.hidden=!canAccept;
-    }catch(e){}
+    }catch(e){ const status=$('rematchStatus'); if(status) status.textContent='Rövanş durumu alınamadı'; }
   }
   window.GSRematchState=refreshRematchState;
   function flipBoard(){ orientation=orientation==='w'?'b':'w'; renderBoard(); renderEval(); renderCaptured(); setClockColorText(); updateClocks(); }
