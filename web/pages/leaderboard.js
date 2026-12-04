@@ -3,7 +3,7 @@
   const pages=window.GSPages=(window.GSPages||{});
   pages.leaderboard=function(){
     const $=id=>document.getElementById(id);
-    const api=p=>(GS&&GS.api?GS.api(p):Promise.resolve({ok:false}));
+    const api=(p,body)=>(GS&&GS.api?GS.api(p,body):Promise.resolve({ok:false}));
     const social=window.GSCore&&window.GSCore.storage&&window.GSCore.storage.social;
     async function load(){
       const variant=(($('leaderboardVariant')&&$('leaderboardVariant').value)||'standard');

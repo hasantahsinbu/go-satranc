@@ -392,6 +392,7 @@ type ChatRequest struct {
 type ChatBroadcast struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	ID    string `json:"id,omitempty"`
 	From  string `json:"from,omitempty"`
 	Role  string `json:"role,omitempty"`
 	Text  string `json:"text,omitempty"`

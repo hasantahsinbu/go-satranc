@@ -3,7 +3,7 @@
   const pages=window.GSPages=(window.GSPages||{});
   pages.studio=function(){
     const $=id=>document.getElementById(id);
-    const api=p=>(GS&&GS.api?GS.api(p):Promise.resolve({ok:false}));
+    const api=(p,body)=>(GS&&GS.api?GS.api(p,body):Promise.resolve({ok:false}));
     const state={tree:[],node:null,fen:'',arrows:[],highlights:[],startFen:''};
     const status=text=>{const el=$('studioStatus'); if(el) el.textContent=text||'';};
     function renderBoard(fen){
@@ -16,24 +16,22 @@
     function renderOverlays(){
       const svg=$('studioArrowsOverlay');
       if(svg&&window.GSBoard&&window.GSBoard.drawArrows) window.GSBoard.drawArrows(svg,state.arrows);
-      if(hostSquares()){
-        hostSquares().forEach(el=>{
-          const sq=el.dataset.square||el.getAttribute('data-square');
-          if(sq&&state.highlights.includes(sq)) el.classList.add('highlight');
-        });
-      }
+      hostSquares().forEach(el=>{
+        const sq=el.dataset.sq;
+        el.classList.toggle('highlight',!!sq&&state.highlights.includes(sq));
+      });
     }
-    function hostSquares(){ const host=$('studioBoard'); return host?Array.from(host.querySelectorAll('[data-square]')):[]; }
+    function hostSquares(){ const host=$('studioBoard'); return host?Array.from(host.querySelectorAll('[data-sq]')):[]; }
     function renderTree(){
       const host=$('studioTree'); if(!host) return;
       host.innerHTML='';
       const chain=[];
       let node=state.tree[0];
-      while(node){ chain.push(node); node=node.Variations&&node.Variations[0]; }
+      while(node){ chain.push(node); node=node.variations&&node.variations[0]; }
       chain.forEach((n,index)=>{
         const el=document.createElement('button');
         el.type='button'; el.className=index===chain.length-1?'small':'secondary small';
-        el.textContent=n.SAN||'?';
+        el.textContent=n.san||'?';
         el.addEventListener('click',()=>selectNode(n,index));
         host.appendChild(el);
       });
@@ -44,11 +42,11 @@
         const d=await api('/api/analysis/move',{fen:state.startFen||state.fen,moves:chainSAN(index)});
         if(d&&d.ok&&d.fen){ state.fen=d.fen; renderBoard(d.fen); }
       }catch(e){}
-      status('Düğüm: '+(node.NodeID||(index+1)));
+      status('Düğüm: '+(node.nodeId||(index+1)));
     }
     function chainSAN(index){
       const out=[]; let node=state.tree[0];
-      for(let i=0;node&&i<=index;i++){ if(node.SAN) out.push(node.SAN); node=node.Variations&&node.Variations[0]; }
+      for(let i=0;node&&i<=index;i++){ if(node.san) out.push(node.san); node=node.variations&&node.variations[0]; }
       return out;
     }
     async function load(){

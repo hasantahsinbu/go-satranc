@@ -10,9 +10,11 @@
   .app { position:relative; max-width:680px; margin:0 auto; padding:12px 12px 32px; }
   .view { width:100%; }
   .view[hidden] { display:none !important; }
-  header { display:flex; justify-content:space-between; align-items:center; padding:6px 2px 12px; }
-  header > div:last-child { min-width:0; overflow:hidden; }
-  .brand { font-weight:800; letter-spacing:.4px; font-size:18px; }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; row-gap:6px; padding:6px 2px 12px; }
+  /* Badges and actions must remain reachable at 320px. Wrapping is preferable
+     to clipping them inside an overflow-hidden header row. */
+  header > div:last-child { min-width:0; overflow:visible; flex-wrap:wrap; justify-content:flex-end; row-gap:6px; }
+  .brand { flex:0 0 auto; font-weight:800; letter-spacing:.4px; font-size:18px; }
   .top-nav { display:none; gap:6px; flex-wrap:nowrap; background:var(--panel); border:1px solid var(--line);
              border-radius:12px; padding:6px; margin:0 0 12px; overflow-x:auto; }
   .top-nav .nav-item { flex:1 0 auto; width:auto; margin:0; padding:8px 10px; font-size:13px; white-space:nowrap; }
@@ -290,6 +292,7 @@ a.nav-item:hover { filter:brightness(1.12); }
 
 /* V30-36/37/40: themed board colours, safe areas and touch targets. */
 :root{--board-light:#eeeed2;--board-dark:#769656;--board-highlight:#f6f669;}
+.board .sq.highlight{box-shadow:inset 0 0 0 4px var(--board-highlight);}
 .board{--light:var(--board-light);--dark:var(--board-dark);}
 @media (max-width:720px){
   button,select,input[type=text],input[type=checkbox]{min-height:44px;}

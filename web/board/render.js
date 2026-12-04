@@ -109,7 +109,7 @@
       }
       const desired=classes.concat(extras).join(' ');
       if(cell.className!==desired) cell.className=desired;
-      const label=sq+(pc>0?' white':' black')+' piece';
+      const label=sq+(pc===0?' empty':pc>0?' white piece':' black piece');
       if(cell.getAttribute('aria-label')!==label) cell.setAttribute('aria-label',label);
       const num=preIndex.get(sq)||'';
       if(parts.preNum.textContent!==num) parts.preNum.textContent=num;

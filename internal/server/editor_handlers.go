@@ -84,8 +84,13 @@ func handleStartFromFEN(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	s.Variant = variant
 	normalize(&s)
+	owner, ok := ensureGameOwner(w, r, mgr)
+	if !ok {
+		return
+	}
 	g, id := mgr.Create(s)
 	g.mu.Lock()
+	g.setOwnerLocked(owner)
 	g.maybeStartAI()
 	g.requestAnalysisLocked()
 	st := g.stateLocked()

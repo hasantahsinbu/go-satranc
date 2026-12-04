@@ -813,6 +813,11 @@
   function analysisIdxOf(sq){ return (sq.charCodeAt(0)-97)+(parseInt(sq[1],10)-1)*8; }
 
   let analysisDrag=null, analysisSuppressClick=false;
+  function cancelAnalysisDrag(){
+    const drag=analysisDrag; analysisDrag=null;
+    if(drag&&drag.ghost) drag.ghost.remove();
+    analysisSelected=null; renderLiveBoard();
+  }
   const analysisBoard=$('analysisBoard');
   if(analysisBoard){
     analysisBoard.addEventListener('click',e=>{
@@ -821,7 +826,7 @@
       handleAnalysisTap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
     });
     analysisBoard.addEventListener('contextmenu',e=>{
-      e.preventDefault(); analysisSelected=null; analysisDrag=null; renderLiveBoard();
+      e.preventDefault(); cancelAnalysisDrag();
     });
     analysisBoard.addEventListener('pointerdown',e=>{
       if(analysisDrag) return;
@@ -833,7 +838,7 @@
       if((turn==='w')!==(pc>0)) return;
       if(!(snap.legalMoves||[]).some(m=>m.from===from)) return;
       analysisDrag={from:from,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,ghost:null};
-      try{ analysisBoard.setPointerCapture(e.pointerId); }catch(err){}
+      // Preserve the square target of a plain click; capture only real drags.
     });
     analysisBoard.addEventListener('pointermove',e=>{
       if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
@@ -841,6 +846,7 @@
       if(!analysisDrag.moved&&Math.hypot(dx,dy)<6) return;
       if(!analysisDrag.moved){
         analysisDrag.moved=true;
+        try{ analysisBoard.setPointerCapture(e.pointerId); }catch(err){}
         const snap=analysisSnap();
         const ghost=document.createElement('div'); ghost.className='drag-ghost';
         ghost.appendChild(makePieceEl(snap?snap.board[analysisIdxOf(analysisDrag.from)]||0:1));
@@ -867,8 +873,10 @@
         await analysisMove(drag.from,cell.dataset.sq,promo);
       }
     });
-    analysisBoard.addEventListener('pointercancel',()=>{ analysisDrag=null; });
-    analysisBoard.addEventListener('lostpointercapture',()=>{ analysisDrag=null; });
+    analysisBoard.addEventListener('pointercancel',cancelAnalysisDrag);
+    analysisBoard.addEventListener('lostpointercapture',cancelAnalysisDrag);
+    window.addEventListener('blur',cancelAnalysisDrag);
+    document.addEventListener('visibilitychange',()=>{ if(document.hidden) cancelAnalysisDrag(); });
   }
 
   function bindAnalysisControls(){
@@ -946,7 +954,12 @@
     if(panel) panel.hidden=false;
     if(out) out.textContent=text||'Tahmini analiz sonucu yok.';
   }
+  let coachWired=false;
   function wireCoach(){
+    // initAnalysis and LiveAnalysis.start both enter here on some journeys;
+    // binding once prevents duplicate requests from a single button click.
+    if(coachWired) return;
+    coachWired=true;
     on('coachThreatsBtn','click',async()=>{
       try{
         const d=await api('/api/coach/threats',{fen:currentFen(),variant:(analysis&&analysis.variant)||'standard'});

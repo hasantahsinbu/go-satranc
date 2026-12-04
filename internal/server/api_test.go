@@ -75,6 +75,16 @@ func postJSON(t *testing.T, h http.Handler, path, body string) *httptest.Respons
 			}
 		}
 	}
+	if path == "/api/editor/start-from-fen" && rec.Code == http.StatusOK {
+		var response StartFromFENResponse
+		if json.Unmarshal(rec.Body.Bytes(), &response) == nil && response.GameID != "" {
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == gameGuestCookieName && cookie.Value != "" {
+					testGameCookies.Store(response.GameID, cookie.Value)
+				}
+			}
+		}
+	}
 	if path == "/api/rush/start" && rec.Code == http.StatusOK {
 		var response RushResponse
 		if json.Unmarshal(rec.Body.Bytes(), &response) == nil && response.SessionID != "" {

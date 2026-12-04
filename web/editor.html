@@ -48,6 +48,27 @@
     </div>
   </main>
 </div>
+<div id="promoModal" class="modal" hidden>
+  <div class="card">
+    <h2>Piyonu terfi ettir</h2>
+    <div class="promo-grid">
+      <button data-promo="q" aria-label="Queen">Q</button>
+      <button data-promo="r" aria-label="Rook">R</button>
+      <button data-promo="b" aria-label="Bishop">B</button>
+      <button data-promo="n" aria-label="Knight">N</button>
+    </div>
+    <button id="promoCancelBtn" class="secondary small">İptal</button>
+  </div>
+</div>
+<div id="drawModal" class="modal" hidden>
+  <div class="card">
+    <h2>Berabere teklifi</h2>
+    <div class="row">
+      <button id="acceptDrawBtn">Kabul Et</button>
+      <button id="declineDrawBtn" class="secondary">Reddet</button>
+    </div>
+  </div>
+</div>
 <script defer src="/shared-shell.js"></script>
 <script defer src="/core/dom.js"></script>
 <script defer src="/core/api.js"></script>

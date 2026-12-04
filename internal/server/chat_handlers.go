@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -114,8 +116,15 @@ func (m *RoomManager) Chat(roomID, clientID, text, emoji string) (ChatBroadcast,
 	if !globalChatLimiter.allow(roomID + "|" + identity) {
 		return ChatBroadcast{}, errors.New("message rate limit exceeded")
 	}
+	// One authoritative identity is shared by the HTTP acknowledgement and
+	// every realtime transport, allowing clients to deduplicate delivery.
+	idBytes := make([]byte, 12)
+	if _, err := rand.Read(idBytes); err != nil {
+		return ChatBroadcast{}, errors.New("could not allocate chat message id")
+	}
 	msg := ChatBroadcast{
-		OK: true, From: identity, Role: role, Text: text, Emoji: emoji, At: time.Now().UnixMilli(),
+		OK: true, ID: hex.EncodeToString(idBytes), From: identity, Role: role,
+		Text: text, Emoji: emoji, At: time.Now().UnixMilli(),
 	}
 	raw, _ := json.Marshal(msg)
 	m.publishMu.Lock()

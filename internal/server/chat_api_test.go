@@ -33,6 +33,25 @@ func TestChatEndpointRateLimit(t *testing.T) {
 	}
 }
 
+func TestChatMessagesHaveUniqueDeliveryIDs(t *testing.T) {
+	mgr := NewManagerWithConfig("internal", "")
+	room, _ := mgr.Rooms().CreateWithVisibility(Settings{TimeControl: "3+0", BaseSeconds: 180}, chess.White, true)
+	first, err := mgr.Rooms().Chat(room.ID, room.Host.Token, "first", "")
+	if err != nil {
+		t.Fatalf("first chat: %v", err)
+	}
+	second, err := mgr.Rooms().Chat(room.ID, room.Host.Token, "second", "")
+	if err != nil {
+		t.Fatalf("second chat: %v", err)
+	}
+	if first.ID == "" || second.ID == "" {
+		t.Fatalf("chat delivery ids must be populated: %#v %#v", first, second)
+	}
+	if first.ID == second.ID {
+		t.Fatalf("distinct messages share delivery id %q", first.ID)
+	}
+}
+
 func TestChatLimiterSweep(t *testing.T) {
 	l := &chatLimiter{times: make(map[string][]time.Time)}
 	if !l.allow("k") {

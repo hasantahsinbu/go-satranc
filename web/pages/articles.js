@@ -3,10 +3,10 @@
   const pages=window.GSPages=(window.GSPages||{});
   pages.articles=function(){
     const $=id=>document.getElementById(id);
-    const api=p=>(GS&&GS.api?GS.api(p):Promise.resolve({ok:false}));
+    const api=(p,body)=>(GS&&GS.api?GS.api(p,body):Promise.resolve({ok:false}));
     const state={article:null,blocks:[],path:(window.location&&window.location.pathname)||'/'};
     const status=text=>{const el=$('articleEditorStatus');if(el)el.textContent=text||'';};
-    function show(id){ ['articlesList','articleEditor','articleView'].forEach(name=>{const el=$(name);if(el)el.hidden=name!==id;}); }
+    function show(id){ ['articlesList','articleEditor','articleView','articleModeration'].forEach(name=>{const el=$(name);if(el)el.hidden=name!==id;}); }
     function makeBlock(type){
       const wrap=document.createElement('div'); wrap.className='panel';
       const select=document.createElement('select'); select.setAttribute('aria-label','İçerik türü');
@@ -95,6 +95,7 @@
       const d=await api('/api/articles/moderation');
       const host=$('articleModerationList');
       if(!host) return;
+      show('articleModeration');
       host.innerHTML='';
       ((d&&d.comments)||[]).forEach(c=>{
         const row=document.createElement('div'); row.textContent=c.text;

@@ -3,7 +3,7 @@
   const pages=window.GSPages=(window.GSPages||{});
   pages.lessons=function(){
     const $=id=>document.getElementById(id);
-    const api=p=>(GS.api?GS.api(p):Promise.resolve({ok:false}));
+    const api=(p,body)=>(GS.api?GS.api(p,body):Promise.resolve({ok:false}));
     let current=null, step=0, attempted=false;
     function renderLessons(list){
       const host=$('lessonList'); if(!host) return;

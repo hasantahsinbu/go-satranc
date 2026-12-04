@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"go-satranc/internal/ai"
@@ -84,5 +85,27 @@ func TestCrossFeatureEditorToChess960Game(t *testing.T) {
 	}
 	if !resp.OK || resp.State == nil || resp.State.Variant != "chess960" {
 		t.Fatalf("editor->game failed: %+v", resp)
+	}
+}
+
+func TestEditorStartFromFENBindsOwnerForMoves(t *testing.T) {
+	srv, _, _ := authServer(t, t.TempDir())
+	h := srv.Config.Handler
+	body := `{"fen":"4k3/P7/8/8/8/8/8/4K3 w - - 0 1","variant":"standard","baseSeconds":180,"side":"white","difficulty":"easy"}`
+	rec := postJSON(t, h, "/api/editor/start-from-fen", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start status %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp StartFromFENResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || resp.GameID == "" {
+		t.Fatalf("editor game was not created: %+v", resp)
+	}
+	move := `{"gameId":"` + resp.GameID + `","from":"a7","to":"a8","promo":"q"}`
+	rec = postJSON(t, h, "/api/move", move)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("editor game move status %d: %s", rec.Code, rec.Body.String())
 	}
 }

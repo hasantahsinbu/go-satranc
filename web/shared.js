@@ -3,7 +3,7 @@
   const CONFIG={
     timers:{toast:1800,float:2200,floatDedup:1500,idbOpen:1500,saveDebounce:120,
             clock:100,suppressClick:50,expiredNotice:5000,ping:8000,
-            pollEval:400,pollAI:350,pollRoom:400},
+            pollEval:3000,pollAI:350,pollRoom:400},
     ui:{dragThreshold:6,boardMaxWidth:420,evalWidth:26,ghostSize:52,
         lowClockMs:10000,tenSecondTenths:20000},
     review:{best:-10,good:-50,inaccuracy:-120,mistake:-250},
@@ -25,7 +25,7 @@
   let clockRef={white:180000,black:180000,active:'w',t:performance.now(),frozen:true};
   let clockTimer=null, lastLowSecond=-1;
   let lastSoundMoves=0, lastStatus='playing', pendingPromo=null, toastTimer=null, audioCtx=null;
-  let dragState=null, suppressClick=false, moveInFlight=false;
+  let dragState=null, suppressClick=false, moveInFlight=false, annotationCompletedAt=0;
 
   // Review & multiplayer session state.
   let viewState=null, reviewSnapshots=[], reviewIndex=-1, seatToken=null;
@@ -262,25 +262,45 @@
   function escapeHTML(s){
     return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
+  const chatSeen=new Map();
   function appendChatMessage(m){
-    const log=$('chatLog'); if(!log) return;
+    const log=$('chatLog'); if(!log||!m) return;
+    // The POST acknowledgement, direct SSE and the optional realtime mirror
+    // can all deliver the same server message. Its server-issued id (or the
+    // immutable legacy tuple) is the event identity, so render it exactly once.
+    const identity=m.id?'id:'+m.id:[m.from,m.at,m.role,m.emoji,m.text].join('|');
+    const key=roomId+'|'+identity;
+    if(chatSeen.has(key)) return;
+    chatSeen.set(key,true);
+    if(chatSeen.size>200) chatSeen.delete(chatSeen.keys().next().value);
+    if(window.GSChatPrefs&&m.from&&window.GSChatPrefs.muted(m.from)) return;
+    if(m.from) window.GS.lastChatFrom=m.from;
+    // Keep the reader's place when older messages are being reviewed; only
+    // follow new chat when the log was already near the bottom.
+    const follow=log.scrollHeight-log.scrollTop-log.clientHeight<48;
     const row=document.createElement('div'); row.className='chat-msg';
     const role=m.role||'player';
     row.innerHTML='<span class="chat-role '+escapeHTML(role)+'">'+escapeHTML(role)+'</span>'
       +(m.emoji?escapeHTML(m.emoji)+' ':'')+escapeHTML(m.text||'');
     log.appendChild(row);
     while(log.childElementCount>50) log.removeChild(log.firstChild);
-    log.scrollTop=log.scrollHeight;
+    if(follow) log.scrollTop=log.scrollHeight;
   }
   async function sendChat(text,emoji){
-    if(mode!=='online'||!roomId) return;
+    if(mode!=='online'||!roomId) return false;
+    const prefs=window.GSChatPrefs;
+    if(text&&prefs&&prefs.quickOnly()&&!prefs.isQuickText(text)){
+      toast('Sadece hızlı mesajlara izin verilir');
+      return false;
+    }
     const credential=spectatorId||seatToken||clientId;
     try{
       const d=await api('/api/rooms/'+encodeURIComponent(roomId)+'/chat',
         {clientId:credential,text:text||'',emoji:emoji||''});
-      if(d&&d.error){ toast(d.error); return; }
-      if(d&&d.ok) appendChatMessage(d);
+      if(d&&d.error){ toast(d.error); return false; }
+      if(d&&d.ok){ appendChatMessage(d); return true; }
     }catch(e){ toast(e&&e.message?e.message:'Mesaj gönderilemedi'); }
+    return false;
   }
   function fmt(ms){
     if(!isFinite(ms)||ms<0) ms=0;
@@ -293,10 +313,15 @@
     'bullet1':[60,0], 'blitz3':[180,0], 'rapid10':[600,0], 'casual':[0,0], 'unlimited':[0,0]
   };
   function timeControl(){
-    const id=$('timeControl').value;
+    // Pages that create games (editor, tournaments) may not render the lobby
+    // time-control select; fall back to the standard 3+0 default instead of
+    // throwing on a missing element.
+    const select=$('timeControl');
+    const id=select?select.value:'3+0';
     if(id==='custom'){
-      const base=Math.min(86400,Math.max(1,parseInt($('baseSeconds').value,10)||180));
-      const inc=Math.min(600,Math.max(0,parseInt($('incrementSeconds').value,10)||0));
+      const baseEl=$('baseSeconds'), incEl=$('incrementSeconds');
+      const base=Math.min(86400,Math.max(1,parseInt(baseEl&&baseEl.value,10)||180));
+      const inc=Math.min(600,Math.max(0,parseInt(incEl&&incEl.value,10)||0));
       return {timeControl:'custom',baseSeconds:base,incrementSeconds:inc};
     }
     const [baseSeconds,incrementSeconds]=TIME_PRESETS[id]||[180,0];
@@ -1791,7 +1816,7 @@
 
   async function refreshState(){
     if(mode==='online'){
-      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId));
+      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(roomCredential()));
       if(d.ok&&d.state){ handleRoomState(d.state,null); return d.state.game; }
       return null;
     }
@@ -2070,7 +2095,12 @@
 
   boardEl.addEventListener('contextmenu',e=>{
     e.preventDefault();
-    if(APP.annotations.drawing) return; // right-drag is drawing an arrow
+    if(dragState) cancelDrag();
+    if(APP.annotations.drawing) return; // contextmenu may precede pointerup
+    if(annotationCompletedAt&&Date.now()-annotationCompletedAt<300){
+      annotationCompletedAt=0; return; // and it may follow pointerup
+    }
+    annotationCompletedAt=0;
     if(queuedPremove||premoveFrom||selected){
       queuedPremove=null; premoveFrom=null; selected=null; toast('Premove canceled'); renderBoard();
     }else if(APP.annotations.arrows.length||APP.annotations.squares.length){
@@ -2086,6 +2116,13 @@
       const promo=Math.abs(srcPc)===1&&(rank===1||rank===8)?'q':'';
       analysisSelected=null;
       await analysisMove(from,to,promo);
+      return;
+    }
+    if(mode==='puzzle'){
+      if(!puzzle||puzzle.solved||from===to) return;
+      const pc=state.board[idxOf(from)]||0;
+      const mine=state.playerColor==='w'?pc>0:pc<0;
+      if(mine) await submitPuzzleMove(from,to);
       return;
     }
     if(moveInFlight) return;
@@ -2134,7 +2171,9 @@
     const mine=state.playerColor==='w'?pc>0:pc<0;
     if(!mine) return;
     dragState={from:from,startX:e.clientX,startY:e.clientY,pointerId:e.pointerId,moved:false,ghost:null};
-    try{ boardEl.setPointerCapture(e.pointerId); }catch(err){}
+    // Do not capture a tap: pointer capture retargets the compatibility click
+    // to the board container, so handleSquareTap never receives its square.
+    // Capture only once the gesture has crossed the real drag threshold.
   });
   boardEl.addEventListener('pointermove',e=>{
     const drawing=APP.annotations.drawing;
@@ -2148,6 +2187,7 @@
     if(!dragState.moved&&Math.hypot(dx,dy)<CONFIG.ui.dragThreshold) return;
     if(!dragState.moved){
       dragState.moved=true;
+      try{ boardEl.setPointerCapture(e.pointerId); }catch(err){}
       const ghost=document.createElement('div');
       ghost.className='drag-ghost';
       ghost.appendChild(makePieceEl(state.board[idxOf(dragState.from)]));
@@ -2173,6 +2213,7 @@
       }else{
         APP.annotations.arrows.push({from:drawing.from,to:sq,color:drawing.color});
       }
+      annotationCompletedAt=Date.now();
       renderAnnotations();
       e.preventDefault(); return;
     }
@@ -2189,19 +2230,15 @@
     selected=null; renderBoard();
     if(to){ try{ await commitDrag(drag.from,to); }catch(e){ toast((e&&e.message)||'Move failed'); } }
   });
-  boardEl.addEventListener('pointercancel',()=>{
+  function cancelBoardGesture(){
     if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
     if(dragState) cancelDrag();
-  });
-  boardEl.addEventListener('lostpointercapture',()=>{
-    if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
-    if(dragState) cancelDrag();
-  });
   }
-  window.addEventListener('blur',()=>{
-    if(APP.annotations.drawing){ APP.annotations.drawing=null; renderAnnotations(); }
-    if(dragState) cancelDrag();
-  });
+  boardEl.addEventListener('pointercancel',cancelBoardGesture);
+  boardEl.addEventListener('lostpointercapture',cancelBoardGesture);
+  window.addEventListener('blur',cancelBoardGesture);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) cancelBoardGesture(); });
+  }
 
   function closePromo(){
     pendingPromo=null; promoModal.hidden=true;
@@ -2231,13 +2268,13 @@
     const data=rematch?await api('/api/rematch',Object.assign({gameId:gameId},s)):await api('/api/new',s);
     if(!data.ok){ toast(data.error||'Could not start game'); return; }
     gameId=data.gameId||gameId;
-    orientation=data.state.playerColor==='b'?'b':'w';
     showGame(); roomPanel.hidden=true;
     $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
     $('giftTimeBtn').hidden=true; $('arenaBackBtn').hidden=true;
     setDock(false);
     $('resignBtn').hidden=true; $('drawBtn').hidden=true; $('leaveTableBtn').hidden=true;
     APP.game.reset(); APP.review.reset();
+    orientation=data.state.playerColor==='b'?'b':'w';
     applyState(data.state);
     sound('start');
   }
@@ -2245,8 +2282,9 @@
   // -------------------------------------------------------------------------
   // Online multiplayer
   // -------------------------------------------------------------------------
+  function roomCredential(){ return spectatorId||seatToken||clientId||''; }
   function roomPost(endpoint,extra){
-    return api('/api/room/'+endpoint,Object.assign({roomId:roomId,clientId:clientId},extra||{}));
+    return api('/api/room/'+endpoint,Object.assign({roomId:roomId,clientId:roomCredential()},extra||{}));
   }
   function isExpiredError(message){
     return /not found|invalid seat token|expired|closed/i.test(message||'');
@@ -2281,7 +2319,7 @@
 
   function connectTransport(){
     if(transport) transport.close();
-    transport=RealtimeManager.create({roomId:roomId,clientId:clientId,seat:seat});
+    transport=RealtimeManager.create({roomId:roomId,clientId:roomCredential(),seat:seat});
     transport.onEvent(onRealtimeEvent);
     if(transport instanceof InternalTransport) setConn('on',config.transportMode==='ably'?'fallback (SSE)':'internal (SSE)');
     else setConn('on','ably');
@@ -2290,7 +2328,7 @@
     // first paints it; duplicate events are dropped by version/moveCount.
     if(directStream){ directStream.close(); directStream=null; }
     if(typeof EventSource==='undefined') return; // HTTP fallback poll remains active
-    directStream=new EventSource('/api/rooms/'+encodeURIComponent(roomId)+'/stream?clientId='+encodeURIComponent(clientId||'')+
+    directStream=new EventSource('/api/rooms/'+encodeURIComponent(roomId)+'/stream?clientId='+encodeURIComponent(roomCredential())+
       '&spectatorId='+encodeURIComponent(spectatorId||''));
     ['hello','state','tick','reaction','chat','signal'].forEach(name=>{
       directStream.addEventListener(name,e=>{
@@ -2306,7 +2344,7 @@
       toast('Ably unavailable — switching to built-in transport');
       if(directStream){ directStream.close(); directStream=null; }
       if(transport) transport.close();
-      transport=new InternalTransport({roomId:roomId,clientId:clientId,seat:seat});
+      transport=new InternalTransport({roomId:roomId,clientId:roomCredential(),seat:seat});
       transport.onEvent(onRealtimeEvent); transport.connect();
       setConn('on','fallback (SSE)');
       return;
@@ -2396,7 +2434,9 @@
     }else if(!rs.drawOfferedBy){ lastDrawOffer=''; drawModal.hidden=true; }
 
     if(rs.game){
-      state=rs.game;
+      // applyState compares the incoming move count with the previous state;
+      // assigning first would make movesChanged always false and leave the
+      // online/spectator move list stale.
       applyState(rs.game);
       if(rs.role==='spectator') statusPill.textContent='Spectating · '+rs.roomId;
       const timed=rs.game.clocks&&!rs.game.clocks.unlimited;
@@ -2692,11 +2732,11 @@
         enterRoom(d.roomId,d.clientId,'?room='+encodeURIComponent(d.roomId),rs,d.seatToken||null);
       }else{
         gameId=d.gameId;
-        orientation=d.state.playerColor==='b'?'b':'w';
         showGame();
         if(roomPanel) roomPanel.hidden=true;
         ['reactionBar','chatPills','chatBox'].forEach(id=>{ const el=$(id); if(el) el.hidden=true; });
         APP.game.reset(); APP.review.reset();
+        orientation=d.state.playerColor==='b'?'b':'w';
         applyState(d.state);
       }
     }).catch(e=>toast('Could not start from FEN'));
@@ -2863,7 +2903,7 @@
     if(!p) return;
     mode='puzzle'; puzzle={id:p.id,fen:p.fen,theme:p.theme,rating:p.rating,solution:p.solution,states:p.states,currentFen:p.fen,solved:false};
     APP.game.reset(); APP.review.reset();
-    showGame(); roomPanel.hidden=true;
+    showGame(); if(roomPanel) roomPanel.hidden=true;
     showPuzzleUI(true);
     setPuzzleState(p.fen);
     $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · En iyi hamleyi bul · Sıra sizde';
@@ -3017,11 +3057,11 @@
     if(spectatorId){ statusPill.textContent='Spectating · '+id; }
     APP.game.reset(); APP.review.reset();
     lastDrawOffer=''; bannerShownForRoom=null;
-    if(rs) seat=rs.yourSeat;
+    if(rs){ seat=rs.yourSeat; orientation=rs.yourColor==='b'?'b':'w'; }
     connectTransport();
     if(rs) handleRoomState(rs,null);
     if(window.GSTimers) GSTimers.clear('ping');
-    if(window.GSTimers) GSTimers.add('ping',()=>{ if(mode==='online'&&!spectatorId) roomPost('ping'); },CONFIG.timers.ping,['play'],()=>mode==='online'&&!!roomId);
+    if(window.GSTimers) GSTimers.add('ping',()=>{ if(mode==='online'&&!spectatorId) roomPost('ping').catch(()=>{}); },CONFIG.timers.ping,['play'],()=>mode==='online'&&!!roomId);
   }
 
   function leaveRoom(){
@@ -3186,18 +3226,26 @@
     catch(e){ $('inviteUrl').select(); toast('Select and copy the link'); }
   });
   on('startMatchBtn', 'click',async()=>{
-    $('startMatchBtn').disabled=true;
+    const btn=$('startMatchBtn');
+    btn.disabled=true; btn.setAttribute('aria-busy','true');
     roomPanel.hidden=true; // collapse the invite card immediately so the board fits
-    const d=await roomPost('start');
-    if(d&&d.error){
-      toast(d.error);
+    try{
+      const d=await roomPost('start');
+      if(d&&d.error){
+        toast(d.error);
+        roomPanel.hidden=false;
+        return;
+      }
+      if(d&&d.state) handleRoomState(d.state,'match_started');
+      btn.hidden=true;
+    }catch(e){
+      // A rejected fetch used to leave the panel hidden and the only start
+      // control disabled forever. Restore both so the host can retry.
+      toast(e&&e.message?e.message:'Maç başlatılamadı');
       roomPanel.hidden=false;
-      $('startMatchBtn').disabled=false;
-      return;
+    }finally{
+      btn.disabled=false; btn.removeAttribute('aria-busy');
     }
-    if(d&&d.state) handleRoomState(d.state,'match_started');
-    $('startMatchBtn').hidden=true;
-    $('startMatchBtn').disabled=false;
   });
   on('leaveRoomBtn', 'click',returnToMenu);
   on('resignBtn', 'click',async()=>{
@@ -3339,8 +3387,11 @@
   on('chatSendBtn', 'click',()=>{
     const el=$('chatInput'); const text=el.value.trim();
     if(!text) return;
-    guardedButton($('chatSendBtn'),()=>sendChat(text,''));
-    el.value='';
+    // Keep the draft until the server accepts it (including rate-limit and
+    // network failures). Never erase text typed while the request was away.
+    guardedButton($('chatSendBtn'),async()=>{
+      if(await sendChat(text,'')&&el.value.trim()===text) el.value='';
+    });
   });
   on('chatInput', 'keydown',e=>{
     if(e.key==='Enter'){ e.preventDefault(); $('chatSendBtn').click(); }
@@ -3477,8 +3528,12 @@
   // only apply a result that matches the position currently on the board.
   async function pollEval(){
     if(!state||gameView.hidden) return;
+    // A completed evaluation belongs to the current server position. Do not
+    // request it again: /api/eval is strict-rate-limited (30/minute), so a
+    // fast permanent poll both wastes work and produces avoidable 429s.
+    if(state.evaluation&&!state.evaluation.pending&&state.evaluation.depth>0) return;
     let path='';
-    if(mode==='online'&&roomId) path='/api/eval?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId);
+    if(mode==='online'&&roomId) path='/api/eval?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(roomCredential());
     else if(mode==='ai'&&gameId) path='/api/eval?gameId='+encodeURIComponent(gameId);
     if(!path) return;
     try{
@@ -3518,7 +3573,7 @@
       (transport instanceof InternalTransport&&transport.es&&transport.es.readyState===1);
     if(open) return;
     try{
-      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(clientId));
+      const d=await api('/api/room/state?roomId='+encodeURIComponent(roomId)+'&clientId='+encodeURIComponent(roomCredential()));
       if(d.ok&&d.state&&(!roomState||d.state.version!==roomState.version)) handleRoomState(d.state,null);
     }catch(e){}
   },CONFIG.timers.pollRoom,['play'],()=>mode==='online'&&!!roomId);
@@ -3526,6 +3581,7 @@
   async function initPlayPage(){
     arrangeCompactToolbars();
     showMenu();
+    refreshLobby();
     const params=new URLSearchParams(location.search);
     const id=params.get('room');
     if(id) await autoJoinRoom(id);
@@ -3561,10 +3617,15 @@
 
   function initPuzzlesPage(){
     (async()=>{
+      // Only transport/JSON failures mean "offline". Keep DOM initialization
+      // outside this catch so a real regression is never misreported as one.
       try{
-        const r=await fetch('/puzzles.json'); puzzleList=await r.json(); puzzleIndex=0;
-        if(puzzleList.length) startPuzzle(puzzleList[0]);
-      }catch(e){ toast('Puzzles unavailable offline'); }
+        const r=await fetch('/puzzles.json');
+        if(!r.ok) throw new Error('puzzle bank unavailable');
+        puzzleList=await r.json();
+      }catch(e){ toast('Puzzles unavailable offline'); return; }
+      puzzleIndex=0;
+      if(puzzleList.length) startPuzzle(puzzleList[0]);
     })();
   }
   function initEditorPage(){
@@ -3636,10 +3697,15 @@
 (function(){
   const $=id=>document.getElementById(id);
   const key='satranc-chat-prefs';
+  // Storage helpers live in the main GS IIFE; use the public facade rather
+  // than out-of-scope identifiers (which made preference writes throw).
+  const storageGet=k=>window.GS&&window.GS.safeStorageGet?window.GS.safeStorageGet(k):null;
+  const storageSet=(k,v)=>{ if(window.GS&&window.GS.safeStorageSet) window.GS.safeStorageSet(k,v); };
   let prefs={quickOnly:false,muted:[]};
-  try{ prefs=Object.assign(prefs,JSON.parse(safeStorageGet(key)||'{}')); }catch(e){}
+  try{ prefs=Object.assign(prefs,JSON.parse(storageGet(key)||'{}')); }catch(e){}
+  if(!Array.isArray(prefs.muted)) prefs.muted=[];
   function save(){
-    safeStorageSet(key,JSON.stringify(prefs));
+    storageSet(key,JSON.stringify(prefs));
     try{
       if(window.GSCore&&window.GSCore.events&&window.GSCore.events.publishSettings)
         window.GSCore.events.publishSettings('chatPrefs',prefs);
@@ -3669,15 +3735,6 @@
     only.checked=!!prefs.quickOnly;
     only.addEventListener('change',()=>{ prefs.quickOnly=only.checked; save(); });
   }
-  const send=$('chatSendBtn'), input=$('chatInput');
-  if(send&&input){
-    send.addEventListener('click',()=>{
-      if(prefs.quickOnly&&input.value&&!isQuickText(input.value)){
-        toast('Sadece hızlı mesajlara izin verilir');
-        input.value='';
-      }
-    });
-  }
   function isQuickText(text){
     const pillsEl=$('chatPills');
     if(!pillsEl) return false;
@@ -3703,7 +3760,7 @@
 // V40-42/43: clipboard FEN/PGN auto-detect and Ctrl+K command palette.
 (function(){
   const $=id=>document.getElementById(id);
-  const api=p=>(window.GS&&window.GS.api?window.GS.api(p):Promise.resolve({ok:false}));
+  const api=(p,body)=>(window.GS&&window.GS.api?window.GS.api(p,body):Promise.resolve({ok:false}));
   const commands=[
     {label:'Yeni oyun',run:()=>{const el=$('newGameBtn');if(el)el.click();}},
     {label:'Analiz et',run:()=>{const el=$('analysisPostBtn');if(el)el.click();}},
@@ -3767,7 +3824,7 @@
 // export on every filter change so a stale cached row can never survive.
 (function(){
   const $=id=>document.getElementById(id);
-  const api=p=>(window.GS&&window.GS.api?window.GS.api(p):Promise.resolve({ok:false}));
+  const api=(p,body)=>(window.GS&&window.GS.api?window.GS.api(p,body):Promise.resolve({ok:false}));
   let archiveCache=[];
   function value(id){ const el=$(id); return el?(el.value||'').trim():''; }
   function filtered(){

@@ -9,6 +9,7 @@ reproduction. Severity uses **P0** (critical/security or widespread data loss),
 |---|---|---|---|---|---|---|
 | AUD-STRUCT-001 | P2 | Build / JS verification | `make js-smoke` omitted four checked-in regression programs (`board_keyboard_smoke.js`, `chess960_premove_smoke.js`, `logout_dom_smoke.js`, and `pgn_roundtrip.js`), allowing their protected behaviour to regress while the mandatory gate stayed green. | Wired every JavaScript test into the target and added a completeness gate over `scripts/*.js`. | `TestMakefileJSSmokeCoverage`; `make js-smoke` | Fixed |
 | AUD-STRUCT-002 | P3 | Repository hygiene | Only the misspelled `promt*.txt` family is ignored; prompt scratch files and common local DB/WAL sidecars can pollute Git status or be committed accidentally. | Ignore both prompt spellings and `*.db`, `*.db-shm`, `*.db-wal`, `*.sqlite*`; preserve all required source. | `TestReleaseHygieneGitignore`; `git status --ignored` | Fixed |
+| AUD-STRUCT-003 | P2 | Service worker test drift | `web/sw.js` was hardened from `Promise.allSettled` to fail-fast `Promise.all`, but `TestEmbeddedServiceWorker` still required the obsolete `allSettled` token, leaving the default Go suite red. | Assert the stricter fail-fast precache contract instead of the removed token. | `go test -count=1 .`; service worker cache smoke | Fixed |
 | AUD-STORE-001 | P1 | Segmented persistence | `WriteSegment` hashes a JSON array while `readSegmentFile` hashes concatenated JSONL event records. Every segment therefore fails its own checksum and is silently skipped during recovery. | Hash the exact encoded event-line bytes used by the reader; reject malformed records instead of silently dropping them. | `TestSegmentRoundTripChecksum`; `TestSegmentOnlyRecoveryAfterSnapshotLoss` | Fixed |
 | AUD-STORE-002 | P1 | Atomic persistence | Segment temp files and post-rotation live-log truncation use `os.WriteFile`/`os.Rename` without file and directory `fsync`; acknowledged rotation metadata is not crash-durable as claimed. | Added a shared unique-temp → write → file sync → rename → directory sync helper and used it for segments, live-log replacement, snapshots, and session epochs. | `TestSegmentOnlyRecoveryAfterSnapshotLoss`; full storage/session recovery tests | Fixed |
 | AUD-STORE-003 | P1 | Crash recovery | A crash after snapshot rename but before log truncation replays `event.append` records on top of the snapshot, duplicating game events; segment/log overlap has the same flaw. | Deduplicate replay by per-game sequence/event ID and normalize duplicates already present in old snapshots. | `TestSnapshotLogOverlapDoesNotDuplicateEvents` | Fixed |
@@ -75,19 +76,47 @@ reproduction. Severity uses **P0** (critical/security or widespread data loss),
 | AUD-BE-031 | P1 | Room settings / persistence | Room requests drop delay fields and room games never receive a store, so acknowledged multiplayer moves are not durable. | Carry delay fields, attach/retrofit stores, and persist color/player metadata through joins/swaps. | `TestAuditRoomDelayAndMovePersist` | Fixed |
 | AUD-BE-032 | P1 | Segment recovery | A corrupt middle segment is skipped and later events are applied with an advanced generation, silently losing history. | Abort recovery on any corrupt generation; allow snapshot recovery after operator removal of the bad artifact. | `TestReadSegmentsRejectsCorruptMiddleGeneration`; updated recovery test | Fixed |
 | AUD-UI-003 | P1 | Rush ownership | Client forces shared `guest:guest`; event/finish/state routes accept a bare run ID without owner validation. | Bind account/guest session ownership at start and enforce it on event/finish/state; independent guest credentials. | `TestAuditRushAccountAndGuestOwnershipIsolation`; full Rush suites | Fixed |
-| AUD-UI-004 | P1 | Board orientation | AI reset and online seat preassignment overwrite/deny initial Black orientation. | Pending: preserve server orientation through initialization and manual flips afterward. | Black AI/host/guest first-render tests | Reproduced |
-| AUD-UI-005 | P2 | Drag cancellation | Analysis ghost survives pointercancel/lost capture/contextmenu; analysis/main board miss blur/visibility cleanup. | Pending: one idempotent cancellation path removing ghost/capture/state. | pointercancel/lostcapture/blur/visibility VM tests | Reproduced |
-| AUD-UI-006 | P2 | Annotation gestures | `contextmenu` after right-button `pointerup` clears the annotation just created. | Pending: tolerate both browser event orders. | Two right-draw order tests | Reproduced |
-| AUD-UI-007 | P1 | Puzzle dragging | `commitDrag` has no puzzle branch and sees empty legal moves, so pointer moves never submit. | Pending: route puzzle drags through the same proof path as taps. | Tap/drag equivalence in both orientations | Reproduced |
+| AUD-UI-004 | P1 | Board orientation | AI reset and online seat preassignment overwrite/deny initial Black orientation. | Preserve server orientation through initialization and manual flips afterward; FEN initialization no longer overwrites Black orientation. | Black AI/host/guest first-render tests; live FEN/Black orientation check | Fixed |
+| AUD-UI-005 | P2 | Drag cancellation | Analysis ghost survives pointercancel/lost capture/contextmenu; analysis/main board miss blur/visibility cleanup. | One idempotent `cancelAnalysisDrag`/`cancelDrag` path removes ghost, capture, and transient state on pointercancel/lostcapture/contextmenu/blur/visibilitychange. | pointercancel/lostcapture/blur/visibility VM tests; live drag-cancel check | Fixed |
+| AUD-UI-006 | P2 | Annotation gestures | `contextmenu` after right-button `pointerup` clears the annotation just created. | Tolerate both browser event orders; annotations survive contextmenu after right-draw. | Two right-draw order tests; live annotation persistence check | Fixed |
+| AUD-UI-007 | P1 | Puzzle dragging | `commitDrag` has no puzzle branch and sees empty legal moves, so pointer moves never submit. | Route puzzle drags through the same proof path as taps; null-safe puzzle initialization. | Tap/drag equivalence in both orientations; live drag/tap solve and stats update | Fixed |
 | AUD-UI-008 | P1 | Rush client lifecycle | Survival inherits 180s, starts/finishes overlap, stale responses clear newer runs, and buttons lack in-flight guards. | Lock start/finish, use captured-run identity checks, keep failures retryable, and render Survival without a deadline. | `rush_studio_smoke.js` generation/Survival checks | Fixed |
-| AUD-UI-009 | P2 | Match-start controls | Start hides panel/disables button without `finally`, leaving controls stuck on network failure. | Pending: restore controls and show retryable error. | Reject/retry VM test | Reproduced |
-| AUD-UI-010 | P1 | Chat delivery | POST ack plus direct/internal/Ably streams append the same message multiple times without event dedupe. | Pending: stable event identity and single acknowledgement path. | Same event across ack/two streams yields one row | Reproduced |
-| AUD-UI-011 | P1 | Chat UX/preferences | Auto-scroll always jumps, errors lose drafts, free text bypasses quick-only, and second IIFE references out-of-scope helpers. | Pending: conditional scroll, draft restore, quick-only before send, shared facade use. | Scroll/rate-limit/quick-only/persistence VM tests | Reproduced |
-| AUD-UI-012 | P2 | Coach initialization | Eager `wireCoach` plus page `start()` binds duplicate handlers and requests. | Pending: idempotent once-only binding. | Single request after repeated starts | Reproduced |
-| AUD-UI-013 | P2 | Responsive header | Non-wrapping header badges/actions are clipped on narrow screens and masked by page overflow. | Pending: wrap/reachability rules at 320px. | 320px all-badges static/VM layout checks | Confirmed |
+| AUD-UI-009 | P2 | Match-start controls | Start hides panel/disables button without `finally`, leaving controls stuck on network failure. | Restore controls in `finally` and show a retryable error. | Reject/retry VM test; aborted `/api/room/start` retry succeeds | Fixed |
+| AUD-UI-010 | P1 | Chat delivery | POST ack plus direct/internal/Ably streams append the same message multiple times without event dedupe. | Server-issued stable delivery IDs plus client dedupe and a single acknowledgement path. | `TestChatMessagesHaveUniqueDeliveryIDs`; same event across ack/two streams yields one row | Fixed |
+| AUD-UI-011 | P1 | Chat UX/preferences | Auto-scroll always jumps, errors lose drafts, free text bypasses quick-only, and second IIFE references out-of-scope helpers. | Conditional scroll, draft restore, quick-only before send, shared facade use, muted filtering, and safe storage. | Scroll/rate-limit/quick-only/persistence VM tests; live XSS and toast checks | Fixed |
+| AUD-UI-012 | P2 | Coach initialization | Eager `wireCoach` plus page `start()` binds duplicate handlers and requests. | Idempotent once-only binding. | Single request after repeated starts | Fixed |
+| AUD-UI-013 | P2 | Responsive header | Non-wrapping header badges/actions are clipped on narrow screens and masked by page overflow. | Wrap/reachability rules at 320px. | 320px all-badges static/VM layout checks | Fixed |
+| AUD-UI-014 | P1 | Tournament creation | Shared `timeControl()` read play-page `#timeControl` unconditionally, so creating an arena on `/tournaments` threw and the form never submitted. | Null-safe lookup with a `3+0` fallback. | Live arena creation (`g9vhqe`, `kb6mys`) with zero console errors | Fixed |
+| AUD-UI-015 | P1 | Page API wrappers | Lessons, articles, studio, leaderboard, and two shared IIFEs wrapped `GS.api` as `p=>GS.api(p)`, silently dropping every request body and turning POSTs into bodyless GET/404s. | Forward `(path, body, opts)` through every wrapper. | Live lesson steps/hint, article publish, studio FEN import, and leaderboard requests | Fixed |
+| AUD-UI-016 | P1 | Articles moderation | Moderation markup existed but was never given a visible panel or included in `show()`, making the moderation queue unreachable. | Added `#articleModeration` panel and routing. | Live moderation view, comment submit/approve cycle | Fixed |
+| AUD-UI-017 | P2 | Studio PGN tree | Client read `SAN/Variations/NodeID` while the API emits `san/variations/nodeId`, so imported trees rendered empty; highlight used `data-square` instead of `data-sq`. | Normalize tree casing, select `data-sq`, and style `.board .sq.highlight`. | Live PGN import (6 moves), node selection, arrow and highlight rendering | Fixed |
+| AUD-UI-018 | P1 | Editor games | `/api/editor/start-from-fen` created a game without an owner, so every move returned 403 `game owner credential required`; editor page also lacked promotion/draw modals. | Bind the game to a validated account/guest credential and add promotion/draw markup to the editor. | `TestEditorStartFromFENBindsOwnerForMoves`; live `a7–a8=Q` promotion and check | Fixed |
+| AUD-UI-019 | P3 | Board accessibility | Empty squares were labelled `<square> black piece`, misdescribing occupancy to screen readers. | Render `<square> empty` for unoccupied squares. | `make js-smoke`; static audit | Fixed |
+| AUD-UI-020 | P1 | Public lobby | Lobby/spectate logic and backend existed, but `index.html` had no lobby container, so the Watch button was unreachable; anonymous access also correctly fails closed. | Added the lobby panel, refresh control, and initial load on the play page. | Live public room listing, Watch/Join, authenticated spectator view | Fixed |
+| AUD-UI-021 | P1 | Online move history | `handleRoomState` assigned `state=rs.game` before `applyState`, so the move-count comparison always saw no change and spectator/player history stayed stale. | Call `applyState` with the previous state still installed. | Live host/guest/spectator history after two plies | Fixed |
 
 ## Verification boundary
 
-The final gate results and any environment limitations are recorded here after
-all fixes. A green pre-existing test alone is not treated as proof that its
-untested edge case is correct.
+Final gate results (2026-12-04):
+
+| Command | Result |
+|---|---|
+| `go test -count=1 ./...` | PASS — all 8 packages |
+| `go vet ./...` | PASS — no diagnostics |
+| `CGO_ENABLED=0 go build ./...` | PASS |
+| `make js-check js-smoke static-audit` | PASS — all JavaScript and static gates |
+| `go test -race ./...` | UNAVAILABLE — after installing `libc6-dev` the race runtime links, but ThreadSanitizer aborts with `unsupported VMA range. Found 39 - Supported 48`; the host kernel's 39-bit address space cannot run TSan. No race result is claimed. |
+
+Real-browser verification used an isolated server on `127.0.0.1:8100` with a
+temporary data directory. All 14 HTML routes were swept at 1280×800 and
+390×844 with per-page console/network buffer resets: zero console errors, zero
+4xx/5xx responses, and no horizontal overflow. Interaction checks covered lobby
+create/join/start/spectate, bidirectional online moves with live history for
+host/guest/spectator, AI difficulty levels through 10, promotion from both the
+play and editor pages, drag/tap moves, annotations, chat moderation, lessons,
+articles, studio PGN trees/arrows/highlights, puzzles, endgames, tournaments,
+account/settings persistence, and archive analysis. The test server, browser
+sessions, and temporary audit directory were removed after verification.
+
+A green pre-existing test alone is not treated as proof that its untested edge
+case is correct.
