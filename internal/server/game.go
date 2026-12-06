@@ -23,6 +23,7 @@ type Settings struct {
 	DelayType        string // fischer (default) | bronstein
 	Side             string
 	Difficulty       string
+	Persona          string
 	FEN              string
 	Variant          string
 }
@@ -199,6 +200,9 @@ func resolveTimeSettings(s Settings) Settings {
 
 func newGame(id string, s Settings) *Game {
 	s = resolveTimeSettings(s)
+	if s.Persona == "" {
+		s.Persona = ai.PersonaBalanced
+	}
 	pos := positionFromSettings(s)
 	player := chess.White
 	switch s.Side {
@@ -218,7 +222,7 @@ func newGame(id string, s Settings) *Game {
 		hashes:         map[uint64]int{pos.Hash: 1},
 		clock:          newClockWithDelay(s.BaseSeconds, s.IncrementSeconds, s.DelaySeconds, s.DelayType),
 		playerColor:    player,
-		level:          ai.GetLevel(s.Difficulty),
+		level:          engineProfile(s.Difficulty, s.Persona, id),
 		evalCache:      make(map[uint64]ai.Evaluation),
 		LastActivityAt: now,
 		createdAt:      now,
@@ -285,6 +289,9 @@ func (g *Game) reset(s Settings) {
 	}
 	if s.Difficulty == "" {
 		s.Difficulty = g.Settings.Difficulty
+	}
+	if s.Persona == "" {
+		s.Persona = g.Settings.Persona
 	}
 	if s.Side == "" {
 		s.Side = g.Settings.Side
@@ -538,7 +545,7 @@ func (g *Game) maybeStartAI() {
 	for hash, count := range g.hashes {
 		history[hash] = count
 	}
-	if bookAllowed(level, len(g.san)) {
+	if g.Settings.Persona != ai.PersonaHumanClub && bookAllowed(level, len(g.san)) {
 		if mv, info, ok := ai.OpeningMove(posCopy, len(g.san)); ok {
 			if valid, legal := legalAIMove(&posCopy, mv); legal {
 				g.opening = info
@@ -568,9 +575,36 @@ func (g *Game) maybeStartAI() {
 		// Unlimited/casual games have no authoritative remaining time.
 		budget = level.TimeBudget
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), budget+time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	g.aiCancel = cancel
+	delay := time.Duration(0)
+	if g.Settings.Persona == ai.PersonaHumanClub {
+		remaining := g.clock.Remaining[ci]
+		if !g.clock.Running || g.clock.Base == 0 {
+			remaining = 2 * time.Second
+		}
+		seed := uint64(personaSeed(g.ID)) + uint64(len(g.san)+1)*0x9e3779b1
+		delay = ai.HumanClubDelay(seed, remaining)
+	}
 	go func() {
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+		}
+		// Delay and search are separately bounded by fractions of the engine
+		// clock. Recheck identity and flag fall before spending search effort.
+		g.mu.Lock()
+		g.syncClock(time.Now())
+		stale := g.result.Over || g.gen != gen || g.pos.Hash != posCopy.Hash
+		g.mu.Unlock()
+		if stale || ctx.Err() != nil {
+			return
+		}
 		deadline := time.Now().Add(budget)
 		res := ai.SearchDetailedWithHistory(posCopy, level, deadline, ctx.Done(), history)
 		g.mu.Lock()
@@ -578,7 +612,7 @@ func (g *Game) maybeStartAI() {
 		// Cancellation only suppresses the move when a newer game/search owns
 		// this slot. A deadline cancellation still plays the best move found so
 		// far (or a legal fallback), so the bot never drops its turn.
-		if g.result.Over || g.gen != gen {
+		if g.result.Over || g.gen != gen || g.pos.Hash != posCopy.Hash {
 			return
 		}
 		eval := ai.FromScore(res.Score, posCopy.STM)
@@ -665,6 +699,10 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 		BlackChecks:  g.pos.BlackChecks,
 		Turn:         colorName(g.pos.STM),
 		PlayerColor:  colorName(viewer),
+		Difficulty:   g.Settings.Difficulty,
+		TimeControl:  g.Settings.TimeControl,
+		Persona:      g.Settings.Persona,
+		PersonaName:  personaName(g.Settings.Persona),
 		InCheck:      chess.InCheck(&g.pos),
 		Moves:        append([]string(nil), g.san...),
 		BerserkWhite: g.berserkWhite,
@@ -775,27 +813,41 @@ func (g *Game) pgnLocked() string {
 		blackFirst = pos.STM == chess.Black
 	}
 	variant := g.pos.Variant
+	standard := chess.NewGame()
 	fen := ""
-	if variant == string(chess.VariantChess960) {
+	if variant == string(chess.VariantChess960) || g.initialFEN != standard.FEN() {
 		fen = g.initialFEN
 	}
-	eco := g.opening.Code
-	if eco == "" {
-		if found, ok := ai.LookupOpening(g.initialFEN); ok {
-			eco = found.Code
+	opening := g.opening
+	if found, ok := ai.LookupOpening(g.pos.FEN()); ok {
+		opening = found
+	} else if opening.Code == "" {
+		if found, foundInitial := ai.LookupOpening(g.initialFEN); foundInitial {
+			opening = found
 		}
 	}
+	date := g.createdAt
+	if date.IsZero() {
+		date = time.Now()
+	}
+	termination := ""
+	if g.result.Over {
+		termination = g.result.Reason
+	}
 	return chess.ExportPGN(chess.PGNInfo{
-		Date:       time.Now().Format("2006.01.02"),
-		White:      white,
-		Black:      black,
-		Result:     chess.ResultString(g.result),
-		Moves:      g.san,
-		StartMove:  start,
-		StartBlack: blackFirst,
-		Variant:    variant,
-		FEN:        fen,
-		ECO:        eco,
+		Date:        date.Format("2006.01.02"),
+		White:       white,
+		Black:       black,
+		Result:      chess.ResultString(g.result),
+		Moves:       g.san,
+		StartMove:   start,
+		StartBlack:  blackFirst,
+		Variant:     variant,
+		FEN:         fen,
+		ECO:         opening.Code,
+		Opening:     opening.Name,
+		Termination: termination,
+		TimeControl: g.Settings.TimeControl,
 	})
 }
 

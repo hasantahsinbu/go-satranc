@@ -34,6 +34,9 @@ type Manager struct {
 	metrics   *Metrics
 	rush      *RushService
 	rematch   *RematchService
+	reviewsMu sync.Mutex
+	reviews   map[string]*reviewJob
+	reviewsWG sync.WaitGroup
 }
 
 func NewManager() *Manager {
@@ -60,6 +63,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		ablyKey:   ablyKey,
 		match:     NewMatchmakingService(),
 		metrics:   NewMetrics(),
+		reviews:   make(map[string]*reviewJob),
 	}
 	m.rush = NewRushService(m)
 	m.rooms = NewRoomManager(t)
@@ -250,6 +254,9 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 	if created.IsZero() {
 		created = now
 	}
+	if snap.Settings.Persona == "" {
+		snap.Settings.Persona = ai.PersonaBalanced
+	}
 	clock := snap.Clock
 	clock.LastTick = now
 	clock.Active = pos.STM
@@ -257,7 +264,7 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 	g := &Game{
 		ID: rec.ID, Settings: snap.Settings, pos: pos, initialFEN: initial.FEN(),
 		history: history, undos: undos, san: sans, hashes: hashes,
-		clock: clock, playerColor: snap.PlayerColor, level: ai.GetLevel(snap.Settings.Difficulty),
+		clock: clock, playerColor: snap.PlayerColor, level: engineProfile(snap.Settings.Difficulty, snap.Settings.Persona, rec.ID),
 		evalCache: make(map[uint64]ai.Evaluation), result: snap.Result,
 		claimableReason: snap.ClaimableReason, createdAt: created,
 		ownerID: snap.OwnerID, whiteID: snap.WhiteID, blackID: snap.BlackID, multiplayer: snap.Multiplayer,
@@ -386,6 +393,14 @@ func (m *Manager) Arenas() *ArenaManager { return m.arenas }
 // before shutdown. The generation check in the callbacks already suppresses
 // stale results; cancelling also releases the goroutines promptly.
 func (m *Manager) CancelAISearches() {
+	m.reviewsMu.Lock()
+	for _, job := range m.reviews {
+		if job != nil && job.cancel != nil {
+			job.cancel()
+		}
+	}
+	m.reviewsMu.Unlock()
+	m.reviewsWG.Wait()
 	m.mu.RLock()
 	games := make([]*Game, 0, len(m.games))
 	for _, g := range m.games {

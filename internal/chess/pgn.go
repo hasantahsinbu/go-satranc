@@ -112,12 +112,33 @@ func pgnStartPosition(variant string) (Position, error) {
 	}
 }
 
+func unescapePGNTag(value string) string {
+	var out strings.Builder
+	escaped := false
+	for _, r := range value {
+		if escaped {
+			out.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if r == '\\' {
+			escaped = true
+			continue
+		}
+		out.WriteRune(r)
+	}
+	if escaped {
+		out.WriteByte('\\')
+	}
+	return out.String()
+}
+
 // ParsePGN parses tags and main-line SAN moves. Variations and comments are
 // tolerated but skipped; the returned SANs reflect the replayed main line.
 func ParsePGN(pgn string) (PGNGame, error) {
 	game := PGNGame{Tags: make(map[string]string), Moves: []Move{}, SANs: []string{}, Annotations: retainPGNAnnotations(pgn)}
 	for _, match := range pgnTagRE.FindAllStringSubmatch(pgn, -1) {
-		value := strings.ReplaceAll(match[2], `\"`, `"`)
+		value := unescapePGNTag(match[2])
 		game.Tags[match[1]] = value
 	}
 	game.Variant = game.Tags["Variant"]

@@ -598,6 +598,47 @@ func moveGivesCheckFast(p *chess.Position, m chess.Move) bool {
 	return check
 }
 
+// personaEvaluationAdjustment is White-relative until the final sign flip.
+// All terms reuse the same bounded structure/activity/attack scans as the base
+// evaluator; no persona can introduce an unbounded search or a global weight.
+func personaEvaluationAdjustment(p *chess.Position, cfg Profile) int {
+	w := cfg.Weights
+	if w.ActivityBonus == 0 && w.StructureBonus == 0 && w.SpaceBonus == 0 && w.KingPressureBonus == 0 {
+		return 0
+	}
+	whiteAdjustment := 0
+	for _, c := range []chess.Color{chess.White, chess.Black} {
+		sign := 1
+		if c == chess.Black {
+			sign = -1
+		}
+		pMg, pEg := pawnStructure(p, c)
+		aMg, aEg := pieceActivity(p, c, true)
+		structure := (pMg*3 + pEg) / 4
+		activity := (aMg*3 + aEg) / 4
+		space := 0
+		for _, centre := range []chess.Square{square(3, 3), square(4, 3), square(3, 4), square(4, 4)} {
+			space += min(4, countAttacks(p, centre, c)) * 4
+		}
+		pressure := 0
+		enemyKing := p.KingSq[colorIndex(c.Opponent())]
+		if validSq(enemyKing) {
+			pressure = min(12, countAttacks(p, enemyKing, c)) * 6
+			for _, step := range kingSteps {
+				if validSq(enemyKing + step) {
+					pressure += min(6, countAttacks(p, enemyKing+step, c)) * 2
+				}
+			}
+		}
+		whiteAdjustment += sign * (structure*w.StructureBonus + activity*w.ActivityBonus +
+			space*w.SpaceBonus + pressure*w.KingPressureBonus) / 100
+	}
+	if p.STM == chess.Black {
+		return -whiteAdjustment
+	}
+	return whiteAdjustment
+}
+
 // evaluateForSearch is the leaf evaluation used by the search. It folds in
 // variant-specific terms so profiles and callers share the same scoring.
 func evaluateForSearch(p *chess.Position, cfg Profile) int {
@@ -606,7 +647,7 @@ func evaluateForSearch(p *chess.Position, cfg Profile) int {
 		if cfg.Weights.TempoBonus != 0 {
 			score += cfg.Weights.TempoBonus
 		}
-		return score
+		return score + personaEvaluationAdjustment(p, cfg)
 	}
 	score := evaluate(p, true)
 	if p.IsKOTH() {
@@ -626,7 +667,7 @@ func evaluateForSearch(p *chess.Position, cfg Profile) int {
 	if cfg.Weights.TempoBonus != 0 {
 		score += cfg.Weights.TempoBonus
 	}
-	return score
+	return score + personaEvaluationAdjustment(p, cfg)
 }
 
 // evaluateWithVariant applies variant-specific scoring on top of the standard

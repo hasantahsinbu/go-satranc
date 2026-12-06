@@ -78,19 +78,22 @@ func MoveToSAN(p *Position, m Move) string {
 
 // PGNInfo holds the metadata needed to export a PGN movetext.
 type PGNInfo struct {
-	Event      string
-	Site       string
-	Date       string
-	Round      string
-	White      string
-	Black      string
-	Result     string
-	Moves      []string
-	StartMove  int
-	StartBlack bool
-	Variant    string // non-empty for chess960 / threecheck
-	FEN        string // starting FEN (Shredder-FEN for chess960)
-	ECO        string // opening code
+	Event       string
+	Site        string
+	Date        string
+	Round       string
+	White       string
+	Black       string
+	Result      string
+	Moves       []string
+	StartMove   int
+	StartBlack  bool
+	Variant     string // non-empty for chess960 / threecheck
+	FEN         string // starting FEN (Shredder-FEN for chess960)
+	ECO         string // opening code
+	Opening     string
+	Termination string
+	TimeControl string
 	// Annotations are additive, keyed by ply. Export writes them back into
 	// the movetext so the saved PGN keeps comments, NAGs and highlights.
 	Annotations map[string]PGNAnnotation `json:"annotations,omitempty"`
@@ -100,7 +103,8 @@ type PGNInfo struct {
 func ExportPGN(info PGNInfo) string {
 	var b strings.Builder
 	write := func(k, v string) {
-		fmt.Fprintf(&b, "[%s \"%s\"]\n", k, strings.ReplaceAll(v, "\"", "\\\""))
+		v = strings.NewReplacer("\r", " ", "\n", " ", "\\", "\\\\", "\"", "\\\"").Replace(v)
+		fmt.Fprintf(&b, "[%s \"%s\"]\n", k, v)
 	}
 	event := info.Event
 	if event == "" {
@@ -128,11 +132,20 @@ func ExportPGN(info PGNInfo) string {
 	if info.ECO != "" {
 		write("ECO", info.ECO)
 	}
+	if info.Opening != "" {
+		write("Opening", info.Opening)
+	}
 	if info.Variant != "" && info.Variant != string(VariantStandard) {
 		write("Variant", info.Variant)
-		if info.FEN != "" {
-			write("FEN", info.FEN)
-		}
+	}
+	if info.FEN != "" {
+		write("FEN", info.FEN)
+	}
+	if info.TimeControl != "" {
+		write("TimeControl", info.TimeControl)
+	}
+	if info.Termination != "" {
+		write("Termination", info.Termination)
 	}
 	b.WriteByte('\n')
 
@@ -173,6 +186,13 @@ func ExportPGN(info PGNInfo) string {
 			b.WriteByte(' ')
 		}
 	}
+	result := info.Result
+	switch result {
+	case "1-0", "0-1", "1/2-1/2", "*":
+	default:
+		result = "*"
+	}
+	b.WriteString(result)
 	b.WriteString("\n")
 	return b.String()
 }

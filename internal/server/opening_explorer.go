@@ -22,16 +22,15 @@ type OpeningMoveStats struct {
 	White int    `json:"white"`
 	Draw  int    `json:"draw"`
 	Black int    `json:"black"`
-	// Continuations are traced to real archived game records; no invented
-	// line or ECO code is ever published (V30-16).
+	// Continuations expose aggregate reference counts only. Private game IDs
+	// are never serialized by this public endpoint.
 	Continuations []ContinuationStats `json:"continuations,omitempty"`
 }
 
 type ContinuationStats struct {
-	UCI     string   `json:"uci"`
-	SAN     string   `json:"san"`
-	Games   int      `json:"games"`
-	GameIDs []string `json:"gameIds,omitempty"`
+	UCI   string `json:"uci"`
+	SAN   string `json:"san"`
+	Games int    `json:"games"`
 }
 
 // OpeningExplorerResponse is the opening explorer payload.
@@ -153,16 +152,13 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 					for i := range s.Continuations {
 						if s.Continuations[i].UCI == contUCI {
 							s.Continuations[i].Games++
-							if len(s.Continuations[i].GameIDs) < 16 {
-								s.Continuations[i].GameIDs = append(s.Continuations[i].GameIDs, rec.ID)
-							}
 							found = true
 							break
 						}
 					}
 					if !found {
 						s.Continuations = append(s.Continuations, ContinuationStats{
-							UCI: contUCI, Games: 1, GameIDs: []string{rec.ID},
+							UCI: contUCI, Games: 1,
 						})
 					}
 				}
@@ -184,9 +180,18 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	}
 	for _, s := range out {
 		sort.Slice(s.Continuations, func(i, j int) bool {
-			return s.Continuations[i].Games > s.Continuations[j].Games
+			if s.Continuations[i].Games != s.Continuations[j].Games {
+				return s.Continuations[i].Games > s.Continuations[j].Games
+			}
+			return s.Continuations[i].UCI < s.Continuations[j].UCI
 		})
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Games != out[j].Games {
+			return out[i].Games > out[j].Games
+		}
+		return out[i].UCI < out[j].UCI
+	})
 	sample := 0
 	for _, s := range out {
 		sample += s.Games

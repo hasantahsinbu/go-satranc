@@ -25,6 +25,7 @@
   let clockRef={white:180000,black:180000,active:'w',t:performance.now(),frozen:true};
   let clockTimer=null, lastLowSecond=-1;
   let lastSoundMoves=0, lastStatus='playing', pendingPromo=null, toastTimer=null, audioCtx=null;
+  let audioMaster=null, audioUnlocked=false;
   let dragState=null, suppressClick=false, moveInFlight=false, annotationCompletedAt=0;
 
   // Review & multiplayer session state.
@@ -41,10 +42,12 @@
     badge.title=user?('Hesap: '+user.username):'Giriş Yap';
   }
   function setAccountState(user,ratings){
+    config.registered=!!user;
     accountState={user:user||null,ratings:Array.isArray(ratings)?ratings.slice():[]};
     updateAccountBadge(accountState.user);
   }
   function clearAccountState(){
+    config.registered=false;
     accountState={user:null,ratings:[]};
     if(window.GS){ window.GS.user=null; window.GS.session=null; }
     updateAccountBadge(null);
@@ -328,7 +331,14 @@
     return {timeControl:id,baseSeconds:baseSeconds,incrementSeconds:incrementSeconds};
   }
   function settings(){
-    return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,variant:$('variant')?$('variant').value:'standard'});
+    return Object.assign(timeControl(),{side:$('side').value,difficulty:$('difficulty').value,
+      persona:$('persona')?$('persona').value:'balanced',variant:$('variant')?$('variant').value:'standard'});
+  }
+  const personaControl=$('persona');
+  if(personaControl){
+    const savedPersona=safeStorageGet('satranc-persona');
+    if(savedPersona&&Array.from(personaControl.options).some(o=>o.value===savedPersona)) personaControl.value=savedPersona;
+    personaControl.addEventListener('change',()=>safeStorageSet('satranc-persona',personaControl.value));
   }
    async function api(path,body,opts){
       const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
@@ -361,11 +371,11 @@
     finally{ inFlight.delete(el); el.disabled=false; el.removeAttribute('aria-busy'); }
   }
   function renderOpeningBadge(sv){
-    const badge=$('openingBadge');
+    if(window.GSOpenings&&window.GSOpenings.renderBadge){ window.GSOpenings.renderBadge(sv); return; }
+    const badge=$('openingBadge'); if(!badge) return;
     const code=sv&&sv.ecoCode||'', name=sv&&sv.openingName||'';
-    if(!code&&!name){ badge.hidden=true; return; }
-    badge.textContent=(code?code+' • ':'')+name;
-    badge.hidden=false;
+    badge.textContent=code||name?((code?code+' • ':'')+name):'ECO · Kitap dışı';
+    badge.hidden=!sv;
   }
   function renderCheckPips(sv){
     const top=$('checkPipsTop'), bottom=$('checkPipsBottom');
@@ -426,11 +436,11 @@
   // Each pack combines a filtered noise transient with a resonant wooden,
   // metallic or synthetic body — no samples and no external dependencies.
   const SOUND_PACKS=[
-    {id:'classic',name:'Standard Wood',tones:[180,260],type:'triangle',noiseFreq:1500,noiseQ:0.8,noiseGain:.13,bodyGain:.16,decay:.14,tick:[520,.04]},
+    {id:'classic',name:'Wood',tones:[180,260],type:'triangle',noiseFreq:1500,noiseQ:0.8,noiseGain:.13,bodyGain:.16,decay:.14,tick:[520,.04]},
     {id:'clack',name:'Tournament Clack',tones:[140,210,310],type:'square',noiseFreq:2600,noiseQ:1.3,noiseGain:.18,bodyGain:.20,decay:.11,tick:[620,.035]},
     {id:'marble',name:'Marble & Stone',tones:[900,1350],type:'sine',noiseFreq:5200,noiseQ:2.4,noiseGain:.14,bodyGain:.12,decay:.09,tick:[1400,.03]},
-    {id:'felt',name:'Soft Felt',tones:[110,165],type:'sine',noiseFreq:700,noiseQ:0.5,noiseGain:.06,bodyGain:.08,decay:.18,tick:[330,.05]},
-    {id:'mech',name:'Mechanical Switch',tones:[420,640],type:'square',noiseFreq:3400,noiseQ:3.2,noiseGain:.12,bodyGain:.09,decay:.045,tick:[900,.025]},
+    {id:'felt',name:'Minimal',tones:[110,165],type:'sine',noiseFreq:700,noiseQ:0.5,noiseGain:.06,bodyGain:.08,decay:.18,tick:[330,.05]},
+    {id:'mech',name:'Mechanical',tones:[420,640],type:'square',noiseFreq:3400,noiseQ:3.2,noiseGain:.12,bodyGain:.09,decay:.045,tick:[900,.025]},
     {id:'arcade',name:'Retro 8-Bit Arcade',tones:[660,880],type:'square',noiseFreq:1800,noiseQ:1.0,noiseGain:.05,bodyGain:.13,decay:.10,tick:[1200,.04]},
     {id:'silent',name:'Silent',tones:[],type:'sine',noiseFreq:0,noiseQ:0,noiseGain:0,bodyGain:0,decay:0,tick:[0,0]}
   ];
@@ -541,7 +551,7 @@
 
   function defaultAppearance(){
     return {boardPreset:'classic',boardLight:BOARD_PRESETS.classic.light,boardDark:BOARD_PRESETS.classic.dark,
-            boardTexture:null,pieceSet:'staunton',customPieces:{},soundPreset:'classic',muted:false,
+            boardTexture:null,pieceSet:'staunton',customPieces:{},soundPreset:'classic',muted:false,masterVolume:70,
              customSounds:{},bgPreset:'deep',bgColor:'#0e1015',bgImage:null,darkness:55,haptics:false};
   }
   let appearance=defaultAppearance();
@@ -661,6 +671,8 @@
     appearance.customPieces=appearance.customPieces||{};
     appearance.customSounds=appearance.customSounds||{};
     if(appearance.pieceSet==='classic') appearance.pieceSet='staunton';
+    appearance.masterVolume=Math.max(0,Math.min(100,Number(appearance.masterVolume)||0));
+    if(!SOUND_PACKS.some(p=>p.id===appearance.soundPreset)) appearance.soundPreset='classic';
   }
   let fallbackLoadedAppearance=false;
   async function migrateFallback(){
@@ -825,6 +837,9 @@
     const el_boardDark=$('boardDark'); if(el_boardDark) el_boardDark.value=appearance.boardDark;
     const el_bgColor=$('bgColor'); if(el_bgColor) el_bgColor.value=/^#[0-9a-f]{6}$/i.test(appearance.bgColor)?appearance.bgColor:'#0e1015';
     const el_muteSound=$('muteSound'); if(el_muteSound) el_muteSound.checked=!!appearance.muted;
+    const el_masterVolume=$('masterVolume'); if(el_masterVolume) el_masterVolume.value=appearance.masterVolume;
+    const el_masterVolumeValue=$('masterVolumeValue'); if(el_masterVolumeValue) el_masterVolumeValue.textContent=appearance.masterVolume+'%';
+    syncAudioGain();
     if($('hapticsToggle')) $('hapticsToggle').checked=!!appearance.haptics;
     const el_darkness=$('darkness'); if(el_darkness) el_darkness.value=appearance.darkness;
     const el_darknessValue=$('darknessValue'); if(el_darknessValue) el_darknessValue.textContent=appearance.darkness+'%';
@@ -956,18 +971,31 @@
     toast(slot.label+' sound uploaded');
   }
 
+  function syncAudioGain(){
+    if(!audioMaster||!audioCtx) return;
+    const volume=appearance.muted?0:Math.max(0,Math.min(1,(Number(appearance.masterVolume)||0)/100));
+    try{ audioMaster.gain.setTargetAtTime(volume,audioCtx.currentTime,.008); }catch(e){ try{audioMaster.gain.value=volume;}catch(err){} }
+  }
   function getAudio(){
-    const Ctor=window.AudioContext||window.webkitAudioContext;
-    if(!Ctor) return null;
-    if(!audioCtx) audioCtx=new Ctor();
+    if(!audioUnlocked||!audioCtx) return null;
     if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
     return audioCtx;
   }
-  // Mobile browsers require a gesture before audio can play; resume on the
-  // first interaction so opponent moves are not silently dropped.
-  ['pointerdown','keydown'].forEach(evt=>document.addEventListener(evt,()=>{
+  function unlockAudio(){
+    // This function is called only from trusted pointer/keyboard/preview
+    // gestures. SSE, reconnects and engine callbacks can never create audio.
+    if(!audioUnlocked){
+      const Ctor=window.AudioContext||window.webkitAudioContext;
+      if(!Ctor) return null;
+      try{
+        audioCtx=new Ctor(); audioMaster=audioCtx.createGain(); audioMaster.connect(audioCtx.destination);
+        audioUnlocked=true; syncAudioGain();
+      }catch(e){ audioCtx=null; audioMaster=null; return null; }
+    }
     if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
-  },{once:true}));
+    syncAudioGain(); return audioCtx;
+  }
+  ['pointerdown','keydown'].forEach(evt=>document.addEventListener(evt,unlockAudio,{once:true}));
   function noiseBurst(ctx,t,dur,freq,q,gain){
     const len=Math.max(1,Math.floor(ctx.sampleRate*dur));
     const buffer=ctx.createBuffer(1,len,ctx.sampleRate);
@@ -979,7 +1007,8 @@
     const g=ctx.createGain();
     g.gain.setValueAtTime(gain,t);
     g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-    src.connect(filter).connect(g).connect(ctx.destination);
+    src.connect(filter).connect(g).connect(audioMaster);
+    src.onended=()=>{ try{src.disconnect();filter.disconnect();g.disconnect();}catch(e){} };
     src.start(t); src.stop(t+dur);
   }
   function synthWith(pack,kind,when){
@@ -987,7 +1016,7 @@
     const ctx=getAudio();
     if(!ctx) return;
     const t=when||ctx.currentTime;
-    const variations={move:1,capture:1.35,check:1.7,castle:1.15,promote:1.5,end:.8,notify:1.9,start:1.25,explode:2.2};
+    const variations={move:1,capture:1.35,check:1.7,castle:1.15,promote:1.5,end:.8,notify:1.9,start:1.25,explode:2.2,illegal:.55};
     if(kind==='tick'){
       const freq=(pack.tick&&pack.tick[0])||450;
       const o=ctx.createOscillator(),g=ctx.createGain();
@@ -995,7 +1024,7 @@
       g.gain.setValueAtTime(0.0001,t);
       g.gain.exponentialRampToValueAtTime(0.045,t+0.004);
       g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
-      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+0.06);
+      o.connect(g).connect(audioMaster); o.onended=()=>{try{o.disconnect();g.disconnect();}catch(e){}}; o.start(t); o.stop(t+0.06);
       return;
     }
     if(kind==='explode'){
@@ -1007,7 +1036,7 @@
       o.frequency.exponentialRampToValueAtTime(38,t+0.3);
       g.gain.setValueAtTime(0.28,t);
       g.gain.exponentialRampToValueAtTime(0.0001,t+0.34);
-      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+0.36);
+      o.connect(g).connect(audioMaster); o.onended=()=>{try{o.disconnect();g.disconnect();}catch(e){}}; o.start(t); o.stop(t+0.36);
       return;
     }
     if(kind==='start'){
@@ -1017,7 +1046,7 @@
         g.gain.setValueAtTime(0.0001,t+i*0.07);
         g.gain.exponentialRampToValueAtTime(0.07,t+i*0.07+0.01);
         g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.07+0.22);
-        o.connect(g).connect(ctx.destination); o.start(t+i*0.07); o.stop(t+i*0.07+0.24);
+        o.connect(g).connect(audioMaster); o.onended=()=>{try{o.disconnect();g.disconnect();}catch(e){}}; o.start(t+i*0.07); o.stop(t+i*0.07+0.24);
       });
       return;
     }
@@ -1033,7 +1062,8 @@
       g.gain.setValueAtTime(0.0001,t);
       g.gain.exponentialRampToValueAtTime(pack.bodyGain*(i===0?1:0.55),t+0.008);
       g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-      o.connect(lp).connect(g).connect(ctx.destination);
+      o.connect(lp).connect(g).connect(audioMaster);
+      o.onended=()=>{try{o.disconnect();lp.disconnect();g.disconnect();}catch(e){}};
       o.start(t); o.stop(t+dur+0.02);
     });
   }
@@ -1042,6 +1072,7 @@
     try{ synthWith(packById(appearance.soundPreset),kind,undefined); }catch(e){}
   }
   function playPreview(id){
+    unlockAudio();
     if(appearance.muted) return;
     try{ synthWith(packById(id),'move',undefined); }catch(e){}
   }
@@ -1064,14 +1095,17 @@
   }
   function playMoveSound(san,inCheck,variant){
     let kind='move';
-    if(san.includes('O-O')) kind='castle';
-    else if(san.includes('=')) kind='promote';
+    if(san.includes('=')) kind='promote';
+    else if(san.includes('O-O')) kind='castle';
     else if(san.includes('x')) kind='capture';
-    if(inCheck&&kind==='move') kind='check';
+    else if(inCheck) kind='check';
+    // Promotion/castling retain their identity; check is a quiet layered cue
+    // for combinations instead of being silently discarded.
     sound(kind);
+    if(inCheck&&kind!=='check') setTimeout(()=>sound('check'),45);
     if(variant==='atomic'&&san.includes('x')) setTimeout(()=>sound('explode'),35);
     if(kind==='capture') haptic([30]);
-    else if(kind==='check') haptic([15,10,15]);
+    else if(inCheck) haptic([15,10,15]);
   }
 
   let modalFocusReturn=null;
@@ -1393,9 +1427,11 @@
   function recomputeBadges(){
     for(let i=1;i<reviewSnapshots.length;i++){
       const snap=reviewSnapshots[i];
+      if(snap.serverBadge) continue;
       snap.badge=classifySwing(reviewSnapshots[i-1].evaluation,snap.evaluation,i%2===1?'w':'b',snap);
     }
     renderHistory();
+    if(viewState&&reviewIndex>=0) setReviewIndex(reviewIndex);
   }
   function snapshotOf(s,ply){
     return {
@@ -1440,6 +1476,8 @@
     APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
     renderBoard(); renderCaptured(); renderHistory(); renderEval(viewState.evaluation);
     showReviewBestArrow(viewState,reviewIndex);
+    if(window.GSGameReview&&window.GSGameReview.onPly) window.GSGameReview.onPly(ply);
+    if(window.GSOpenings&&window.GSOpenings.onPlayPly) window.GSOpenings.onPlayPly(viewState);
   }
   const bestMoveCache=new Map();
   async function showReviewBestArrow(snap,index){
@@ -1467,17 +1505,15 @@
     APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
     $('reviewLabel').textContent='Move review';
     renderBoard(); renderCaptured(); renderHistory(); renderEval();
+    if(window.GSGameReview&&window.GSGameReview.onPly) window.GSGameReview.onPly(reviewSnapshots.length-1);
+    if(window.GSOpenings&&window.GSOpenings.onPlayPly) window.GSOpenings.onPlayPly(state);
   }
   async function copyPGN(){
-    let text=state&&state.pgn||'';
-    if(!text){
-      const white=mode==='online'?(seat==='guest'?'Guest (you)':'Host'):(state&&state.playerColor==='w'?'Human':'Engine');
-      const black=mode==='online'?(seat==='guest'?'Host':'Guest (you)'):(state&&state.playerColor==='w'?'Engine':'Human');
-      const result=state&&state.status==='white_won'?'1-0':state&&state.status==='black_won'?'0-1':'1/2-1/2';
-      text='[Event "Casual Game"]\n[White "'+white+'"]\n[Black "'+black+'"]\n[Result "'+result+'"]\n\n'+(state?state.moves.join(' '):'');
-    }
-    try{ await navigator.clipboard.writeText(text); toast('PGN copied'); }
-    catch(e){ toast('PGN copy unavailable'); }
+    if(window.GSSharing&&window.GSSharing.copyPGN) return window.GSSharing.copyPGN();
+    const text=state&&state.pgn||'';
+    if(!text){ toast('No PGN available'); return false; }
+    try{ await navigator.clipboard.writeText(text); toast('PGN copied'); return true; }
+    catch(e){ toast('PGN copy unavailable'); return false; }
   }
 
   // -------------------------------------------------------------------------
@@ -1722,15 +1758,17 @@
     const botActive=!clockRef.frozen&&clockRef.active===(topIsWhite?'b':'w');
     clockTop.classList.toggle('active',topActive); clockBottom.classList.toggle('active',botActive);
     clockTop.classList.toggle('low',!unlimited&&topMs<CONFIG.ui.lowClockMs); clockBottom.classList.toggle('low',!unlimited&&botMs<CONFIG.ui.lowClockMs);
-    if(!unlimited&&!clockRef.frozen&&state.status==='playing'){
-      const low=Math.min(topMs,botMs);
+    if(!unlimited&&!clockRef.frozen&&state.status==='playing'&&!appearance.muted){
+      const local=state.playerColor==='b'?'b':'w';
+      const activeLocal=clockRef.active===local;
+      const low=local==='w'?w:b;
       const sec=Math.ceil(low/1000);
-      if(low>0&&low<CONFIG.ui.lowClockMs&&sec!==lastLowSecond){
+      if(activeLocal&&low>0&&low<CONFIG.ui.lowClockMs&&sec!==lastLowSecond&&!document.hidden){
         lastLowSecond=sec;
         sound('tick');
         haptic([10]);
       }
-      if(low>=CONFIG.ui.lowClockMs) lastLowSecond=-1;
+      if(!activeLocal||low>=CONFIG.ui.lowClockMs) lastLowSecond=-1;
     }
   }
   function syncClockRef(){
@@ -1747,9 +1785,16 @@
   }
 
   function applyState(s){
+    const hadState=!!state;
     const prevMoves=state?state.moves.length:0;
     const movesChanged=!!(s&&s.moves.length!==prevMoves);
     state=s;
+    if(!hadState){
+      // A reconnect snapshot is synchronization, not a fresh game transition.
+      lastSoundMoves=state.moves.length;
+      if(state.status!=='playing') lastStatus=state.status;
+    }
+    if(state.moves.length<lastSoundMoves) lastSoundMoves=state.moves.length;
     if(state.moves.length===0&&state.status==='playing'&&state.fen&&
        String(state.fen).indexOf('optimistic:')!==0) gameInitialFen=state.fen;
     if(!reviewSnapshots.length) resetReview();
@@ -1762,6 +1807,8 @@
       }
     }
     syncClockRef(); setClockColorText();
+    const personaBadge=$('gamePersonaBadge');
+    if(personaBadge){ personaBadge.hidden=mode!=='ai'||!state.personaName; personaBadge.textContent=state.personaName?('Bot: '+state.personaName+' · Seviye '+state.difficulty):''; }
     if(viewState){
       if(movesChanged) renderHistory({newMove:movesChanged});
     } else {
@@ -1792,6 +1839,9 @@
     }
     lastStatus=state.status;
     if(prevMoves!==state.moves.length) selected=null;
+    if(window.GSGameReview&&window.GSGameReview.onState) window.GSGameReview.onState(state);
+    if(window.GSOpenings&&window.GSOpenings.onPlayState) window.GSOpenings.onPlayState(state,viewState);
+    if(window.GSSharing&&window.GSSharing.onState) window.GSSharing.onState(state);
     maybePlayPremove();
   }
 
@@ -1950,6 +2000,7 @@
       }
       if(!data.ok){
         rollbackOptimistic(optimistic);
+        sound('illegal');
         toast(data.error||'Illegal move');
         return false;
       }
@@ -1991,7 +2042,7 @@
   async function submitKeyboardMove(){
     const input=$('keyboardMoveInput'), status=$('keyboardMoveStatus');
     const move=resolveAlgebraicMove(input&&input.value);
-    if(!move){ if(status) status.textContent='Hamle belirsiz veya yasal değil'; return false; }
+    if(!move){ if(status) status.textContent='Hamle belirsiz veya yasal değil'; sound('illegal'); return false; }
     const ok=await sendMove(move.from,move.to,move.promotion||'');
     if(status) status.textContent=ok?'Hamle oynandı':'Hamle reddedildi';
     if(input&&ok) input.value='';
@@ -2978,6 +3029,7 @@
   }
 
   async function refreshLobby(){
+    if(!config.registered){ const host=$('lobbyList'); if(host) host.textContent='Herkese açık masaları görmek için giriş yapın'; return; }
     try{
       const d=await api('/api/rooms');
       const host=$('lobbyList');
@@ -3220,11 +3272,6 @@
   });
   on('createRoomBtn', 'click',createRoom);
   on('lobbyRefreshBtn', 'click',refreshLobby);
-  on('copyInvite', 'click',async()=>{
-    const url=$('inviteUrl').value;
-    try{ await navigator.clipboard.writeText(url); toast('Invite link copied'); }
-    catch(e){ $('inviteUrl').select(); toast('Select and copy the link'); }
-  });
   on('startMatchBtn', 'click',async()=>{
     const btn=$('startMatchBtn');
     btn.disabled=true; btn.setAttribute('aria-busy','true');
@@ -3313,24 +3360,9 @@
     selected=null; renderBoard();
   });
   on('flipPostBtn', 'click',flipBoard);
-  on('copyPgn', 'click',async()=>{
-    try{ await navigator.clipboard.writeText($('pgn').value); toast('PGN copied'); }
-    catch(e){ $('pgn').select(); toast('Select and copy'); }
-  });
+  on('copyPgn', 'click',()=>{ if(window.GSSharing) window.GSSharing.copyPGN(); else copyPGN(); });
   on('copyPgnPostBtn', 'click',copyPGN);
-  on('downloadPgnBtn', 'click',()=>{
-    const text=(state&&state.pgn)||$('pgn').value||'';
-    if(!text){ toast('No PGN available'); return; }
-    try{
-      const blob=new Blob([text],{type:'application/x-chess-pgn'});
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement('a');
-      a.href=url; a.download='go-satranc-'+(new Date().toISOString().slice(0,10))+'.pgn';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-      toast('PGN downloaded');
-    }catch(e){ toast('Download unavailable'); }
-  });
+  on('downloadPgnBtn', 'click',()=>{ if(window.GSSharing) window.GSSharing.downloadPGN(); });
 
 
   // Review, PGN, reactions and session controls.
@@ -3482,16 +3514,23 @@
     if(old) await removeAsset(old);
     appearance.boardTexture=key; scheduleSave(); applyTheme();
   });
-  on('muteSound', 'change',()=>{ appearance.muted=$('muteSound').checked; scheduleSave(); applyTheme(); syncSoundToggle(); });
+  on('muteSound', 'change',()=>{ appearance.muted=$('muteSound').checked; lastLowSecond=-1; syncAudioGain(); scheduleSave(); applyTheme(); syncSoundToggle(); });
+  on('masterVolume','input',()=>{
+    appearance.masterVolume=Math.max(0,Math.min(100,parseInt($('masterVolume').value,10)||0));
+    const out=$('masterVolumeValue'); if(out) out.textContent=appearance.masterVolume+'%';
+    syncAudioGain(); scheduleSave();
+  });
   function syncSoundToggle(){
     const b=$('soundToggleBtn'); if(!b) return;
-    b.textContent=appearance.muted?'Sound: Off':'Sound: On';
-    b.setAttribute('aria-pressed',String(!appearance.muted));
+    const supported=!!(window.AudioContext||window.webkitAudioContext);
+    b.textContent=!supported?'Ses: Desteklenmiyor':(appearance.muted?'Sound: Off':'Sound: On');
+    b.title=!supported?'Bu tarayıcı Web Audio desteklemiyor':'Toggle sound';
+    b.setAttribute('aria-pressed',String(supported&&!appearance.muted));
   }
   if($('soundToggleBtn')) on('soundToggleBtn', 'click',()=>{
     appearance.muted=!appearance.muted;
     const el_muteSound=$('muteSound'); if(el_muteSound) el_muteSound.checked=!!appearance.muted;
-    syncSoundToggle(); scheduleSave();
+    syncSoundToggle(); syncAudioGain(); scheduleSave();
     if(!appearance.muted) sound('start');
     toast(appearance.muted?'Sound muted':'Sound on');
   });
@@ -3579,6 +3618,7 @@
   },CONFIG.timers.pollRoom,['play'],()=>mode==='online'&&!!roomId);
 
   async function initPlayPage(){
+    await applicationReady;
     arrangeCompactToolbars();
     showMenu();
     refreshLobby();
@@ -3611,9 +3651,14 @@
     setActiveNav(PAGE);
     if(window.GSTimers) GSTimers.configure(PAGE);
   }
-  init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
+  const applicationReady=init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.
-  window.addEventListener('pagehide',()=>{ clearTimeout(saveTimer); if(fallbackLoadedAppearance) return; dbSet('settings','appearance',appearance).catch(()=>{}); });
+  window.addEventListener('pagehide',()=>{
+    clearTimeout(saveTimer); freezeClocks();
+    if(audioCtx){ try{audioCtx.close().catch(()=>{});}catch(e){} }
+    audioCtx=null; audioMaster=null; audioUnlocked=false;
+    if(fallbackLoadedAppearance) return; dbSet('settings','appearance',appearance).catch(()=>{});
+  });
 
   function initPuzzlesPage(){
     (async()=>{
@@ -3686,9 +3731,18 @@
     syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,
     resolveAlgebraicMove: resolveAlgebraicMove, submitKeyboardMove: submitKeyboardMove,
     normalizeSANTR: normalizeSANTR,
+    setReviewIndex: setReviewIndex,
+    renderHistory: renderHistory,
+    playMove: sendMove,
+    get state(){ return state; },
+    get reviewIndex(){ return reviewIndex; },
     get orientation(){ return orientation; }, set orientation(v){ orientation=v; },
     get mode(){ return mode; }, set mode(v){ mode=v; },
-    get appearance(){ return appearance; }
+    get appearance(){ return appearance; },
+    get config(){ return config; },
+    ready: applicationReady,
+    audio:{unlock:unlockAudio,play:sound,preview:playPreview,sync:syncAudioGain,
+      get unlocked(){return audioUnlocked;},get context(){return audioCtx;},get master(){return audioMaster;}}
   };
 })();
 

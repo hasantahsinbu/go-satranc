@@ -42,15 +42,33 @@ func rngIntn(n int) int {
 	return v
 }
 
+func randomFloat64(local *rand.Rand) float64 {
+	if local != nil {
+		return local.Float64()
+	}
+	return rngFloat64()
+}
+
+func randomIntn(local *rand.Rand, n int) int {
+	if local != nil && n > 0 {
+		return local.Intn(n)
+	}
+	return rngIntn(n)
+}
+
 // chooseRootMove applies a level's controlled inaccuracies to the engine's
 // final choice. It only ever selects from the legal move list, so randomness
 // cannot bypass chess rules. Scores come from the last fully searched depth.
 func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[chess.Move]int) chess.Move {
+	return chooseRootMoveWithRNG(cfg, moves, best, scores, nil)
+}
+
+func chooseRootMoveWithRNG(cfg Level, moves []chess.Move, best chess.Move, scores map[chess.Move]int, localRNG *rand.Rand) chess.Move {
 	if len(moves) == 0 {
 		return best
 	}
-	if cfg.RandomLegalRate > 0 && rngFloat64() < cfg.RandomLegalRate {
-		return moves[rngIntn(len(moves))]
+	if cfg.RandomLegalRate > 0 && randomFloat64(localRNG) < cfg.RandomLegalRate {
+		return moves[randomIntn(localRNG, len(moves))]
 	}
 	if cfg.NoiseCP <= 0 || cfg.SelectionMode == "" || len(scores) == 0 {
 		return best
@@ -73,7 +91,7 @@ func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[c
 		candidates = append(candidates, scored{move: m, real: s})
 	}
 	for i := range candidates {
-		candidates[i].noisy = candidates[i].real + rngIntn(2*cfg.NoiseCP+1) - cfg.NoiseCP
+		candidates[i].noisy = candidates[i].real + randomIntn(localRNG, 2*cfg.NoiseCP+1) - cfg.NoiseCP
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].noisy != candidates[j].noisy {
@@ -95,7 +113,7 @@ func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[c
 			pool = bounded
 		}
 	case SelectTop3, SelectSoftmax3, SelectSoftmax2:
-		if cfg.SampleRate <= 0 || rngFloat64() >= cfg.SampleRate {
+		if cfg.SampleRate <= 0 || randomFloat64(localRNG) >= cfg.SampleRate {
 			return pool[0].move
 		}
 		n := 2
@@ -106,7 +124,7 @@ func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[c
 			pool = pool[:n]
 		}
 		if cfg.SelectionMode == SelectTop3 {
-			return pool[rngIntn(len(pool))].move
+			return pool[randomIntn(localRNG, len(pool))].move
 		}
 		temperature := float64(cfg.NoiseCP)
 		if temperature < 8 {
@@ -121,7 +139,7 @@ func chooseRootMove(cfg Level, moves []chess.Move, best chess.Move, scores map[c
 		if total <= 0 {
 			return pool[0].move
 		}
-		pick := rngFloat64() * total
+		pick := randomFloat64(localRNG) * total
 		for i, w := range weights {
 			pick -= w
 			if pick <= 0 {
@@ -172,6 +190,10 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	// The root counts as one occurrence. Rule-aware draw thresholds live in
 	// repetitionDraw: a single prior occurrence is not a draw.
 	repeats[root.Hash]++
+	var localRNG *rand.Rand
+	if cfg.Seed != 0 {
+		localRNG = rand.New(rand.NewSource(cfg.Seed))
+	}
 	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats, gen: gen}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
@@ -296,11 +318,11 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	// Preserve the legacy flat randomness knob for named profiles, then apply
 	// the calibrated ten-level selection on top. Both paths return a move from
 	// the legal list only.
-	if cfg.Randomness > 0 && rngFloat64() < cfg.Randomness {
-		best = moves[rngIntn(len(moves))]
+	if cfg.Randomness > 0 && randomFloat64(localRNG) < cfg.Randomness {
+		best = moves[randomIntn(localRNG, len(moves))]
 	}
 	if len(rootScores) == len(moves) {
-		best = chooseRootMove(cfg, moves, best, rootScores)
+		best = chooseRootMoveWithRNG(cfg, moves, best, rootScores, localRNG)
 	}
 	return SearchResult{Move: best, Score: bestScore, Depth: finishedDepth, Nodes: s.nodes}
 }

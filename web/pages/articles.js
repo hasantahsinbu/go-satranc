@@ -117,7 +117,8 @@
     wire('articleToAnalysisBtn',()=>handoff('/analysis'));
     wire('articleToRepertoireBtn',()=>handoff('/analysis?repertoire=1'));
     const match=state.path.match(/^\/articles\/([^/?]+)/);
-    if(match) view(match[1]); else list();
+    if(match&&match[1]==='new'){ show('articleEditor'); if(!state.blocks.length) makeBlock('paragraph'); }
+    else if(match) view(match[1]); else list();
     const apiResult={list:list,view:view,save:save,moderation:moderation,state:state};
     window.GSArticles=apiResult;
     return apiResult;

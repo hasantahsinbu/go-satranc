@@ -94,10 +94,22 @@ reproduction. Severity uses **P0** (critical/security or widespread data loss),
 | AUD-UI-019 | P3 | Board accessibility | Empty squares were labelled `<square> black piece`, misdescribing occupancy to screen readers. | Render `<square> empty` for unoccupied squares. | `make js-smoke`; static audit | Fixed |
 | AUD-UI-020 | P1 | Public lobby | Lobby/spectate logic and backend existed, but `index.html` had no lobby container, so the Watch button was unreachable; anonymous access also correctly fails closed. | Added the lobby panel, refresh control, and initial load on the play page. | Live public room listing, Watch/Join, authenticated spectator view | Fixed |
 | AUD-UI-021 | P1 | Online move history | `handleRoomState` assigned `state=rs.game` before `applyState`, so the move-count comparison always saw no change and spectator/player history stayed stale. | Call `applyState` with the previous state still installed. | Live host/guest/spectator history after two plies | Fixed |
+| AUD-UI-022 | P3 | Embedded assets | Browsers requested `/favicon.ico`, which was absent and produced an unexpected 404 on completed-game views. | Embed and precache a local favicon with the correct MIME type. | Real-browser completed-game/network rerun; static asset audit | Fixed |
+| AUD-UI-023 | P1 | Game review state | Deep-evaluation polling replaced authoritative server classifications with the legacy client heuristic and left the open review label stale. | Preserve `serverBadge` during polling and rerender the current ply through `setReviewIndex`. | `scripts/review_smoke.js`; real-browser label check after the polling interval | Fixed |
+| AUD-UI-024 | P1 | Retry Mistakes input | The detached drill initialized keyboard support but had no pointer activation listener, so tapping squares did nothing. | Route board clicks through the same isolated `attemptSquare` callback as keyboard activation. | Real-browser pointer/keyboard drill with original-FEN isolation assertion | Fixed |
+| AUD-UI-025 | P2 | Opening explorer status | An out-of-book position with continuations displayed “no legal continuations,” contradicting the visible move list. | Distinguish an unknown current ECO node from the presence of known continuations. | Real-browser initial-position explorer and two-ply click-to-play | Fixed |
+| AUD-UI-026 | P2 | Progress chart lifecycle | Charts loaded only during page initialization and remained on the pre-login empty/error state after login. | Debounce reloads through the existing account/auth change events. | Login/logout VM coverage plus real-browser chart reload | Fixed |
+| AUD-BE-033 | P1 | Multiplayer ownership/rating | Room games persisted public seat IDs rather than server-issued identities, blocking participant review and silently skipping registered rating writes. | Bind seats at create/join, persist synchronized identities, authorize live seat tokens, and write rating history from those identities. | `TestRoomIdentityPersistsRatingsAndReviewOwnership`; two-account real-browser room | Fixed |
+| AUD-BE-034 | P1 | PGN export | Exported movetext omitted the final result marker and had no termination metadata or complete header escaping. | Add escaped termination/time-control/opening fields, custom FEN support, authoritative result markers, and a final newline. | `TestPGNExport*`; special-move round trips; browser copy/download | Fixed |
+| AUD-BE-035 | P1 | Opening privacy | Public opening continuation responses exposed private stored game IDs. | Remove record identifiers and expose aggregate counts only; keep `/api/openings/lookup` entirely store-independent. | `TestOpeningStats`, `TestOpeningsLookupDeterministicCountsAndRates` | Fixed |
+| AUD-UI-027 | P1 | Toast/gameplay input | A join toast intercepted pointer input on a board square and blocked a legal move. | Make toast overlays pointer-transparent while retaining their live-region feedback. | Real-browser two-player move sequence immediately after join | Fixed |
+| AUD-BE-036 | P1 | Review reconnect authorization | A legacy seat token masked a valid participant session cookie after rooms were restarted/evicted, denying a completed-game review. | Try the explicit credential, then safely fall back to the validated account/guest cookie; retain live seat-token checks. | `TestReviewFallsBackToValidSessionCookieWithLegacySeatToken`; reconnect browser review | Fixed |
+| AUD-UI-028 | P2 | Article editor route | `/articles/new` was treated as an article ID and produced an unnecessary 404. | Open the editor without calling `/api/articles/get` for the reserved `new` segment. | Real-browser editor route on desktop/mobile | Fixed |
+| AUD-UI-029 | P2 | Bootstrap authorization | Guest pages automatically called registered-only lobby/progress APIs, and auth initialization could duplicate progress requests. | Report only a registered flag through `/api/config`, await bootstrap before gating, update it on auth changes, and coalesce in-flight chart loads. | Final anonymous/authenticated desktop/mobile sweeps | Fixed |
 
 ## Verification boundary
 
-Final gate results (2026-12-04):
+Final gate results (2026-12-06):
 
 | Command | Result |
 |---|---|
@@ -105,18 +117,21 @@ Final gate results (2026-12-04):
 | `go vet ./...` | PASS — no diagnostics |
 | `CGO_ENABLED=0 go build ./...` | PASS |
 | `make js-check js-smoke static-audit` | PASS — all JavaScript and static gates |
-| `go test -race ./...` | UNAVAILABLE — after installing `libc6-dev` the race runtime links, but ThreadSanitizer aborts with `unsupported VMA range. Found 39 - Supported 48`; the host kernel's 39-bit address space cannot run TSan. No race result is claimed. |
 
-Real-browser verification used an isolated server on `127.0.0.1:8100` with a
-temporary data directory. All 14 HTML routes were swept at 1280×800 and
-390×844 with per-page console/network buffer resets: zero console errors, zero
-4xx/5xx responses, and no horizontal overflow. Interaction checks covered lobby
-create/join/start/spectate, bidirectional online moves with live history for
-host/guest/spectator, AI difficulty levels through 10, promotion from both the
-play and editor pages, drag/tap moves, annotations, chat moderation, lessons,
-articles, studio PGN trees/arrows/highlights, puzzles, endgames, tournaments,
-account/settings persistence, and archive analysis. The test server, browser
-sessions, and temporary audit directory were removed after verification.
+Real-browser verification used an isolated server on `127.0.0.1:8176` with a
+fresh temporary data directory. All 15 HTML routes were swept at 1280×800 and
+390×844 with per-view console/network resets: zero unexpected console errors,
+zero unexpected 4xx/5xx responses, and no horizontal overflow. Interactions
+covered single-player and two-account multiplayer games, participant reviews,
+graph scrubbing, pointer/keyboard mistake drills with isolation assertions,
+live ECO and Explorer moves, audio unlock/mute/volume/preview persistence,
+persona selection, rated charts, room sharing, PGN and summary downloads,
+negative authorization/validation statuses, and offline/reconnect navigation.
+The audit server, browser sessions, and temporary artifacts were removed.
 
-A green pre-existing test alone is not treated as proof that its untested edge
-case is correct.
+Review searches intentionally use a fixed shallow depth (1) so results are
+bounded and deterministic under load; starved searches fail retryably rather
+than caching mixed-depth output. Opening W/D/L values are curated local
+reference-corpus counts, not live global database statistics. A green
+pre-existing test alone is not treated as proof that an untested edge case is
+correct.

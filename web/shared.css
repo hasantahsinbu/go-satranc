@@ -190,7 +190,7 @@
    .set-option { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 2px; }
    .set-preview { display:inline-flex; align-items:center; gap:2px; height:22px; }
    .set-preview svg { width:20px; height:20px; flex:none; }
-  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#2b3140; color:#fff; padding:10px 18px; border-radius:99px; z-index:60; font-size:14px; box-shadow:0 6px 20px #0008; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#2b3140; color:#fff; padding:10px 18px; border-radius:99px; z-index:60; font-size:14px; box-shadow:0 6px 20px #0008; pointer-events:none; }
   .toast[hidden] { display:none; }
 
   /* Appearance & theme customisation. All of this is an overlay layer; none
@@ -326,3 +326,44 @@ header{ padding-top:calc(6px + var(--safe-top));
   .board{ width:100%; max-width:100%; }
   .action-row button{ min-width:44px; min-height:44px; }
 }
+
+/* Owner-scoped post-game review and isolated Retry Mistakes drill. */
+.review-panel{min-width:0;overflow:hidden}
+.review-summary{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.review-side-summary{display:grid;grid-template-columns:auto auto;gap:2px 12px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:10px;flex:1 1 150px}
+.review-accuracy{font-size:1.35rem;font-variant-numeric:tabular-nums;text-align:right}
+.review-side-summary .muted{grid-column:1/-1}
+.review-classification-counts{display:flex;flex-wrap:wrap;gap:5px;flex-basis:100%}
+.review-eval-graph{display:block;width:100%;height:auto;max-height:230px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:#11141c;touch-action:manipulation}
+.review-eval-graph circle{cursor:pointer}
+.review-eval-graph circle:focus{outline:none;stroke:#f0b429;stroke-width:4}
+.retry-queue{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow:auto;margin:8px 0}
+.retry-drill{max-width:460px;margin:auto}
+.retry-board-wrap{margin:8px auto;max-width:360px}
+#retryFeedback{min-height:24px;margin:6px 0}
+#retryFeedback.success{color:#55d89a}#retryFeedback.error,#gameReviewStatus.error{color:#ff9292}
+#retryFeedback.revealed{color:#f0b429}
+@media (max-width:420px){.review-side-summary{padding:6px 8px}.retry-queue{max-height:140px}}
+
+/* Canonical ECO badge and keyboard-operable opening continuations. */
+.opening-explorer-panel{min-width:0;overflow:hidden}
+.opening-list{display:grid;gap:6px;margin-top:8px}
+.opening-row{display:grid;grid-template-columns:minmax(54px,auto) minmax(100px,1fr);gap:6px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.opening-move{min-width:54px}
+.opening-name{font-size:12px;overflow-wrap:anywhere}
+.opening-rates{grid-column:1/-1;display:flex;height:20px;min-width:0;border-radius:5px;overflow:hidden;background:#202632}
+.opening-rate{position:relative;height:20px;min-width:0;overflow:hidden;flex:0 0 auto}
+.opening-rate-bar{position:absolute;inset:0;opacity:.65}
+.opening-rate-text{position:relative;display:block;padding:2px 4px;color:#fff;font-size:10px;white-space:nowrap;text-shadow:0 1px 2px #000}
+#explorerTable{table-layout:fixed;width:100%}#explorerTable td{overflow-wrap:anywhere;padding:5px 3px}
+#explorerTable .opening-rates{display:flex;width:100%}
+@media (max-width:520px){.opening-row{grid-template-columns:54px minmax(0,1fr)}.opening-rate-text{font-size:9px;padding:2px}.opening-rates{height:18px}}
+
+/* Dependency-free responsive progress charts. */
+.charts-panel{min-width:0;overflow:hidden}
+.progress-chart{display:block;width:100%;height:auto;min-height:120px;max-height:260px;margin:6px 0;border:1px solid var(--line);border-radius:10px;background:#11141c;color:var(--text)}
+.progress-chart circle:focus{outline:none;stroke:#f0b429;stroke-width:4}
+.chart-table{max-width:100%;overflow-x:auto;margin-bottom:12px}
+.chart-data-table{width:100%;font-size:12px;border-collapse:collapse}
+.chart-data-table th,.chart-data-table td{padding:4px 6px;text-align:left;white-space:nowrap}
+@media (max-width:520px){.progress-chart{min-height:100px}.chart-data-table{font-size:11px}}

@@ -65,7 +65,7 @@ var apiRouteCases = []apiRouteCase{
 	{"POST /api/matchmaking/poll", "handleMatchmakingPoll(w, r, mgr)", "TestMatchmakingAPIJoinsAndPairsPlayers"},
 	{"POST /api/analysis/move", "handleAnalysisMove(w, r)", "TestAnalysisMoveEndpoint"},
 	{"POST /api/games/{id}/berserk", "handleBerserk(w, r, mgr)", "TestBerserkEndpoint"},
-	{"GET /api/config", "handleConfig(w, mgr)", "TestConfigAndTokenEndpoints"},
+	{"GET /api/config", "handleConfig(w, r, mgr)", "TestConfigAndTokenEndpoints"},
 	{"GET /api/metrics", "handleMetrics(w, r, mgr)", "TestHealthAndMetricsEndpoints"},
 	{"GET /api/ably-token", "handleAblyToken(w, r, mgr)", "TestAblyTokenCapabilitiesAreScoped"},
 	{"POST /api/room/create", "handleRoomCreate(w, r, mgr)", "TestRoomAPIEndpoints"},

@@ -142,6 +142,9 @@ func normalize(s *Settings) {
 	if s.Difficulty == "" {
 		s.Difficulty = "medium"
 	}
+	if s.Persona == "" {
+		s.Persona = ai.PersonaBalanced
+	}
 	// Numeric base/increment win when supplied; otherwise resolve a preset
 	// alias. Legacy names remain valid for old clients.
 	if s.BaseSeconds == 0 && s.IncrementSeconds == 0 {
@@ -199,6 +202,9 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 		switch {
 		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:
 			handleNewGame(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/review") &&
+			(r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete):
+			handleGameReview(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/difficulty") && r.Method == http.MethodPatch:
 			handleSetDifficulty(w, r, mgr)
 		case r.URL.Path == "/api/move" && r.Method == http.MethodPost:
@@ -253,8 +259,15 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleExport(w, r, mgr)
 		case r.URL.Path == "/api/analytics" && r.Method == http.MethodGet:
 			handleAnalytics(w, r, mgr)
+		case r.URL.Path == "/api/progress" && r.Method == http.MethodGet:
+			handleProgress(w, r, mgr)
 		case r.URL.Path == "/api/personalities" && r.Method == http.MethodGet:
 			writeJSON(w, http.StatusOK, PersonalitiesResponse{OK: true, Personalities: Personalities()})
+		case r.URL.Path == "/api/personas" && r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, struct {
+				OK       bool         `json:"ok"`
+				Personas []BotPersona `json:"personas"`
+			}{OK: true, Personas: append([]BotPersona(nil), botPersonas...)})
 		case r.URL.Path == "/api/room/premove" && r.Method == http.MethodPost:
 			handleRoomPremove(w, r, mgr, false)
 		case r.URL.Path == "/api/room/premove/cancel" && r.Method == http.MethodPost:
@@ -400,6 +413,8 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleAnalyzePosition(w, r)
 		case r.URL.Path == "/api/analyze/mistakes" && r.Method == http.MethodPost:
 			handleAnalyzeMistakes(w, r)
+		case r.URL.Path == "/api/openings/lookup" && r.Method == http.MethodGet:
+			handleOpeningsLookup(w, r)
 		case r.URL.Path == "/api/opening/explorer" && r.Method == http.MethodGet:
 			handleOpeningExplorer(w, r, mgr)
 		case r.URL.Path == "/api/endgame/drills" && r.Method == http.MethodGet:
@@ -433,7 +448,7 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/api/games/") && strings.HasSuffix(r.URL.Path, "/berserk") && r.Method == http.MethodPost:
 			handleBerserk(w, r, mgr)
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
-			handleConfig(w, mgr)
+			handleConfig(w, r, mgr)
 		case r.URL.Path == "/api/metrics" && r.Method == http.MethodGet:
 			handleMetrics(w, r, mgr)
 		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:
@@ -495,9 +510,14 @@ func handleNewGame(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
 		return
 	}
+	persona, validPersona := normalizePersonaID(req.Persona)
+	if !validPersona {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid persona"})
+		return
+	}
 	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
 		DelaySeconds: req.DelaySeconds, DelayType: req.DelayType,
-		Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
+		Side: req.Side, Difficulty: req.Difficulty, Persona: persona, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	normalize(&s)
 	if s.FEN != "" {
 		if err := chess.ValidateFEN(s.FEN); err != nil {
@@ -749,9 +769,18 @@ func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusConflict, APIError{Error: "match is still in progress"})
 		return
 	}
+	persona, validPersona := normalizePersonaID(req.Persona)
+	if !validPersona {
+		g.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid persona"})
+		return
+	}
+	if strings.TrimSpace(req.Persona) == "" {
+		persona = g.Settings.Persona
+	}
 	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,
 		DelaySeconds: req.DelaySeconds, DelayType: req.DelayType,
-		Side: req.Side, Difficulty: req.Difficulty, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
+		Side: req.Side, Difficulty: req.Difficulty, Persona: persona, FEN: strings.TrimSpace(req.FEN), Variant: req.Variant}
 	if s.FEN == "" {
 		s.FEN = g.Settings.FEN
 	}

@@ -46,7 +46,8 @@ func (g *Game) SetDifficulty(name string) (ai.Profile, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.Settings.Difficulty = key
-	g.level = profile
+	g.level = ai.WithPersona(profile, g.Settings.Persona, personaSeed(g.ID))
+	profile = g.level
 	g.gen++
 	if g.aiCancel != nil {
 		g.aiCancel()
@@ -94,7 +95,7 @@ func handleSetDifficulty(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	st := g.stateLocked()
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, DifficultyResponse{
-		OK: true, GameID: id, Difficulty: key, Name: profile.Name,
+		OK: true, GameID: id, Difficulty: key, Persona: g.Settings.Persona, PersonaName: personaName(g.Settings.Persona), Name: profile.Name,
 		Depth: profile.MaxDepth, TimeBudgetMS: profile.TimeBudget.Milliseconds(),
 		TargetElo: profile.TargetElo, State: &st,
 	})

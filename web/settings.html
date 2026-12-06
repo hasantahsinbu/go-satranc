@@ -37,6 +37,9 @@
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted)">
         <input type="checkbox" id="muteSound" style="width:auto"> Tüm sesleri kapat
       </label>
+      <label for="masterVolume" style="margin-top:10px;color:var(--muted)">Ana ses: <output id="masterVolumeValue" for="masterVolume">70%</output></label>
+      <input type="range" id="masterVolume" class="slider" min="0" max="100" step="1" value="70" aria-label="Ana ses düzeyi">
+      <p class="muted" style="margin:4px 0">Wood, Mechanical ve Minimal temaları tamamen yerel Web Audio sentezi kullanır.</p>
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted)">
         <input type="checkbox" id="hapticsToggle" style="width:auto"> Mobil titreşim
       </label>

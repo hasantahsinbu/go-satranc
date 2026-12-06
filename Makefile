@@ -42,8 +42,11 @@ js-smoke:
 	@node scripts/logout_dom_smoke.js
 	@node scripts/pgn_roundtrip.js
 	@node scripts/analysis_state_smoke.js
+	@node scripts/review_smoke.js
+	@node scripts/openings_smoke.js
 	@node scripts/sw_cache_smoke.js
 	@node scripts/audio_smoke.js
+	@node scripts/audio_lifecycle_smoke.js
 	@node scripts/theme_smoke.js
 	@node scripts/keyboard_studio_smoke.js
 	@node scripts/coach_dom_smoke.js
@@ -56,6 +59,9 @@ js-smoke:
 	@node scripts/qol_smoke.js
 	@node scripts/v40_journey_smoke.js
 	@node scripts/difficulty_smoke.js
+	@node scripts/persona_smoke.js
+	@node scripts/charts_smoke.js
+	@node scripts/sharing_smoke.js
 	@node scripts/zero_reload_smoke.js
 	@node scripts/board_incremental_smoke.js
 	@node scripts/audit_ui_regression_smoke.js

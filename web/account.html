@@ -28,6 +28,15 @@
       <h3 style="margin-top:16px">Dereceler</h3>
       <div id="accountRatings" class="history"></div>
     </div>
+    <section id="progressCharts" class="panel charts-panel" aria-labelledby="progressTitle">
+      <h2 id="progressTitle">Derece ve Performans</h2>
+      <div id="progressStatus" class="muted" role="status" aria-live="polite">Grafikler yükleniyor…</div>
+      <label for="progressVariant">Derece grafiği varyantı</label>
+      <select id="progressVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomic</option></select>
+      <h3>Derece gelişimi</h3><svg id="ratingChart" class="progress-chart" role="img" aria-label="Derece gelişim grafiği"></svg><div id="ratingChartTable" class="chart-table"></div>
+      <h3>Galibiyet / Beraberlik / Yenilgi</h3><svg id="wdlChart" class="progress-chart" role="img" aria-label="Galibiyet beraberlik yenilgi dağılımı"></svg><div id="wdlChartTable" class="chart-table"></div>
+      <h3>Varyant bazında kazanma oranı</h3><svg id="variantChart" class="progress-chart" role="img" aria-label="Varyant kazanma oranları"></svg><div id="variantChartTable" class="chart-table"></div>
+    </section>
   </div>
 </div>
 <script defer src="/shared-shell.js"></script>
@@ -39,6 +48,7 @@
 <script defer src="/core/timers.js"></script>
 <script defer src="/board/render.js"></script>
 <script defer src="/shared.js"></script>
+<script defer src="/charts.js"></script>
 <script defer src="/account.js"></script>
 <script defer src="/pages/account.js"></script>
 </body>

@@ -52,6 +52,13 @@
         <option value="7">7</option><option value="8">8</option><option value="9">9</option>
         <option value="10">10</option>
       </select>
+      <label for="persona">Bot kişiliği</label>
+      <select id="persona">
+        <option value="balanced" selected>Balanced Engine</option>
+        <option value="aggressive">Aggressive Tactician</option>
+        <option value="positional">Positional Master</option>
+        <option value="human_club">Human Club Player</option>
+      </select>
       <label for="variant">Variant</label>
       <select id="variant">
         <option value="standard" selected>Standart</option>
@@ -154,6 +161,7 @@
     <div id="puzzlePrompt" class="outcome-strip" aria-live="polite" hidden><span id="puzzlePromptText">En iyi hamleyi bul</span></div>
     <div class="board-dock">
       <div id="outcomeStrip" class="outcome-strip" aria-live="polite"><span id="outcomeText">White to move</span></div>
+      <div id="gamePersonaBadge" class="pill" hidden aria-live="polite"></div>
       <div id="liveDifficultyWrap" class="live-difficulty" hidden>
         <label id="liveDifficultyLabel">Yapay zekâ zorluğu</label>
         <div id="liveDifficultySlider" class="difficulty-slider compact" role="slider" tabindex="0"
@@ -184,6 +192,7 @@
           <button id="rematchDeclineBtn" class="secondary small" hidden>Rövanşı Reddet</button>
           <span id="rematchStatus" class="muted" aria-live="polite"></span>
           <button id="analyzePostBtn" class="secondary">Analiz Et</button>
+          <button id="gameReviewBtn" class="secondary">Oyun İncelemesi</button>
           <button id="copyPgnPostBtn" class="secondary">PGN Kopyala</button>
           <button id="downloadPgnBtn" class="secondary">.pgn İndir</button>
           <button id="newGamePostBtn" class="secondary">Yeni Oyun</button>
@@ -245,6 +254,48 @@
       <h2>Hamleler</h2>
       <div id="history" class="history"></div>
     </section>
+    <details id="liveOpeningExplorer" class="panel opening-explorer-panel">
+      <summary>ECO Açılış Gezgini</summary>
+      <div id="liveOpeningMeta" class="muted" aria-live="polite">Pozisyon aranıyor…</div>
+      <div id="liveOpeningList" class="opening-list"></div>
+    </details>
+    <section id="gameReviewPanel" class="panel review-panel" hidden aria-labelledby="gameReviewTitle">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 id="gameReviewTitle" style="margin:0">Oyun İncelemesi</h2>
+        <button id="gameReviewCloseBtn" type="button" class="secondary small" aria-label="İncelemeyi kapat">Kapat</button>
+      </div>
+      <div id="gameReviewStatus" class="muted" role="status" aria-live="polite"></div>
+      <button id="gameReviewRetryBtn" type="button" class="secondary small" hidden>Tekrar Dene</button>
+      <div id="gameReviewSummary" class="review-summary"></div>
+      <div id="gameReviewGraphWrap" hidden>
+        <svg id="gameReviewGraph" class="review-eval-graph" viewBox="0 0 720 190" role="group"
+             aria-label="Beyaz kazanma olasılığı grafiği. Ok tuşlarıyla hamle seçin." tabindex="0"></svg>
+        <div id="gameReviewGraphDetail" class="muted" aria-live="polite">Grafikte bir hamle seçin.</div>
+      </div>
+      <div id="retryMistakes" hidden>
+        <h3>Hataları Tekrar Dene</h3>
+        <div id="retryMistakeQueue" class="retry-queue" aria-label="Hata listesi"></div>
+        <div id="retryDrill" class="retry-drill" hidden>
+          <div id="retryDrillMeta" class="muted" aria-live="polite"></div>
+          <div class="board-wrap retry-board-wrap"><div id="retryBoard" class="board" aria-label="Hata tekrar tahtası"></div></div>
+          <div id="retryFeedback" role="status" aria-live="polite"></div>
+          <div class="row">
+            <button id="retryAttemptBtn" type="button" class="secondary small">Hamleyi Sıfırla</button>
+            <button id="retryRevealBtn" type="button" class="secondary small">Cevabı Göster</button>
+            <button id="retryNextBtn" type="button" class="small">Sonraki Hata</button>
+            <button id="retryExitBtn" type="button" class="secondary small">Çık</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="matchSummary" class="panel match-summary" hidden aria-labelledby="matchSummaryTitle">
+      <h2 id="matchSummaryTitle">Maç Özeti</h2>
+      <div id="matchSummaryCard" class="match-summary-card" aria-live="polite"></div>
+      <div class="row">
+        <button id="copySummaryBtn" type="button" class="secondary small">Özeti Kopyala</button>
+        <button id="downloadSummaryBtn" type="button" class="secondary small">Özet PNG İndir</button>
+      </div>
+    </section>
     <details class="panel">
       <summary>PGN</summary>
       <textarea id="pgn" readonly></textarea>
@@ -287,6 +338,9 @@
 <script defer src="/core/timers.js"></script>
 <script defer src="/board/render.js"></script>
 <script defer src="/shared.js"></script>
+<script defer src="/openings.js"></script>
+<script defer src="/review.js"></script>
+<script defer src="/sharing.js"></script>
 <script defer src="/pages/play.js"></script>
 
 </body>

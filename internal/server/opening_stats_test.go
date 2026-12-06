@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,8 +47,11 @@ func TestOpeningStats(t *testing.T) {
 			if move.Games != 3 || move.White != 1 || move.Black != 1 || move.Draw != 1 {
 				t.Fatalf("bad W/D/L aggregation: %+v", move)
 			}
-			if len(move.Continuations) == 0 || move.Continuations[0].Games == 0 || len(move.Continuations[0].GameIDs) == 0 {
-				t.Fatalf("continuation not traceable: %+v", move.Continuations)
+			if len(move.Continuations) == 0 || move.Continuations[0].Games == 0 {
+				t.Fatalf("continuation aggregate missing: %+v", move.Continuations)
+			}
+			if strings.Contains(rec.Body.String(), "gameIds") {
+				t.Fatal("public explorer leaked private game identifiers")
 			}
 		}
 	}

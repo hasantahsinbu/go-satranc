@@ -99,6 +99,10 @@ func TestEndgamePageLoadsSharedBoardAssets(t *testing.T) {
 		t.Fatalf("endgame loads %d scripts, want at least %d shared scripts", len(got), len(shared))
 	}
 	for i := range shared {
+		// The Analysis-only opening explorer is not required by Endgame.
+		if shared[i] == "/openings.js" {
+			continue
+		}
 		if got[i] != shared[i] {
 			t.Fatalf("script %d = %q, want %q", i, got[i], shared[i])
 		}

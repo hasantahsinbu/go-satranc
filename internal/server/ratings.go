@@ -1,12 +1,14 @@
 package server
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/rating"
@@ -85,17 +87,23 @@ func (s *RatingService) isUser(userID string) bool {
 // RecordRoomResult applies one finished rated room to both participants.
 // Guest-only tables are skipped so guest play stays unaffected.
 func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
-	if s == nil || room == nil || !result.Over {
+	if s == nil || room == nil || !result.Over || result.Reason == "game aborted" {
 		return
 	}
 	room.mu.Lock()
 	hostID, guestID := "", ""
 	variant := room.Settings.Variant
 	if room.Host != nil {
-		hostID = room.Host.ID
+		hostID = room.Host.Identity
+		if hostID == "" {
+			hostID = room.Host.ID
+		}
 	}
 	if room.Guest != nil {
-		guestID = room.Guest.ID
+		guestID = room.Guest.Identity
+		if guestID == "" {
+			guestID = room.Guest.ID
+		}
 	}
 	hostColor := hostColor(room)
 	room.mu.Unlock()
@@ -114,8 +122,19 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 			hostScore, guestScore = 0, 1
 		}
 	}
-	s.Record(hostID, variant, rating.Outcome{Opponent: guestRating, Score: hostScore})
-	s.Record(guestID, variant, rating.Outcome{Opponent: hostRating, Score: guestScore})
+	updatedHost := s.Record(hostID, variant, rating.Outcome{Opponent: guestRating, Score: hostScore})
+	updatedGuest := s.Record(guestID, variant, rating.Outcome{Opponent: hostRating, Score: guestScore})
+	if events, ok := s.store.(storage.GameEventRepository); ok {
+		at := time.Now().UTC()
+		for _, point := range []struct {
+			owner string
+			value rating.Rating
+		}{{hostID, updatedHost}, {guestID, updatedGuest}} {
+			payload, _ := json.Marshal(ratingHistoryEvent{OwnerID: point.owner, Variant: chess.NormalizeVariant(variant),
+				Rating: int(math.Round(point.value.Rating)), Deviation: int(math.Round(point.value.Deviation)), At: at})
+			_ = events.AppendGameEvent(storage.GameEvent{GameID: room.ID, Type: "rating.history", Payload: string(payload), CreatedAt: at})
+		}
+	}
 }
 
 func handleRatingsMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
@@ -232,7 +251,7 @@ func handleAnalytics(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := repertoireOwner(r, mgr, "")
 	resp := AnalyticsResponse{
 		OK: true, OwnerID: owner,
-		Overall: *analyticsBucket("overall"),
+		Overall:   *analyticsBucket("overall"),
 		ByVariant: []AnalyticsBucket{}, ByColor: []AnalyticsBucket{},
 		ByTimeControl: []AnalyticsBucket{}, ByECO: []AnalyticsBucket{},
 		Ratings: []RatingDTO{}, AccuracyTrend: []AccuracyPoint{},

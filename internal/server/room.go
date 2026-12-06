@@ -16,6 +16,7 @@ import (
 type Seat struct {
 	ID        string      `json:"id"`
 	Token     string      `json:"-"`
+	Identity  string      `json:"-"`
 	Color     chess.Color `json:"color"`
 	Connected bool        `json:"connected"`
 	LastSeen  time.Time   `json:"-"`
@@ -64,18 +65,24 @@ func syncRoomGamePlayersLocked(room *Room) {
 		return
 	}
 	whiteID, blackID := "", ""
+	identity := func(seat *Seat) string {
+		if seat.Identity != "" {
+			return seat.Identity
+		}
+		return seat.ID
+	}
 	if room.Host != nil {
 		if room.Host.Color == chess.White {
-			whiteID = room.Host.ID
+			whiteID = identity(room.Host)
 		} else {
-			blackID = room.Host.ID
+			blackID = identity(room.Host)
 		}
 	}
 	if room.Guest != nil {
 		if room.Guest.Color == chess.White {
-			whiteID = room.Guest.ID
+			whiteID = identity(room.Guest)
 		} else {
-			blackID = room.Guest.ID
+			blackID = identity(room.Guest)
 		}
 	}
 	room.Game.mu.Lock()

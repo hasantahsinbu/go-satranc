@@ -77,6 +77,7 @@
     if(!n.children) n.children=[];
     analysis.currentNodeId=id; analysisSelected=null;
     renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); scheduleAnalysis(); scheduleEvalGraph();
+    if(window.GSOpenings&&window.GSOpenings.onAnalysisPosition) window.GSOpenings.onAnalysisPosition(n);
   }
   function analysisFindChild(parent,uci){
     if(!parent) return null;
@@ -221,22 +222,9 @@
     renderEvalGraph(values,analysisMainLine().indexOf(analysisCurrent())+1);
   }
   async function loadOpeningExplorer(){
-    const snap=analysisSnap(); if(!snap||GS.mode!=='analysis') return;
-    try{
-      const d=await api('/api/opening/explorer?fen='+encodeURIComponent(snap.fen));
-      const host=$('openingExplorerList'); if(!host) return;
-      host.innerHTML='';
-      if(!d.ok||!d.moves||!d.moves.length){ host.textContent='Bu pozisyon için açılış verisi yok'; return; }
-      d.moves.forEach(m=>{
-        const row=document.createElement('div'); row.className='hrow';
-        row.style.gridTemplateColumns='42px 1fr 1fr';
-        const mv=document.createElement('span'); mv.textContent=formatSanTR(m.san);
-        const eco=document.createElement('span'); eco.className='muted'; eco.textContent=m.code||'';
-        const stats=document.createElement('span'); stats.textContent=m.games?(m.games+' oyun · B '+m.white+' · B+B '+m.draw+' · S '+m.black):'—';
-        row.append(mv,eco,stats); host.appendChild(row);
-      });
-      const meta=$('openingExplorerMeta'); if(meta) meta.textContent=d.moves.length+' hamle';
-    }catch(e){ toast('Açılış keşfi yüklenemedi'); }
+    const snap=analysisSnap(); if(!snap||GS.mode!=='analysis') return null;
+    if(window.GSOpenings&&window.GSOpenings.onAnalysisPosition) return window.GSOpenings.onAnalysisPosition(snap,true);
+    return null;
   }
   function mistakeBadge(classification){
     const badge=document.createElement('span');
@@ -985,6 +973,8 @@
     });
   }
   wireCoach();
-  window.LiveAnalysis={start:()=>{ wireCoach(); void buildEvalGraph(); }};
+  window.LiveAnalysis={start:()=>{ wireCoach(); void buildEvalGraph(); },
+    current:analysisSnap,
+    playUCI:(uci)=>analysisMove(String(uci).slice(0,2),String(uci).slice(2,4),String(uci).slice(4,5))};
   initAnalysis();
 })();

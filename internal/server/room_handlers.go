@@ -13,10 +13,11 @@ import (
 	"go-satranc/internal/realtime"
 )
 
-func handleConfig(w http.ResponseWriter, mgr *Manager) {
+func handleConfig(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	writeJSON(w, http.StatusOK, ConfigResponse{
 		TransportMode:     mgr.Mode(),
 		AblyKeyConfigured: mgr.AblyKeyConfigured(),
+		Registered:        AuthenticatedUserID(mgr, r, "") != "",
 	})
 }
 
@@ -173,7 +174,15 @@ func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if req.Side == "black" {
 		hostColor = chess.Black
 	}
+	owner, ok := ensureGameOwner(w, r, mgr)
+	if !ok {
+		return
+	}
 	room, hostID := mgr.Rooms().CreateWithVisibility(s, hostColor, req.IsPublic)
+	room.mu.Lock()
+	room.Host.Identity = owner
+	syncRoomGamePlayersLocked(room)
+	room.mu.Unlock()
 	if req.BestOf == 3 || req.BestOf == 5 {
 		room.mu.Lock()
 		room.bestOf = req.BestOf
@@ -204,17 +213,30 @@ func handleRoomJoin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
 		return
 	}
+	owner, ok := ensureGameOwner(w, r, mgr)
+	if !ok {
+		return
+	}
 	seat, err := mgr.Rooms().Join(req.RoomID, req.ClientID)
 	if err != nil {
 		roomError(w, err)
 		return
+	}
+	room, ok := mgr.Rooms().Get(req.RoomID)
+	if ok {
+		room.mu.Lock()
+		if seat.Identity == "" {
+			seat.Identity = owner
+		}
+		syncRoomGamePlayersLocked(room)
+		room.mu.Unlock()
 	}
 	st, err := mgr.Rooms().Snapshot(req.RoomID, seat.ID)
 	if err != nil {
 		roomError(w, err)
 		return
 	}
-	room, ok := mgr.Rooms().Get(req.RoomID)
+	room, ok = mgr.Rooms().Get(req.RoomID)
 	if ok {
 		mgr.Rooms().Broadcast(room, "friend_joined")
 	}

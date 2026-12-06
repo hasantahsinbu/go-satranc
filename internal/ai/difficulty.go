@@ -10,8 +10,12 @@ import (
 // scoring leaf nodes. They let a Profile tune evaluation without changing the
 // chess knowledge tables themselves.
 type EvalWeights struct {
-	TempoBonus   int // added to the side-to-move's leaf score
-	CheckPenalty int // applied when standing pat in check
+	TempoBonus        int // added to the side-to-move's leaf score
+	CheckPenalty      int // applied when standing pat in check
+	ActivityBonus     int // percentage adjustment to piece activity
+	StructureBonus    int // percentage adjustment to pawn structure
+	SpaceBonus        int // percentage adjustment to central control
+	KingPressureBonus int // percentage adjustment to attacks near the enemy king
 }
 
 // Profile is a fully data-driven engine configuration. Every search knob that
@@ -57,6 +61,7 @@ type Profile struct {
 	SelectionMode   string  // SelectBest/SelectBounded/SelectTop3/SelectSoftmax3/SelectSoftmax2
 	AccuracyCap     int     // for SelectBounded: maximum centipawns below the best move
 	ExactRootScores bool    // score every root move with a full window for noise/selection
+	Seed            int64   // nonzero: deterministic per-search RNG (persona games)
 }
 
 // Root move selection modes. Every mode operates on the engine's legal move

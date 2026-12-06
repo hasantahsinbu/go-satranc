@@ -40,7 +40,7 @@
       state.node=node;
       try{
         const d=await api('/api/analysis/move',{fen:state.startFen||state.fen,moves:chainSAN(index)});
-        if(d&&d.ok&&d.fen){ state.fen=d.fen; renderBoard(d.fen); }
+        if(d&&d.ok&&d.fen){ state.fen=d.fen; renderBoard(d.fen); if(window.GSOpenings) window.GSOpenings.onStudioPosition(state); }
       }catch(e){}
       status('Düğüm: '+(node.nodeId||(index+1)));
     }
@@ -58,6 +58,7 @@
         state.fen=d.fen; state.startFen=d.fen; state.tree=d.tree||[]; state.arrows=[]; state.highlights=[];
         if($('studioFen')) $('studioFen').value=d.fen;
         renderBoard(d.fen); renderTree(); status('Ağaç yüklendi · '+chainSAN(999).length+' hamle');
+        if(window.GSOpenings) window.GSOpenings.onStudioPosition(state);
       }catch(e){ status('Sunucuya ulaşılamadı'); }
       return null;
     }

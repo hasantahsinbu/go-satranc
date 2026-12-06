@@ -16,6 +16,7 @@ type NewGameRequest struct {
 	DelayType        string `json:"delayType"`
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
+	Persona          string `json:"persona,omitempty"`
 	FEN              string `json:"fen"`
 	Variant          string `json:"variant"`
 }
@@ -38,6 +39,7 @@ type RematchRequest struct {
 	DelayType        string `json:"delayType"`
 	Side             string `json:"side"`
 	Difficulty       string `json:"difficulty"`
+	Persona          string `json:"persona,omitempty"`
 	FEN              string `json:"fen"`
 	Variant          string `json:"variant"`
 }
@@ -96,6 +98,10 @@ type GameState struct {
 	EcoCode      string         `json:"ecoCode,omitempty"`
 	OpeningName  string         `json:"openingName,omitempty"`
 	PlayerColor  string         `json:"playerColor,omitempty"`
+	Difficulty   string         `json:"difficulty,omitempty"`
+	TimeControl  string         `json:"timeControl,omitempty"`
+	Persona      string         `json:"persona,omitempty"`
+	PersonaName  string         `json:"personaName,omitempty"`
 	InCheck      bool           `json:"inCheck"`
 	LegalMoves   []MoveJSON     `json:"legalMoves,omitempty"`
 	BerserkWhite bool           `json:"berserkWhite,omitempty"`
@@ -222,6 +228,8 @@ type DifficultyResponse struct {
 	OK           bool       `json:"ok"`
 	GameID       string     `json:"gameId"`
 	Difficulty   string     `json:"difficulty"`
+	Persona      string     `json:"persona,omitempty"`
+	PersonaName  string     `json:"personaName,omitempty"`
 	Name         string     `json:"name"`
 	Depth        int        `json:"depth"`
 	TimeBudgetMS int64      `json:"timeBudgetMs"`
@@ -596,6 +604,7 @@ type AnalysisMoveResponse struct {
 type ConfigResponse struct {
 	TransportMode     string `json:"transportMode"`
 	AblyKeyConfigured bool   `json:"ablyKeyConfigured"`
+	Registered        bool   `json:"registered"`
 }
 
 type APIError struct {

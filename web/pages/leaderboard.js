@@ -36,6 +36,7 @@
     }
     const select=$('leaderboardVariant'); if(select) select.addEventListener('change',load);
     load().catch(()=>{});
+    if(window.GSCharts) window.GSCharts.load();
     return {load:load,loadSocial:loadSocial};
   };
   if((document.body&&document.body.dataset.page)==='leaderboard') pages.leaderboard();
