@@ -76,7 +76,16 @@ func stripPGNAnnotations(s string) string {
 
 func normalizeSAN(s string) string {
 	s = strings.TrimSpace(s)
-	s = strings.TrimRight(s, "!?+#")
+	// Strip trailing suffixes only after the destination square: a Crazyhouse
+	// drop is "N@f3+" where the piece letter sits directly after the @.
+	for len(s) > 0 {
+		last := s[len(s)-1]
+		if last == '!' || last == '?' || last == '#' || last == '+' {
+			s = s[:len(s)-1]
+			continue
+		}
+		break
+	}
 	s = strings.ReplaceAll(s, "0-0-0", "O-O-O")
 	s = strings.ReplaceAll(s, "0-0", "O-O")
 	return s

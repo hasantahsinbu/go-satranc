@@ -201,6 +201,9 @@ func (s *RematchService) Accept(roomID, from, nonce string) (*RematchOffer, erro
 	syncRoomGamePlayersLocked(room)
 	settings := room.Settings
 	settings.Side = colorSide(hostColor)
+	if settings.Variant == "" {
+		settings.Variant = g.pos.Variant
+	}
 	room.Settings = settings
 	g.mu.Lock()
 	g.reset(settings)

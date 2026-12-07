@@ -315,6 +315,12 @@ func (g *Game) reset(s Settings) {
 	if s.Variant == "" {
 		s.Variant = g.Settings.Variant
 	}
+	// The live Position is authoritative for the variant. A room reset may
+	// receive settings copied before the variant was propagated, and silently
+	// falling back to standard chess would change the rules mid-room.
+	if s.Variant == "" && g.pos.Variant != "" {
+		s.Variant = g.pos.Variant
+	}
 	g.gen++
 	if g.aiCancel != nil {
 		g.aiCancel()

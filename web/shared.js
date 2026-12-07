@@ -392,6 +392,7 @@
   }
   function setConn(mode,text){
     $('connPill').hidden=false;
+    $('connText').removeAttribute('data-network-lost');
     $('connText').textContent=text;
     $('connDot').className='dot '+(mode==='on'?'on':mode==='off'?'off':'');
   }
@@ -741,6 +742,11 @@
     });
   }
 
+  function cleanupTransientTimers(){
+    if(clockTimer){ clearInterval(clockTimer); clockTimer=null; }
+    if(directStream){ try{ directStream.close(); }catch(e){} directStream=null; }
+    if(arenaStream){ try{ arenaStream.close(); }catch(e){} arenaStream=null; }
+  }
   function markActive(selector,attr,value){
     document.querySelectorAll(selector).forEach(b=>b.classList.toggle('active',b.getAttribute(attr)===value));
   }
@@ -3773,29 +3779,34 @@
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
       navigator.serviceWorker.register('/sw.js').catch(()=>{});
     }
-    const syncNetwork=()=>{
+    // Offline indicator only. The header pill is also owned by the realtime
+    // layer, which uses it for socket latency/failures; this handler never
+    // hides a "Bağlanıyor" state and only restores text it set itself.
+    const networkLost=()=>{
       const pill=$('connPill'), text=$('connText'), dot=$('connDot');
-      if(!navigator.onLine){
-        if(pill) pill.hidden=false;
-        if(text) text.textContent='Çevrimdışı';
-        if(dot) dot.style.background='var(--bad)';
-      }else if(text&&text.textContent==='Çevrimdışı'){
-        if(text) text.textContent='Bağlı';
-        if(dot) dot.style.background='var(--good)';
-        if(mode!=='online'&&pill) pill.hidden=true;
-        toast('Bağlantı geri geldi');
-      }
+      if(pill) pill.hidden=false;
+      if(text){ text.dataset.networkLost='1'; text.textContent='Çevrimdışı'; }
+      if(dot) dot.style.background='var(--bad)';
     };
-    window.addEventListener('online',syncNetwork);
-    window.addEventListener('offline',()=>{ syncNetwork(); toast('Çevrimdışı · yerel oyun kullanılabilir'); });
-    syncNetwork();
+    const networkBack=()=>{
+      const text=$('connText'), dot=$('connDot'), pill=$('connPill');
+      if(!text||text.dataset.networkLost!=='1') return;
+      delete text.dataset.networkLost;
+      text.textContent='Bağlı';
+      if(dot) dot.style.background='var(--good)';
+      if(mode!=='online'&&pill) pill.hidden=true;
+      toast('Bağlantı geri geldi');
+    };
+    window.addEventListener('online',networkBack);
+    window.addEventListener('offline',()=>{ networkLost(); toast('Çevrimdışı · yerel oyun kullanılabilir'); });
+    if(!navigator.onLine) networkLost();
     setActiveNav(PAGE);
     if(window.GSTimers) GSTimers.configure(PAGE);
   }
   const applicationReady=init().catch(e=>{ console.warn('init failed',e); showInlineNotice('Could not initialize — please reload'); });
   // Flush a pending theme save when the page is hidden/closed.
   window.addEventListener('pagehide',()=>{
-    clearTimeout(saveTimer); freezeClocks();
+    clearTimeout(saveTimer); freezeClocks(); cleanupTransientTimers();
     if(audioCtx){ try{audioCtx.close().catch(()=>{});}catch(e){} }
     audioCtx=null; audioMaster=null; audioUnlocked=false;
     if(fallbackLoadedAppearance) return; dbSet('settings','appearance',appearance).catch(()=>{});

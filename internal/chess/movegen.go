@@ -124,16 +124,19 @@ func GeneratePseudoMoves(p *Position) []Move {
 			}
 		}
 	}
-	if p.IsCrazyhouse() {
-		addDrops(p, &moves, us)
-	}
+	moves = append(moves, generateDrops(p, us)...)
 	return moves
 }
 
-// addDrops appends Crazyhouse pocket drops. Promotions can never be dropped,
-// nor pawns on the first or last rank; king drops are impossible because kings
-// never enter a pocket.
-func addDrops(p *Position, moves *[]Move, us Color) {
+// generateDrops returns every legal-looking Crazyhouse pocket drop for us.
+// It is shared by pseudo-move generation and PGN replay. The returned slice
+// always has its own backing array so a caller iterating it while appending
+// elsewhere can never observe mutating loop bounds.
+func generateDrops(p *Position, us Color) []Move {
+	if !p.IsCrazyhouse() {
+		return nil
+	}
+	drops := []Move{}
 	ci := colorIndex(us)
 	for t := Pawn; t <= Queen; t++ {
 		if p.Pockets[ci][t] <= 0 {
@@ -146,9 +149,21 @@ func addDrops(p *Position, moves *[]Move, us Color) {
 			if t == Pawn && (rankOf(to) == 0 || rankOf(to) == 7) {
 				continue
 			}
-			*moves = append(*moves, Move{From: NoSquare, To: to, Promo: t, Flags: FlagDrop})
+			drops = append(drops, Move{From: NoSquare, To: to, Promo: t, Flags: FlagDrop})
 		}
 	}
+	return drops
+}
+
+// legalDropSurvivesKingSafety filters a drop through the same make/unmake king
+// safety test every ordinary move already uses. A drop has no origin square,
+// so this path must never index p.Board with From.
+func legalDropSurvivesKingSafety(p *Position, m Move) bool {
+	u := MakeMove(p, m)
+	us := p.STM.Opponent()
+	safe := kingSafeAfterMove(p, us, u)
+	UnmakeMove(p, m, u)
+	return safe
 }
 
 func addPromotions(moves *[]Move, from, to Square, extra MoveFlag) {
@@ -227,6 +242,12 @@ func GenerateLegalMoves(p *Position) []Move {
 	pseudo := GeneratePseudoMoves(p)
 	legal := make([]Move, 0, len(pseudo))
 	for _, m := range pseudo {
+		if m.IsDrop() {
+			if legalDropSurvivesKingSafety(p, m) {
+				legal = append(legal, m)
+			}
+			continue
+		}
 		u := MakeMove(p, m)
 		us := p.STM.Opponent()
 		safe := kingSafeAfterMove(p, us, u)
