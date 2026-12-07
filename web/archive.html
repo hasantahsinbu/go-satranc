@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
 <title>Arşiv · go-satranc</title>
 <link rel="stylesheet" href="/shared.css">
@@ -13,15 +15,12 @@
   <div id="menuView" class="view">
     <section class="panel" role="group" aria-label="Arşiv filtreleri">
       <h2>Filtreler</h2>
-      <div class="row">
-        <label for="archiveVariant">Varyant</label>
-        <select id="archiveVariant"><option value="">Tümü</option><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option></select>
-        <label for="archiveResult">Sonuç</label>
-        <select id="archiveResult"><option value="">Tümü</option><option value="1-0">Beyaz kazandı</option><option value="0-1">Siyah kazandı</option><option value="1/2-1/2">Berabere</option></select>
-        <label for="archiveTime">Süre</label>
-        <select id="archiveTime"><option value="">Tümü</option><option value="3+0">3+0</option><option value="10+0">10+0</option></select>
-        <label for="archiveEco">ECO</label><input id="archiveEco" type="text" maxlength="8">
-        <label for="archiveDate">Tarih</label><input id="archiveDate" type="date">
+      <div class="archive-filters">
+        <label for="archiveVariant">Varyant<select id="archiveVariant"><option value="">Tümü</option><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option></select></label>
+        <label for="archiveResult">Sonuç<select id="archiveResult"><option value="">Tümü</option><option value="1-0">Beyaz kazandı</option><option value="0-1">Siyah kazandı</option><option value="1/2-1/2">Berabere</option></select></label>
+        <label for="archiveTime">Süre<select id="archiveTime"><option value="">Tümü</option><option value="3+0">3+0</option><option value="10+0">10+0</option></select></label>
+        <label for="archiveEco">ECO<input id="archiveEco" type="text" maxlength="8"></label>
+        <label for="archiveDate">Tarih<input id="archiveDate" type="date"></label>
         <button id="archiveFilterBtn" type="button" class="small">Filtrele</button>
       </div>
     </section>

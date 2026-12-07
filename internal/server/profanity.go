@@ -58,23 +58,23 @@ func NormalizeChatText(s string) string {
 }
 
 type ProfanityPolicy struct {
-	Terms      []string `json:"terms"`
-	Threshold  string   `json:"threshold"` // block | mask | allow
-	MaxLength  int      `json:"maxLength"`
-	QuickOnly  bool     `json:"quickOnly"`
+	Terms     []string `json:"terms"`
+	Threshold string   `json:"threshold"` // block | mask | allow
+	MaxLength int      `json:"maxLength"`
+	QuickOnly bool     `json:"quickOnly"`
 }
 
 func DefaultProfanityPolicy() ProfanityPolicy {
 	return ProfanityPolicy{
-		Terms: []string{"sik", "siktir", "amk", "orospu", "piç", "kız çocuğu"},
+		Terms:     []string{"sik", "siktir", "amk", "orospu", "piç", "kız çocuğu"},
 		Threshold: "mask", MaxLength: 500,
 	}
 }
 
 type ProfanityVerdict struct {
-	Action    string `json:"action"` // allow | mask | block
-	Text      string `json:"text"`
-	Matched   bool   `json:"matched"`
+	Action     string `json:"action"` // allow | mask | block
+	Text       string `json:"text"`
+	Matched    bool   `json:"matched"`
 	Normalized string `json:"normalized,omitempty"`
 }
 

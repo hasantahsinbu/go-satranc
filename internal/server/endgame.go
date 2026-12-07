@@ -20,10 +20,16 @@ func handleEndgameDrills(w http.ResponseWriter, r *http.Request) {
 		if variant != "" && chess.NormalizeVariant(d.Variant) != chess.NormalizeVariant(variant) {
 			continue
 		}
-		out.Drills = append(out.Drills, EndgameDrillDTO{
+		item := EndgameDrillDTO{
 			ID: d.ID, Variant: d.Variant, Theme: d.Theme, FEN: d.FEN,
 			Goal: d.Goal, Hint: d.Hint, Rating: d.Rating,
-		})
+		}
+		if pos, err := chess.FromFEN(d.FEN); err == nil {
+			if tb, ok := ai.TablebaseCached(&pos); ok {
+				item.Tablebase = &tb
+			}
+		}
+		out.Drills = append(out.Drills, item)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

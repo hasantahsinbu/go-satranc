@@ -39,9 +39,9 @@ func TestStudyChapterRoundTrip(t *testing.T) {
 		"chapters": []map[string]any{
 			{
 				"id": "ch1", "name": "İtalyan", "pgn": pgn,
-				"nags": map[string]string{"1": "$1"},
-				"comments": map[string]string{"1": "Italian setup"},
-				"arrows": []map[string]string{{"from": "e2", "to": "e4", "color": "green"}},
+				"nags":       map[string]string{"1": "$1"},
+				"comments":   map[string]string{"1": "Italian setup"},
+				"arrows":     []map[string]string{{"from": "e2", "to": "e4", "color": "green"}},
 				"highlights": []string{"e4", "e5"},
 			},
 			{"id": "ch2", "name": "Sicilian", "pgn": "1. e4 c5 2. Nf3 d6 *"},

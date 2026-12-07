@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
 <title>Analiz · go-satranc</title>
 <link rel="stylesheet" href="/shared.css">
@@ -12,10 +14,7 @@
 <div class="app">
   <main id="game" class="view">
     <section id="analysisView">
-      <div class="row" style="justify-content:space-between;align-items:center">
-        <h2 style="margin:0">Canlı Analiz</h2>
-        <button id="analysisMenuBtn" class="secondary small">Menü</button>
-      </div>
+      <h2 style="margin:0">Canlı Analiz</h2>
       <div class="game-surface" style="margin-top:8px">
         <div class="player-bar"><span class="player-role" id="analysisTopLabel">Siyah</span></div>
         <div class="board-area">
@@ -41,7 +40,7 @@
         <button id="analysisFlipCompactBtn" class="secondary small">Tahtayı Çevir</button>
         <button id="analysisArrowsCycleBtn" class="secondary small">Oklar: 3</button>
         <button id="analysisSoundBtn" class="secondary small">Ses</button>
-        <button id="analysisSettingsBtn" class="small">Ayarlar</button>
+        <button id="analysisSettingsBtn" class="secondary small" aria-expanded="false" aria-controls="analysisSettingsPanel">Analiz Araçları</button>
         <button id="coachThreatsBtn" class="secondary small" aria-label="Tehdit oklarını göster">Tehditler</button>
         <button id="coachRefutationBtn" class="secondary small" aria-label="En iyi karşılığı göster">Karşılık</button>
         <button id="coachTurningBtn" class="secondary small" aria-label="Dönüm noktalarını göster">Dönüm Noktaları</button>
@@ -96,7 +95,7 @@
         <button id="analysisGraphBtn" class="secondary small">Eval Grafiği</button>
         <span id="analysisGraphMeta" class="muted">Hamle bazlı değerlendirme</span>
       </div>
-      <div id="analysisEvalGraph" class="eval-graph" hidden></div>
+      <svg id="analysisEvalGraph" class="eval-graph" viewBox="0 0 640 190" role="group" aria-label="Hamle bazlı değerlendirme ve beyaz kazanma olasılığı grafiği" hidden></svg>
       <div class="row" style="margin-top:8px">
         <button id="openingExplorerBtn" class="secondary small">Açılış Keşfi</button>
         <span id="openingExplorerMeta" class="muted">ECO + kaydedilmiş oyunlar</span>

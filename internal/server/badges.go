@@ -14,10 +14,10 @@ import (
 // from server-verified events. Client progress, replayed event IDs and forged
 // timestamps cannot unlock an award.
 type Badge struct {
-	ID          string `json:"id"`
-	NameTR      string `json:"nameTr"`
+	ID            string `json:"id"`
+	NameTR        string `json:"nameTr"`
 	DescriptionTR string `json:"descriptionTr"`
-	Predicate   string `json:"predicate"`
+	Predicate     string `json:"predicate"`
 }
 
 type BadgeEvent struct {

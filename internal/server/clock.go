@@ -162,6 +162,13 @@ func timeoutSideCanMate(pos *chess.Position, side chess.Color) bool {
 			opponentHasMaterial = true
 		}
 	}
+	if pos.IsCrazyhouse() {
+		for t := chess.Pawn; t <= chess.Queen; t++ {
+			if pos.PocketCount(side, t) > 0 {
+				return true
+			}
+		}
+	}
 	if !hasMaterial {
 		return false
 	}

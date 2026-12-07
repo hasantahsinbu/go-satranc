@@ -27,6 +27,9 @@ type PositionAnalysis struct {
 }
 
 func moveUCI(m chess.Move) string {
+	if m.IsDrop() {
+		return chess.PieceLetter(m.Promo) + "@" + chess.SquareName(m.To)
+	}
 	s := chess.SquareName(m.From) + chess.SquareName(m.To)
 	switch m.Promo {
 	case chess.Queen:

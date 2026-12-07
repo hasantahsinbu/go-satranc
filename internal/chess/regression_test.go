@@ -17,7 +17,7 @@ func TestInsufficientMaterialPerColour(t *testing.T) {
 		{"b3k3/8/8/8/8/8/8/2B1K3 w - - 0 1", false},  // opposite-colour bishops
 		{"4kb2/8/8/8/8/8/8/2B1K3 w - - 0 1", true},   // same-colour bishops
 		{"8/8/8/8/8/8/6k1/4K1N1 w - - 0 1", true},    // K+N vs K (repeat)
-		{"6k1/8/8/8/8/4B3/8/2B1K3 w - - 0 1", true}, // K+B+B same colour vs K is dead
+		{"6k1/8/8/8/8/4B3/8/2B1K3 w - - 0 1", true},  // K+B+B same colour vs K is dead
 	}
 	for _, fen := range []string{
 		"8/8/8/8/8/8/6k1/4K1N1 w - - 0 1 +koth",

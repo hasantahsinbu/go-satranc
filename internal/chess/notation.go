@@ -9,6 +9,19 @@ import (
 // MoveToSAN produces Standard Algebraic Notation for m in position p. It does
 // not mutate p.
 func MoveToSAN(p *Position, m Move) string {
+	if m.Flags.Has(FlagDrop) {
+		san := PieceLetter(m.Promo) + "@" + squareName(m.To)
+		tmp := p.Clone()
+		MakeMove(&tmp, m)
+		if InCheck(&tmp) {
+			if tmp.NoLegalMoves() {
+				san += "#"
+			} else {
+				san += "+"
+			}
+		}
+		return san
+	}
 	piece := p.Board[m.From]
 	t := pieceType(piece)
 	isCapture := m.Flags.Has(FlagCapture) || m.Flags.Has(FlagEnPassant)
@@ -30,7 +43,7 @@ func MoveToSAN(p *Position, m Move) string {
 			conflict := false
 			fileConflict, rankConflict := false, false
 			for _, alt := range GenerateLegalMoves(p) {
-				if alt.From == m.From || alt.To != m.To {
+				if alt.IsDrop() || alt.From == m.From || alt.To != m.To {
 					continue
 				}
 				if pieceType(p.Board[alt.From]) != t {

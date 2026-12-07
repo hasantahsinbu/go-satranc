@@ -33,18 +33,18 @@ type RepertoireRequest struct {
 }
 
 type RepertoireResponse struct {
-	OK          bool             `json:"ok"`
-	Error       string           `json:"error,omitempty"`
-	Repertoire  *RepertoireDTO   `json:"repertoire,omitempty"`
-	Repertoires []RepertoireDTO  `json:"repertoires,omitempty"`
-	PGN         string           `json:"pgn,omitempty"`
-	Version     uint64           `json:"version,omitempty"`
+	OK          bool            `json:"ok"`
+	Error       string          `json:"error,omitempty"`
+	Repertoire  *RepertoireDTO  `json:"repertoire,omitempty"`
+	Repertoires []RepertoireDTO `json:"repertoires,omitempty"`
+	PGN         string          `json:"pgn,omitempty"`
+	Version     uint64          `json:"version,omitempty"`
 }
 
 func repertoireDTO(r storage.RepertoireRecord) RepertoireDTO {
 	return RepertoireDTO{
 		ID: r.ID, OwnerID: r.OwnerID, Color: r.Color, Name: r.Name, PGN: r.PGN,
-		Version: r.Version,
+		Version:   r.Version,
 		CreatedAt: r.CreatedAt.Format(time.RFC3339), UpdatedAt: r.UpdatedAt.Format(time.RFC3339),
 	}
 }

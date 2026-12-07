@@ -16,6 +16,7 @@ func TestReviewFallsBackToValidSessionCookieWithLegacySeatToken(t *testing.T) {
 	defer store.Close()
 	mgr := newTestManager()
 	mgr.SetStore(store)
+	defer mgr.CancelAISearches()
 	_, id := completedReviewGame(t, mgr)
 	session, _ := mgr.Sessions().Issue("white-user", "")
 	req := httptest.NewRequest(http.MethodPost, "/api/game/"+id+"/review?sessionToken=legacy-seat-token", nil)

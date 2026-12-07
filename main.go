@@ -153,6 +153,10 @@ func newHandler(mgr *server.Manager, assets embed.FS, ctxs ...context.Context) h
 	})
 	mux.HandleFunc("/manifest.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
+		if data, err := assets.ReadFile("web/manifest.json"); err == nil {
+			_, _ = w.Write(data)
+			return
+		}
 		_, _ = w.Write([]byte(manifestJSON))
 	})
 	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {

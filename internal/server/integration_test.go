@@ -89,7 +89,10 @@ func TestCrossFeatureEditorToChess960Game(t *testing.T) {
 }
 
 func TestEditorStartFromFENBindsOwnerForMoves(t *testing.T) {
-	srv, _, _ := authServer(t, t.TempDir())
+	srv, mgr, store := authServer(t, t.TempDir())
+	defer store.Close()
+	defer srv.Close()
+	defer mgr.CancelAISearches()
 	h := srv.Config.Handler
 	body := `{"fen":"4k3/P7/8/8/8/8/8/4K3 w - - 0 1","variant":"standard","baseSeconds":180,"side":"white","difficulty":"easy"}`
 	rec := postJSON(t, h, "/api/editor/start-from-fen", body)

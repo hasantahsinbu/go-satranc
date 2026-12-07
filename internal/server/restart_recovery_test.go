@@ -90,11 +90,21 @@ func TestCrashRecoveryAcknowledgedWrites(t *testing.T) {
 	writes := []func() error{
 		func() error { return st.PutUser(storage.User{ID: "u1", Username: "durable", CreatedAt: now}) },
 		func() error { return st.PutSession(storage.Session{Token: "tok", UserID: "u1", CreatedAt: now}) },
-		func() error { return st.PutGame(storage.GameRecord{ID: "g1", Variant: "standard", CreatedAt: now, UpdatedAt: now}) },
-		func() error { return st.AppendGameEvent(storage.GameEvent{GameID: "g1", Type: "move", Payload: `{"m":"e4"}`, CreatedAt: now}) },
-		func() error { return st.PutRating(storage.Rating{UserID: "u1", Variant: "standard", Rating: 1500, UpdatedAt: now}) },
-		func() error { return st.PutTournament(storage.TournamentRecord{ID: "a1", HostID: "u1", Format: "arena", Status: "open", UpdatedAt: now}) },
-		func() error { return st.PutAnalysis(storage.AnalysisRecord{ID: "an1", UserID: "u1", Tree: `{}`, UpdatedAt: now}) },
+		func() error {
+			return st.PutGame(storage.GameRecord{ID: "g1", Variant: "standard", CreatedAt: now, UpdatedAt: now})
+		},
+		func() error {
+			return st.AppendGameEvent(storage.GameEvent{GameID: "g1", Type: "move", Payload: `{"m":"e4"}`, CreatedAt: now})
+		},
+		func() error {
+			return st.PutRating(storage.Rating{UserID: "u1", Variant: "standard", Rating: 1500, UpdatedAt: now})
+		},
+		func() error {
+			return st.PutTournament(storage.TournamentRecord{ID: "a1", HostID: "u1", Format: "arena", Status: "open", UpdatedAt: now})
+		},
+		func() error {
+			return st.PutAnalysis(storage.AnalysisRecord{ID: "an1", UserID: "u1", Tree: `{}`, UpdatedAt: now})
+		},
 	}
 	for i, write := range writes {
 		if err := write(); err != nil {
@@ -163,7 +173,7 @@ func TestRecoveryCorruptSnapshotTournament(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "snapshot.json"), []byte(`{"logOffset":42` +
+	if err := os.WriteFile(filepath.Join(dir, "snapshot.json"), []byte(`{"logOffset":42`+
 		`,"users":`), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -41,6 +41,23 @@
     const status=$('endgameStatus'); if(status) status.textContent=(drill.variant||'standard')+' · '+(drill.rating||'');
     const result=$('endgameResult'); if(result) result.textContent='';
     render();
+    probeTablebase(fen);
+  }
+  function tablebaseLabel(tb){
+    if(!tb||!tb.supported) return '';
+    if(!tb.proven) return 'Tablebase: hesaplanıyor…';
+    const wdl=tb.wdl>0?'Kazanır':tb.wdl<0?'Kaybeder':'Berabere';
+    return 'Tablebase: '+wdl+(tb.wdl!==0&&tb.dtmMoves?' · Mat '+tb.dtmMoves:'');
+  }
+  let tbToken=0;
+  async function probeTablebase(fenNow){
+    if(!fenNow||drill.variant!=='standard') return;
+    const token=++tbToken;
+    try{
+      const d=await api('/api/tablebase/probe',{fen:fenNow,timeoutMs:600});
+      if(token!==tbToken) return;
+      const hint=$('endgameHint'); if(hint&&d&&d.supported) hint.textContent=(drill.hint||'')+' · '+tablebaseLabel(d);
+    }catch(e){}
   }
   async function loadDrills(){
     const select=$('endgameVariant');
@@ -97,7 +114,6 @@
     const cell=e.target.closest('.sq');
     if(cell&&cell.dataset.sq) tap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
   });
-  on('endgameMenuBtn','click',()=>{ window.location.href='/'; });
   on('endgameNextBtn','click',()=>startDrill(Math.floor(Math.random()*drills.length)));
   on('endgameResetBtn','click',()=>startDrill(Math.max(0,drills.indexOf(drill))));
   on('endgameCheckBtn','click',checkSolution);

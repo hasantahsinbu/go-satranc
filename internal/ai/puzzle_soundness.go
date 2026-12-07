@@ -20,8 +20,8 @@ import (
 // cache key binds the verdict to a content hash, a profile fingerprint and a
 // verification budget, so an engine/profile change invalidates it.
 var (
-	ErrSearchStarved   = errors.New("verification budget too small for a completed search")
-	ErrSearchIncomplete = errors.New("search did not complete a proof-depth sweep")
+	ErrSearchStarved     = errors.New("verification budget too small for a completed search")
+	ErrSearchIncomplete  = errors.New("search did not complete a proof-depth sweep")
 	ErrAmbiguousSolution = errors.New("solution is not unique")
 )
 
@@ -31,13 +31,13 @@ const maxSoundnessCache = 512
 
 // SoundnessProof is the reproducible result of a uniqueness check.
 type SoundnessProof struct {
-	PuzzleID       string `json:"puzzleId"`
-	ContentHash    string `json:"contentHash"`
+	PuzzleID           string `json:"puzzleId"`
+	ContentHash        string `json:"contentHash"`
 	ProfileFingerprint string `json:"profileFingerprint"`
-	CompletedDepth int    `json:"completedDepth"`
-	BestMove       string `json:"bestMove"`
-	MarginCp       int    `json:"marginCp"`
-	Reason         string `json:"reason,omitempty"`
+	CompletedDepth     int    `json:"completedDepth"`
+	BestMove           string `json:"bestMove"`
+	MarginCp           int    `json:"marginCp"`
+	Reason             string `json:"reason,omitempty"`
 }
 
 type soundnessCacheKey struct {
@@ -47,8 +47,8 @@ type soundnessCacheKey struct {
 }
 
 var (
-	soundnessMu    sync.Mutex
-	soundnessCache = make(map[soundnessCacheKey]SoundnessProof)
+	soundnessMu     sync.Mutex
+	soundnessCache  = make(map[soundnessCacheKey]SoundnessProof)
 	soundnessErrors = make(map[soundnessCacheKey]string)
 )
 

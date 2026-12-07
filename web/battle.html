@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Puzzle Düellosu · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="battle">
+<div id="sharedShell"></div>
+<div class="app">
+  <main class="view">
+    <h1>1v1 Puzzle Düellosu</h1>
+    <p class="muted">3 dakika · aynı bulmaca sırası · canlı skor ve seri çubukları</p>
+    <section id="battleLobby" class="panel">
+      <div class="row">
+        <button id="battleCreateBtn" type="button">Düello Oluştur</button>
+        <input id="battleJoinCode" placeholder="Düello kodu" spellcheck="false" aria-label="Düello kodu">
+        <input id="battleJoinName" placeholder="Adın" aria-label="Adın" maxlength="24">
+        <button id="battleJoinBtn" class="secondary" type="button">Katıl</button>
+      </div>
+      <div id="battleInvite" class="banner" hidden>
+        <span>Kod: <b id="battleCode"></b></span>
+        <button id="battleCopyBtn" class="secondary small" type="button">Kopyala</button>
+        <button id="battleStartBtn" class="small" type="button">Maçı Başlat</button>
+      </div>
+      <div id="battleError" class="muted" role="alert"></div>
+    </section>
+    <section id="battleGame" class="panel" hidden>
+      <div class="duel-head">
+        <div class="duel-player"><span id="battleHostName">Ev Sahibi</span><b id="battleHostScore">0</b><span id="battleHostStreak" class="muted">Seri 0</span></div>
+        <div id="battleRemaining" class="duel-timer">3:00</div>
+        <div class="duel-player right"><span id="battleGuestName">Rakip</span><b id="battleGuestScore">0</b><span id="battleGuestStreak" class="muted">Seri 0</span></div>
+      </div>
+      <div class="duel-bars"><span id="battleYouBar"></span></div>
+      <div class="board-wrap" style="max-width:420px;margin:10px auto"><div id="battleBoard" class="board"></div><svg id="battleOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div id="battlePuzzleMeta" class="muted" aria-live="polite">Bulmaca yükleniyor…</div>
+      <div id="battleStatus" class="pill" aria-live="polite">Bekleniyor</div>
+      <div id="battleSummary" class="panel" hidden></div>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/battle.js"></script>
+<script defer src="/pages/battle.js"></script>
+</body>
+</html>

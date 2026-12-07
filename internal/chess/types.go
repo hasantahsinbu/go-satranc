@@ -103,6 +103,7 @@ const (
 	FlagCastleQ    MoveFlag = 1 << 3
 	FlagDoublePush MoveFlag = 1 << 4
 	FlagPromotion  MoveFlag = 1 << 5
+	FlagDrop       MoveFlag = 1 << 6
 )
 
 func (f MoveFlag) Has(flag MoveFlag) bool { return f&flag != 0 }
@@ -117,7 +118,54 @@ type Move struct {
 
 func (m Move) isZero() bool { return m.From == m.To && m.From == 0 }
 
-func (m Move) name() string { return squareName(m.From) + squareName(m.To) }
+func (m Move) name() string {
+	if m.Flags.Has(FlagDrop) {
+		return pieceLetter(m.Promo) + "@" + squareName(m.To)
+	}
+	return squareName(m.From) + squareName(m.To)
+}
+
+// IsDrop reports whether the move places a pocket piece on an empty square.
+func (m Move) IsDrop() bool { return m.Flags.Has(FlagDrop) }
+
+// DropMove constructs a Crazyhouse pocket drop.
+func DropMove(piece Piece, to Square) Move {
+	return Move{From: NoSquare, To: to, Promo: pieceType(piece), Flags: FlagDrop}
+}
+
+// PieceType returns the colourless piece kind (Empty for an empty value).
+func PieceType(p Piece) Piece { return pieceType(p) }
+
+// PieceLetter returns the SAN/UCI letter for a piece type ("P" for pawns).
+func PieceLetter(p Piece) string {
+	if pieceType(p) == Pawn {
+		return "P"
+	}
+	return pieceLetter(pieceType(p))
+}
+
+// PieceFromLetter converts a SAN/UCI piece letter to a piece type. Pawns are
+// represented by Pawn; an unknown letter returns Empty.
+func PieceFromLetter(s string) Piece {
+	if s == "" {
+		return Empty
+	}
+	switch s[0] {
+	case 'P', 'p':
+		return Pawn
+	case 'N', 'n':
+		return Knight
+	case 'B', 'b':
+		return Bishop
+	case 'R', 'r':
+		return Rook
+	case 'Q', 'q':
+		return Queen
+	case 'K', 'k':
+		return King
+	}
+	return Empty
+}
 
 // Castling-rights bits.
 const (
@@ -142,6 +190,9 @@ type Undo struct {
 	PrevHash        uint64
 	PrevWhiteChecks int
 	PrevBlackChecks int
+	PrevPockets     [2][6]int8
+	PromotedFrom    bool
+	PromotedTo      bool
 	exploded        []explodedCell
 	kingExploded    Color
 }

@@ -43,12 +43,17 @@ func MakeMove(p *Position, m Move) Undo {
 		PrevHash:        p.Hash,
 		PrevWhiteChecks: p.WhiteChecks,
 		PrevBlackChecks: p.BlackChecks,
+		PrevPockets:     p.Pockets,
 	}
 	h := p.Hash
 	us := p.STM
 	ci := colorIndex(us)
-	moving := p.Board[m.From]
-	h ^= zPiece[ci][pieceType(moving)][m.From]
+	drop := m.Flags.Has(FlagDrop)
+	moving := Empty
+	if !drop {
+		moving = p.Board[m.From]
+		h ^= zPiece[ci][pieceType(moving)][m.From]
+	}
 
 	castle := m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ)
 	rookFrom, rookTo := castleRookSquares(p, m, us)
@@ -59,33 +64,63 @@ func MakeMove(p *Position, m Move) Undo {
 			capSq = m.To + 16
 		}
 		u.Captured = p.Board[capSq]
+		u.PromotedTo = p.Promoted[capSq]
 		if u.Captured != Empty {
 			h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][capSq]
 		}
 		p.Board[capSq] = Empty
-	} else if p.Board[m.To] != Empty && !(castle && (m.To == rookFrom || m.To == m.From)) {
+		p.Promoted[capSq] = false
+	} else if !drop && p.Board[m.To] != Empty && !(castle && (m.To == rookFrom || m.To == m.From)) {
 		// In Chess960 the king may land on its own rook's square, or already
 		// occupy its own destination. Neither case is a capture.
 		u.Captured = p.Board[m.To]
+		u.PromotedTo = p.Promoted[m.To]
 		h ^= zPiece[colorIndex(pieceColor(u.Captured))][pieceType(u.Captured)][m.To]
 	}
 
-	p.Board[m.From] = Empty
+	u.PromotedFrom = false
+	if !drop {
+		u.PromotedFrom = p.Promoted[m.From]
+		p.Board[m.From] = Empty
+		p.Promoted[m.From] = false
+	}
 	if castle {
 		// Remove the rook before placing the king so overlapping origin and
 		// destination squares (king/rook swapping files) resolve correctly.
 		h ^= zPiece[ci][Rook][rookFrom]
 		p.Board[rookFrom] = Empty
+		p.Promoted[rookFrom] = false
 	}
 	placed := moving
 	if m.Flags.Has(FlagPromotion) {
 		placed = makePiece(m.Promo, us)
 	}
+	if drop {
+		placed = makePiece(m.Promo, us)
+		if p.Pockets[ci][m.Promo] > 0 {
+			p.Pockets[ci][m.Promo]--
+		}
+		p.Promoted[m.To] = false
+	} else if p.IsCrazyhouse() {
+		if m.Flags.Has(FlagPromotion) {
+			p.Promoted[m.To] = true
+		} else {
+			p.Promoted[m.To] = u.PromotedFrom
+		}
+	}
 	p.Board[m.To] = placed
 	h ^= zPiece[ci][pieceType(placed)][m.To]
 	if castle {
 		p.Board[rookTo] = makePiece(Rook, us)
+		p.Promoted[rookTo] = false
 		h ^= zPiece[ci][Rook][rookTo]
+	}
+	if p.IsCrazyhouse() && u.Captured != Empty && pieceType(u.Captured) != King {
+		t := pieceType(u.Captured)
+		if u.PromotedTo {
+			t = Pawn
+		}
+		p.Pockets[ci][t]++
 	}
 
 	if pieceType(moving) == King {
@@ -248,7 +283,10 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 		}
 	}
 
-	if m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ) {
+	if m.Flags.Has(FlagDrop) {
+		p.Board[m.To] = Empty
+		p.Promoted[m.To] = false
+	} else if m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ) {
 		rookFrom, rookTo := castleRookSquares(p, m, mover)
 		// Clear both destination squares first, then restore king and rook;
 		// this handles every Chess960 overlap (king/rook swapping squares,
@@ -258,6 +296,10 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 		p.Board[m.From] = makePiece(King, mover)
 		p.Board[rookFrom] = makePiece(Rook, mover)
 		p.KingSq[colorIndex(mover)] = m.From
+		p.Promoted[rookTo] = false
+		p.Promoted[rookFrom] = false
+		p.Promoted[m.From] = u.PromotedFrom
+		p.Promoted[m.To] = u.PromotedTo
 	} else {
 		if m.Flags.Has(FlagPromotion) {
 			if mover == White {
@@ -278,14 +320,21 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 				capSq = m.To + 16
 			}
 			p.Board[capSq] = u.Captured
+			p.Promoted[capSq] = u.PromotedTo
+			p.Promoted[m.To] = false
 		} else if u.Captured != Empty {
 			p.Board[m.To] = u.Captured
+			p.Promoted[m.To] = u.PromotedTo
+		} else {
+			p.Promoted[m.To] = u.PromotedTo
 		}
+		p.Promoted[m.From] = u.PromotedFrom
 
 		if pieceType(p.Board[m.From]) == King {
 			p.KingSq[colorIndex(mover)] = m.From
 		}
 	}
+	p.Pockets = u.PrevPockets
 
 	p.Castling = u.PrevCastling
 	p.EP = u.PrevEP

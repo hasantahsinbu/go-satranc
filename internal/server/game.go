@@ -72,6 +72,10 @@ type Game struct {
 	ownerID         string
 	whiteID         string
 	blackID         string
+	moveTimes       []int64
+	tabBlurs        int
+	hiddenMs        int64
+	focusReturns    int
 }
 
 type gameSnapshot struct {
@@ -87,6 +91,10 @@ type gameSnapshot struct {
 	OwnerID         string
 	WhiteID         string
 	BlackID         string
+	MoveTimesMs     []int64
+	TabBlurs        int
+	HiddenMs        int64
+	FocusReturns    int
 	Multiplayer     bool
 	BerserkWhite    bool
 	BerserkBlack    bool
@@ -107,6 +115,8 @@ func (g *Game) snapshotLocked() ([]byte, error) {
 		Result: g.result, PlayerColor: g.playerColor, Clock: g.clock,
 		ClaimableReason: g.claimableReason, CreatedAt: g.createdAt,
 		OwnerID: g.ownerID, WhiteID: g.whiteID, BlackID: g.blackID, Multiplayer: g.multiplayer,
+		MoveTimesMs: append([]int64(nil), g.moveTimes...), TabBlurs: g.tabBlurs,
+		HiddenMs: g.hiddenMs, FocusReturns: g.focusReturns,
 		BerserkWhite: g.berserkWhite, BerserkBlack: g.berserkBlack,
 		BerserkBonusW: g.berserkBonusW, BerserkBonusB: g.berserkBonusB,
 		TournamentID: g.tournamentID, BestOf: g.bestOf,
@@ -185,6 +195,9 @@ func positionFromSettings(s Settings) chess.Position {
 	}
 	if v == string(chess.VariantAtomic) {
 		return chess.NewAtomicGame()
+	}
+	if v == string(chess.VariantCrazyhouse) {
+		return chess.NewCrazyhouseGame()
 	}
 	return chess.NewGame()
 }
@@ -486,6 +499,10 @@ func (g *Game) applyMove(m chess.Move) bool {
 	if g.result.Over {
 		return false
 	}
+	if spent < 0 {
+		spent = 0
+	}
+	g.moveTimes = append(g.moveTimes, spent.Milliseconds())
 
 	san := chess.MoveToSAN(&g.pos, m)
 	g.undos = append(g.undos, chess.MakeMove(&g.pos, m))
@@ -693,6 +710,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	g.LastActivityAt = now
 	g.syncClock(now)
 	st := GameState{
+		GameID:       g.ID,
 		FEN:          g.pos.FEN(),
 		Variant:      g.pos.Variant,
 		WhiteChecks:  g.pos.WhiteChecks,
@@ -722,6 +740,12 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	flat := g.pos.FlatBoard()
 	for i, pc := range flat {
 		st.Board[i] = int8(pc)
+	}
+	if g.pos.IsCrazyhouse() {
+		st.Pockets = &PocketState{
+			White: g.pos.PocketPieces(chess.White),
+			Black: g.pos.PocketPieces(chess.Black),
+		}
 	}
 	if len(g.history) > 0 {
 		last := g.history[len(g.history)-1]
@@ -781,11 +805,13 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	}
 	if !g.result.Over && g.pos.STM == viewer {
 		for _, m := range chess.GenerateLegalMoves(&g.pos) {
-			st.LegalMoves = append(st.LegalMoves, MoveJSON{
-				From: squareString(m.From),
-				To:   squareString(m.To),
-				SAN:  chess.MoveToSAN(&g.pos, m),
-			})
+			move := MoveJSON{To: squareString(m.To), SAN: chess.MoveToSAN(&g.pos, m)}
+			if m.IsDrop() {
+				move.Drop = chess.PieceLetter(m.Promo)
+			} else {
+				move.From = squareString(m.From)
+			}
+			st.LegalMoves = append(st.LegalMoves, move)
 		}
 	}
 	if st.LegalMoves == nil {
@@ -867,6 +893,20 @@ func (g *Game) findLegalMove(from, to chess.Square, promo chess.Piece) *chess.Mo
 				return &mm
 			}
 		} else if promo == chess.Empty {
+			mm := m
+			return &mm
+		}
+	}
+	return nil
+}
+
+// findLegalDrop matches a Crazyhouse drop by piece kind and destination.
+func (g *Game) findLegalDrop(to chess.Square, piece chess.Piece) *chess.Move {
+	if !g.pos.IsCrazyhouse() || piece == chess.Empty {
+		return nil
+	}
+	for _, m := range chess.GenerateLegalMoves(&g.pos) {
+		if m.IsDrop() && m.To == to && m.Promo == piece {
 			mm := m
 			return &mm
 		}

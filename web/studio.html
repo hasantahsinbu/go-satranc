@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
 <title>Çalışma Atölyesi · go-satranc</title>
 <link rel="stylesheet" href="/shared.css">
@@ -10,29 +12,32 @@
 <body data-page="studio">
 <div id="sharedShell"></div>
 <div class="app">
-  <main class="view">
+  <main id="menuView" class="view">
     <h1>Analiz ve Diyagram Atölyesi</h1>
     <section class="panel">
       <label for="studioPgn">PGN</label>
       <textarea id="studioPgn" rows="5" placeholder="PGN yapıştırın" aria-label="PGN girişi"></textarea>
       <label for="studioFen">FEN</label>
       <input id="studioFen" type="text" spellcheck="false" aria-label="FEN girişi">
-      <div class="row">
+      <div class="studio-actions">
         <button id="studioImportBtn" type="button">İçe Aktar</button>
+        <button id="studioPlayBtn" type="button">Oyna</button>
+        <button id="studioAnalyzeBtn" type="button" class="secondary" aria-label="Analiz Et">Analiz Tahtasında Aç</button>
         <button id="studioCopyPgnBtn" type="button" class="secondary">PGN Kopyala</button>
         <button id="studioCopyFenBtn" type="button" class="secondary">FEN Kopyala</button>
         <button id="studioPngBtn" type="button" class="secondary">PNG İndir</button>
         <button id="studioClipboardPngBtn" type="button" class="secondary">Görseli Kopyala</button>
-        <button id="studioAnalyzeBtn" type="button" class="secondary">Analiz Tahtasında Aç</button>
       </div>
       <div id="studioStatus" class="muted" aria-live="polite"></div>
     </section>
     <section class="panel">
       <h2>Move ağacı</h2>
       <div id="studioTree" class="history" aria-label="Hamle ağacı"></div>
-      <div id="studioBoard" class="board"></div>
-      <svg id="studioArrowsOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <div class="row">
+      <div class="board-wrap studio-board-wrap">
+        <div id="studioBoard" class="board"></div>
+        <svg id="studioArrowsOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="studio-tools">
         <label for="studioArrowFrom">Ok başı</label><input id="studioArrowFrom" maxlength="2">
         <label for="studioArrowTo">Ok sonu</label><input id="studioArrowTo" maxlength="2">
         <button id="studioArrowBtn" type="button" class="small">Ok Ekle</button>

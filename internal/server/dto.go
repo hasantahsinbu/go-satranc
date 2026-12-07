@@ -26,6 +26,7 @@ type MoveRequest struct {
 	From         string `json:"from"`
 	To           string `json:"to"`
 	Promo        string `json:"promo"`
+	Drop         string `json:"drop,omitempty"`
 	SessionToken string `json:"sessionToken,omitempty"`
 }
 
@@ -48,6 +49,13 @@ type MoveJSON struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	SAN  string `json:"san"`
+	Drop string `json:"drop,omitempty"`
+}
+
+// PocketState is the Crazyhouse reserve visible to the client.
+type PocketState struct {
+	White []string `json:"white"`
+	Black []string `json:"black"`
 }
 
 type ClockState struct {
@@ -81,6 +89,7 @@ type MaterialJSON struct {
 }
 
 type GameState struct {
+	GameID       string         `json:"gameId,omitempty"`
 	FEN          string         `json:"fen"`
 	Variant      string         `json:"variant,omitempty"`
 	WhiteChecks  int            `json:"whiteChecks,omitempty"`
@@ -104,6 +113,7 @@ type GameState struct {
 	PersonaName  string         `json:"personaName,omitempty"`
 	InCheck      bool           `json:"inCheck"`
 	LegalMoves   []MoveJSON     `json:"legalMoves,omitempty"`
+	Pockets      *PocketState   `json:"pockets,omitempty"`
 	BerserkWhite bool           `json:"berserkWhite,omitempty"`
 	BerserkBlack bool           `json:"berserkBlack,omitempty"`
 	Series       *SeriesState   `json:"series,omitempty"`
@@ -145,6 +155,7 @@ func publicRoomState(st *RoomState) *RoomState {
 	view.YourSeat = "spectator"
 	view.Role = "spectator"
 	view.DrawOfferedBy = ""
+	view.PremoveQueue = nil
 	if st.Game != nil {
 		game := *st.Game
 		game.LegalMoves = nil
@@ -178,6 +189,7 @@ type RoomRequest struct {
 	From             string          `json:"from"`
 	To               string          `json:"to"`
 	Promo            string          `json:"promo"`
+	Drop             string          `json:"drop,omitempty"`
 	Action           string          `json:"action"`
 	SessionToken     string          `json:"sessionToken,omitempty"`
 	Type             string          `json:"type"`
@@ -540,13 +552,14 @@ type MistakesResponse struct {
 // EndgameDrillDTO deliberately omits the solution so a drill list can be
 // served publicly without revealing the answer.
 type EndgameDrillDTO struct {
-	ID      string `json:"id"`
-	Variant string `json:"variant"`
-	Theme   string `json:"theme"`
-	FEN     string `json:"fen"`
-	Goal    string `json:"goal"`
-	Hint    string `json:"hint"`
-	Rating  int    `json:"rating"`
+	ID        string              `json:"id"`
+	Variant   string              `json:"variant"`
+	Theme     string              `json:"theme"`
+	FEN       string              `json:"fen"`
+	Goal      string              `json:"goal"`
+	Hint      string              `json:"hint"`
+	Rating    int                 `json:"rating"`
+	Tablebase *ai.TablebaseResult `json:"tablebase,omitempty"`
 }
 
 type EndgameDrillsResponse struct {
@@ -576,35 +589,47 @@ type AnalyzePositionRequest struct {
 }
 
 type AnalyzePositionResponse struct {
-	OK     bool               `json:"ok"`
-	Error  string             `json:"error,omitempty"`
-	EvalCp int                `json:"evalCp"`
-	MateIn int                `json:"mateIn"`
-	Lines  []ai.CandidateLine `json:"lines"`
+	OK        bool                `json:"ok"`
+	Error     string              `json:"error,omitempty"`
+	EvalCp    int                 `json:"evalCp"`
+	MateIn    int                 `json:"mateIn"`
+	Depth     int                 `json:"depth"`
+	Lines     []ai.CandidateLine  `json:"lines"`
+	Tablebase *ai.TablebaseResult `json:"tablebase,omitempty"`
 }
 
 type AnalysisMoveRequest struct {
-	FEN     string `json:"fen"`
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Promo   string `json:"promo"`
-	SAN     string `json:"san,omitempty"`
-	Variant string `json:"variant,omitempty"`
+	FEN     string   `json:"fen"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Promo   string   `json:"promo"`
+	SAN     string   `json:"san,omitempty"`
+	Moves   []string `json:"moves,omitempty"`
+	Variant string   `json:"variant,omitempty"`
 }
 
 type AnalysisMoveResponse struct {
-	OK         bool       `json:"ok"`
-	Error      string     `json:"error,omitempty"`
-	FEN        string     `json:"fen"`
-	SAN        string     `json:"san,omitempty"`
-	UCI        string     `json:"uci,omitempty"`
-	LegalMoves []MoveJSON `json:"legalMoves"`
+	OK           bool       `json:"ok"`
+	Error        string     `json:"error,omitempty"`
+	FEN          string     `json:"fen"`
+	SAN          string     `json:"san,omitempty"`
+	UCI          string     `json:"uci,omitempty"`
+	LegalMoves   []MoveJSON `json:"legalMoves"`
+	Variant      string     `json:"variant,omitempty"`
+	Turn         string     `json:"turn"`
+	Status       string     `json:"status"`
+	Result       string     `json:"result"`
+	ResultReason string     `json:"resultReason,omitempty"`
+	InCheck      bool       `json:"inCheck"`
+	EcoCode      string     `json:"ecoCode,omitempty"`
+	OpeningName  string     `json:"openingName,omitempty"`
 }
 
 type ConfigResponse struct {
 	TransportMode     string `json:"transportMode"`
 	AblyKeyConfigured bool   `json:"ablyKeyConfigured"`
 	Registered        bool   `json:"registered"`
+	Threads           int    `json:"threads"`
 }
 
 type APIError struct {

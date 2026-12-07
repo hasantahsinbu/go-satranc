@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>İlk 5 Hamle · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="openings">
+<div id="sharedShell"></div>
+<div class="app">
+  <main class="view">
+    <h1>İlk 5 Hamle · Ana Fikir</h1>
+    <p class="muted">30 saniyede açılışın çekirdek fikrini oyna. Ezber değil, plan.</p>
+    <section class="panel">
+      <div class="row">
+        <label>Taraf <select id="drillSide"><option value="">Tümü</option><option value="white">Beyaz</option><option value="black">Siyah</option></select></label>
+        <button id="drillNewBtn" class="secondary" type="button">Yeni Ders</button>
+        <span id="drillTimer" class="duel-timer">0:30</span>
+        <span id="drillStars" class="pill" aria-live="polite">☆☆☆</span>
+      </div>
+      <div id="drillTitle" class="opening-title">Yükleniyor…</div>
+      <div id="drillPips" class="drill-pips" aria-label="Hamle ilerlemesi"></div>
+    </section>
+    <section class="panel">
+      <div class="board-wrap" style="max-width:420px;margin:8px auto"><div id="drillBoard" class="board"></div><svg id="drillOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div id="drillStatus" class="muted" aria-live="polite"></div>
+      <div id="drillHint" class="muted"></div>
+    </section>
+    <aside id="drillIdea" class="panel idea-card" aria-live="polite">
+      <h2>Ana Fikir</h2>
+      <p id="drillIdeaText">—</p>
+      <p id="drillTarget" class="muted"></p>
+    </aside>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/opening-drill.js"></script>
+<script defer src="/pages/openings.js"></script>
+</body>
+</html>

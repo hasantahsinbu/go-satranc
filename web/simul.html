@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Simültane Gösteri · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="simul">
+<div id="sharedShell"></div>
+<div class="app">
+  <main class="view">
+    <h1>Simültane Gösteri</h1>
+    <p class="muted">Bir gösterici, 4–8 tahtada aynı anda oynar. Aktif tahtayı seç, sıranı kaçırma.</p>
+    <section id="simulLobby" class="panel">
+      <div class="row">
+        <input id="simulHostName" placeholder="Gösterici adı" maxlength="24" aria-label="Gösterici adı">
+        <label>Tahta <select id="simulBoards"><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select></label>
+        <label>Varyant <select id="simulVariant"><option value="standard">Standart</option><option value="crazyhouse">Crazyhouse</option><option value="chess960">Chess960</option></select></label>
+        <button id="simulCreateBtn" type="button">Gösteri Oluştur</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="simulJoinCode" placeholder="Gösteri kodu" aria-label="Gösteri kodu">
+        <input id="simulJoinName" placeholder="Adın" maxlength="24" aria-label="Adın">
+        <button id="simulJoinBtn" class="secondary" type="button">Tahtaya Katıl</button>
+      </div>
+      <div id="simulInvite" class="banner" hidden>
+        <span>Kod: <b id="simulCode"></b> · <span id="simulJoinedCount">0/8</span> oyuncu</span>
+        <button id="simulCopyBtn" class="secondary small" type="button">Kopyala</button>
+        <button id="simulStartBtn" class="small" type="button">Gösteriyi Başlat</button>
+      </div>
+      <div id="simulError" class="muted" role="alert"></div>
+    </section>
+    <section id="simulGame" class="panel" hidden>
+      <div class="row"><span id="simulStatus" class="pill">Bekleniyor</span><span id="simulActiveCount" class="muted"></span></div>
+      <div id="simulGrid" class="simul-grid" aria-live="polite"></div>
+      <div class="board-wrap" style="max-width:460px;margin:12px auto"><div id="simulBoard" class="board"></div><svg id="simulOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div id="simulBoardMeta" class="muted"></div>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/simul.js"></script>
+<script defer src="/pages/simul.js"></script>
+</body>
+</html>

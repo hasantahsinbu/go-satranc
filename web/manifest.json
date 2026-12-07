@@ -1,0 +1,37 @@
+{
+  "name": "go-satranc · Chess",
+  "short_name": "go-satranc",
+  "description": "Offline-capable chess with online multiplayer, puzzles and an adaptive engine.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e1015",
+  "theme_color": "#0e1015",
+  "lang": "tr",
+  "categories": ["games", "education"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='12'%20fill='%230e1015'/%3E%3Ctext%20x='32'%20y='46'%20font-family='sans-serif'%20font-size='44'%20font-weight='bold'%20text-anchor='middle'%20fill='%235b8cff'%3EN%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Puzzle Rush", "short_name": "Puzzle", "url": "/puzzles", "icons": [{ "src": "/icons/icon-192.svg", "sizes": "192x192", "type": "image/svg+xml" }] },
+    { "name": "Oyunsonu", "short_name": "Endgame", "url": "/endgame", "icons": [{ "src": "/icons/icon-192.svg", "sizes": "192x192", "type": "image/svg+xml" }] }
+  ]
+}

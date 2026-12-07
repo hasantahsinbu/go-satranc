@@ -22,6 +22,7 @@
   let gameId=null, state=null, selected=null, orientation='w';
   let queuedPremove=null, premoveFrom=null, premoveBusy=false;
   let premoveQueue=[]; // ordered FIFO of up to three queued moves
+  let pocketSelected=null; // Crazyhouse drop piece letter (Q/R/B/N/P)
   let clockRef={white:180000,black:180000,active:'w',t:performance.now(),frozen:true};
   let clockTimer=null, lastLowSecond=-1;
   let lastSoundMoves=0, lastStatus='playing', pendingPromo=null, toastTimer=null, audioCtx=null;
@@ -1271,12 +1272,57 @@
       if(i>=0) kingSq=String.fromCharCode(97+(i%8))+String(Math.floor(i/8)+1);
     }
     GSBoard.renderSquares(boardEl,sv.board,{
-      orientation:orientation,selected:selected,targets:(selected&&!viewState)?targetsFor(selected):[],
+      orientation:orientation,selected:selected,targets:(pocketSelected&&!viewState)?dropTargets(pocketSelected):((selected&&!viewState)?targetsFor(selected):[]),
       lastMove:sv.lastMove,checkSq:kingSq,
       premoves:!viewState?premoveQueue:[],premoveSrc:premoveFrom
     },makePieceEl);
     renderAnnotations();
     if(window.GSBoard&&window.GSBoard.enableKeyboard) GSBoard.enableKeyboard(boardEl,sq=>handleSquareTap(sq).catch(e=>toast((e&&e.message)||'Move failed')));
+    renderPockets();
+  }
+  const POCKET_TYPE={P:1,N:2,B:3,R:4,Q:5};
+  const POCKET_SIGN={P:'wp',N:'wn',B:'wb',R:'wr',Q:'wq'};
+  function pocketColorAt(position){
+    const top=orientation==='b'?'w':'b';
+    return position==='top'?top:(top==='w'?'b':'w');
+  }
+  function renderPockets(){
+    const top=$('crazyPocketsTop'), bottom=$('crazyPocketsBottom');
+    if(!top||!bottom) return;
+    const show=!!(state&&state.variant==='crazyhouse'&&state.pockets);
+    top.hidden=!show; bottom.hidden=!show;
+    if(!show){ pocketSelected=null; return; }
+    const canDrop=mode!=='online'||(roomState&&roomState.matchStarted&&roomState.status==='playing');
+    const active=state.status==='playing'&&state.turn===state.playerColor&&!viewState&&canDrop;
+    [['top',top],['bottom',bottom]].forEach(([pos,host])=>{
+      const color=pocketColorAt(pos);
+      const list=(state.pockets[color==='w'?'white':'black'])||[];
+      const counts={};
+      list.forEach(letter=>{ const key=String(letter).toUpperCase(); counts[key]=(counts[key]||0)+1; });
+      host.innerHTML='';
+      host.classList.toggle('pocket-disabled',!active);
+      const mine=active&&(color===(state.playerColor==='w'?'w':'b'));
+      Object.keys(counts).sort((a,b)=>(POCKET_TYPE[b]||0)-(POCKET_TYPE[a]||0)).forEach(letter=>{
+        const button=document.createElement('button');
+        button.type='button'; button.className='pocket-piece'+(pocketSelected===letter&&mine?' pocket-active':'');
+        button.dataset.drop=letter; button.dataset.pocketColor=color;
+        button.disabled=!mine;
+        button.setAttribute('aria-label',(color==='w'?'Beyaz':'Siyah')+' cep '+letter+' · '+counts[letter]+' adet');
+        const sign=color==='w'?1:-1;
+        button.appendChild(makePieceEl(sign*(POCKET_TYPE[letter]||1)));
+        if(counts[letter]>1){ const badge=document.createElement('span');badge.className='pocket-count';badge.textContent=counts[letter];button.appendChild(badge); }
+        if(mine) button.addEventListener('click',()=>{
+          pocketSelected=pocketSelected===letter?null:letter;
+          selected=null; premoveFrom=null; renderBoard();
+          toast(pocketSelected?letter+' seçildi · boş kareye dokun':'Cep seçimi iptal');
+        });
+        host.appendChild(button);
+      });
+    });
+  }
+  function dropTargets(piece){
+    if(!state||!state.legalMoves) return [];
+    return state.legalMoves.filter(m=>m.drop===piece).map(m=>m.to);
   }
   function renderAnnotations(){
     const overlay=$('boardOverlay');
@@ -1815,10 +1861,10 @@
       if(!dragState) renderBoard();
       if(movesChanged) renderHistory({newMove:movesChanged});
       else { const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state.pgn||''; }
-      renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s);
+      renderEval(); renderCaptured(); renderOpeningBadge(s); renderCheckPips(s); renderPockets();
     }
     if(state.status!=='playing'){
-      queuedPremove=null; premoveFrom=null;
+      queuedPremove=null; premoveFrom=null; pocketSelected=null;
       if(promoModal&&!promoModal.hidden) closePromo();
     }
     const active=state.turn==='w'?'White':'Black';
@@ -1906,10 +1952,35 @@
     setDock(true);
     const ap=$('analyzePostBtn'); if(ap) ap.hidden=false;
     if(reviewSnapshots.length&&!viewState) setReviewIndex(reviewSnapshots.length-1);
+    loadFairPlay();
+  }
+  async function loadFairPlay(){
+    const panel=$('fairPlayPanel'); if(!panel||!state) return;
+    const id=state.gameId||gameId||'';
+    if(!id){ panel.hidden=true; return; }
+    let path='/api/game/'+encodeURIComponent(id)+'/fairplay';
+    if(mode==='online'&&roomId) path+='?clientId='+encodeURIComponent(seatToken||clientId)+'&sessionToken='+encodeURIComponent(seatToken||'');
+    try{
+      const d=await api(path);
+      if(!d||d.ok===false){ panel.hidden=true; return; }
+      panel.hidden=false;
+      const verdict=d.verdict==='clean'?'Temiz':d.verdict==='watch'?'İzle':'İncele';
+      const summary=$('fairPlaySummary');
+      if(summary) summary.textContent='Karar: '+verdict+' · güven %'+Math.round(d.confidence||0)+' · '+((d.timing&&d.timing.samples)||0)+' hamle zamanı · motor uyumu %'+(d.engineAgreement||0);
+      const stats=$('fairPlayStats'); if(stats){ stats.textContent='';
+        [['Ortalama',((d.timing&&d.timing.meanMs)||0).toFixed(0)+' ms'],['Sapma',((d.timing&&d.timing.stddevMs)||0).toFixed(0)+' ms'],['Tutarlılık',Math.round((d.timing&&d.timing.consistency)||0)],['Sekme',((d.telemetry&&d.telemetry.tabBlurs)||0)]].forEach(([k,v])=>{const s=document.createElement('span');s.className='pill';s.textContent=k+': '+v;stats.appendChild(s);});
+      }
+      const crit=$('fairPlayCritical'); if(crit){ crit.textContent='';
+        (d.criticalPositions||[]).forEach(c=>{const row=document.createElement('div');row.className='muted';row.textContent='#'+(c.ply||0)+' '+(c.moveSan||'')+' · '+c.kind+' · '+(c.swing>0?'+':'')+c.swing+' cp';crit.appendChild(row);});
+        if(!(d.criticalPositions||[]).length){const row=document.createElement('div');row.className='muted';row.textContent='Kritik değerlendirme sıçraması yok.';crit.appendChild(row);}
+      }
+      const notes=$('fairPlayNotes'); if(notes) notes.textContent=(d.notes||[]).join(' ');
+    }catch(e){ panel.hidden=true; }
   }
   function resetOutcome(){
     const ot=$('outcomeText'); if(ot) ot.textContent=(state&&state.turn==='b'?'Black':'White')+' to move';
     const strip=$('outcomeStrip'); if(strip) strip.classList.remove('finished','draw');
+    const fp=$('fairPlayPanel'); if(fp) fp.hidden=true;
     setDock(false);
   }
 
@@ -1980,6 +2051,25 @@
     lastSoundMoves=state.moves.length;
     syncClockRef(); setClockColorText();
     renderBoard(); renderCaptured(); renderHistory(); renderEval();
+  }
+
+  async function sendDrop(piece,to){
+    if(moveInFlight||!state) return false;
+    moveInFlight=true;
+    try{
+      let data;
+      try{
+        data=mode==='online'
+          ? await api('/api/room/move',{roomId:roomId,clientId:seatToken||clientId,from:'',to:to,promo:'',drop:piece})
+          : await api('/api/move',{gameId:gameId,from:'',to:to,promo:'',drop:piece});
+      }catch(e){ toast((e&&e.message)||'Drop failed — try again'); return false; }
+      if(!data.ok){ sound('illegal'); toast(data.error||'Illegal drop'); return false; }
+      clearAnnotations();
+      if(mode==='online'){
+        if(data.state) handleRoomState(data.state,null); else refreshState();
+      }else applyState(data.state);
+      return true;
+    }finally{ moveInFlight=false; }
   }
 
   async function sendMove(from,to,promo){
@@ -2100,6 +2190,12 @@
     }
     const pc=state.board[idxOf(sq)];
     const mine=state.playerColor==='w'?pc>0:pc<0;
+    if(pocketSelected){
+      if(state.status==='playing'&&state.turn===state.playerColor&&dropTargets(pocketSelected).includes(sq)){
+        const piece=pocketSelected; pocketSelected=null; await sendDrop(piece,sq); return;
+      }
+      pocketSelected=null; renderBoard();
+    }
 
     if(state.turn!==state.playerColor){
       if(queuedPremove&&(sq===queuedPremove.to||sq===queuedPremove.from)){
@@ -2740,7 +2836,11 @@
     renderEditorBoard();
   }
   function openEditor(){
-    $('editorModal').hidden=false;
+    const modal=$('editorModal');
+    // The dedicated editor owns the editor DOM. The home-page shortcut must
+    // navigate there instead of dereferencing controls that do not exist.
+    if(!modal){ window.location.href='/editor'; return; }
+    modal.hidden=false;
     if(!$('editorFen').value) $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     applyEditorFEN($('editorFen').value);
     renderEditorPalette(); renderEditorCastling();
@@ -3061,7 +3161,8 @@
   }
   async function createRoom(){
     const d=await api('/api/room/create',Object.assign({side:$('onlineSide').value,
-      isPublic:$('publicRoom').checked,bestOf:parseInt($('roomBestOf').value,10)||1},timeControl()));
+      isPublic:$('publicRoom').checked,bestOf:parseInt($('roomBestOf').value,10)||1,
+      variant:($('variant')&&$('variant').value)||'standard'},timeControl()));
     if(!d.ok||d.error){ toast(d.error||'Could not create table'); return; }
     seatToken=d.seatToken||null;
     saveSeatSession(d.roomId,seatToken,'host');
@@ -3371,40 +3472,54 @@
   on('reviewPrev', 'click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-2:reviewIndex-1); });
   on('reviewNext', 'click',()=>{ if(reviewable()) setReviewIndex(reviewIndex<0?reviewSnapshots.length-1:reviewIndex+1); });
   on('analyzePostBtn', 'click',openAnalysisFromGame);
-  on('menuAnalysisBtn', 'click',()=>{ window.location.href='/analysis'; });
 
   function setActiveNav(key){
     document.querySelectorAll('.nav-item').forEach(b=>{
       const route=b.getAttribute('href');
       const match=key?(b.dataset.nav===key||route===(key==='play'?'/':'/'+key)):(route===location.pathname);
       b.classList.toggle('active',!!match);
+      if(match) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
     });
   }
-  function closeMobileNav(){
+  function closeMobileNav(restoreFocus){
     const m=$('mobileNav'); if(!m) return;
     m.hidden=true;
-    const b=$('mobileMenuBtn'); if(b) b.setAttribute('aria-expanded','false');
+    const backdrop=$('mobileNavBackdrop'); if(backdrop) backdrop.hidden=true;
+    document.body.classList.remove('nav-open');
+    const b=$('mobileMenuBtn');
+    if(b){ b.setAttribute('aria-expanded','false'); if(restoreFocus&&b.offsetParent) b.focus(); }
+  }
+  function openMobileNav(){
+    const m=$('mobileNav'),b=$('mobileMenuBtn'); if(!m||!b) return;
+    m.hidden=false;
+    const backdrop=$('mobileNavBackdrop'); if(backdrop) backdrop.hidden=false;
+    document.body.classList.add('nav-open'); b.setAttribute('aria-expanded','true');
+    const active=m.querySelector('[aria-current="page"]')||m.querySelector('.nav-item');
+    if(active) active.focus({preventScroll:true});
   }
   function navigateTo(key){
-    closeMobileNav();
+    closeMobileNav(false);
     setActiveNav(key);
   }
   document.querySelectorAll('.nav-item').forEach(link=>{
-    link.addEventListener('click',e=>{
-      if(link.tagName==='A') return; // native navigation
-      navigateTo(link.dataset.nav);
-    });
+    link.addEventListener('click',()=>{ closeMobileNav(false); });
   });
   if($('mobileMenuBtn')) on('mobileMenuBtn', 'click',e=>{
     e.stopPropagation();
     const m=$('mobileNav'); if(!m) return;
-    m.hidden=!m.hidden;
-    $('mobileMenuBtn').setAttribute('aria-expanded',String(!m.hidden));
+    if(m.hidden) openMobileNav(); else closeMobileNav(true);
   });
+  on('mobileNavBackdrop','click',()=>closeMobileNav(true));
   document.addEventListener('click',e=>{
     const m=$('mobileNav'); if(!m||m.hidden) return;
-    if(!m.contains(e.target)&&e.target!==$('mobileMenuBtn')) closeMobileNav();
+    if(!m.contains(e.target)&&e.target!==$('mobileMenuBtn')&&!$('mobileMenuBtn').contains(e.target)) closeMobileNav(false);
   });
+  document.addEventListener('keydown',e=>{
+    const m=$('mobileNav');
+    if(e.key==='Escape'&&m&&!m.hidden){ e.preventDefault(); e.stopPropagation(); closeMobileNav(true); }
+  });
+  window.addEventListener('resize',()=>{ if(innerWidth>=768) closeMobileNav(false); });
+  window.addEventListener('pagehide',()=>closeMobileNav(false));
   on('reviewLast', 'click',()=>{ if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   on('reviewToggle', 'click',()=>{ if(viewState) exitReview(); else if(reviewable()) setReviewIndex(reviewSnapshots.length-1); });
   on('copyPgnBtn', 'click',copyPGN);
@@ -3447,7 +3562,6 @@
 
   // Appearance modal & controls (opening it never touches game clocks).
   on('themeBtn', 'click',openThemeModal);
-  on('menuThemeBtn', 'click',openThemeModal);
   on('themeCloseBtn', 'click',closeThemeModal);
   on('themeModal', 'click',e=>{ if(e.target===$('themeModal')) closeThemeModal(); });
   function isTypingTarget(el){
@@ -3621,6 +3735,17 @@
     await applicationReady;
     arrangeCompactToolbars();
     showMenu();
+    let pendingPlay=null;
+    try{
+      pendingPlay=JSON.parse(sessionStorage.getItem('pendingPlayGame')||'null');
+      sessionStorage.removeItem('pendingPlayGame');
+    }catch(e){}
+    if(pendingPlay&&pendingPlay.fen){
+      const variant=$('variant'),side=$('side');
+      if(variant&&Array.from(variant.options).some(o=>o.value===pendingPlay.variant))variant.value=pendingPlay.variant;
+      if(side)side.value=pendingPlay.side==='b'?'black':'white';
+      await startGame(false,pendingPlay.fen);
+    }
     refreshLobby();
     const params=new URLSearchParams(location.search);
     const id=params.get('room');
@@ -3648,6 +3773,22 @@
     if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
       navigator.serviceWorker.register('/sw.js').catch(()=>{});
     }
+    const syncNetwork=()=>{
+      const pill=$('connPill'), text=$('connText'), dot=$('connDot');
+      if(!navigator.onLine){
+        if(pill) pill.hidden=false;
+        if(text) text.textContent='Çevrimdışı';
+        if(dot) dot.style.background='var(--bad)';
+      }else if(text&&text.textContent==='Çevrimdışı'){
+        if(text) text.textContent='Bağlı';
+        if(dot) dot.style.background='var(--good)';
+        if(mode!=='online'&&pill) pill.hidden=true;
+        toast('Bağlantı geri geldi');
+      }
+    };
+    window.addEventListener('online',syncNetwork);
+    window.addEventListener('offline',()=>{ syncNetwork(); toast('Çevrimdışı · yerel oyun kullanılabilir'); });
+    syncNetwork();
     setActiveNav(PAGE);
     if(window.GSTimers) GSTimers.configure(PAGE);
   }

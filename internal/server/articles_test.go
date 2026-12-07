@@ -33,7 +33,7 @@ func TestArticleSecurityAndLocalization(t *testing.T) {
 	}
 	// Raw HTML is stripped from structured blocks.
 	createBody := `{"title":"Açılış Tuzakları","summary":"Tuzaklar","category":"Açılış",
-	  "status":"published","sessionToken":"`+owner.Token+`","blocks":[
+	  "status":"published","sessionToken":"` + owner.Token + `","blocks":[
 	  {"type":"paragraph","text":"Merkez <script>alert(1)</script> önemlidir"},
 	  {"type":"heading","text":"Tuzak"},
 	  {"type":"fen","fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}

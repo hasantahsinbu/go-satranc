@@ -9,6 +9,7 @@ const (
 	VariantThreeCheck Variant = "threecheck"
 	VariantKOTH       Variant = "koth"
 	VariantAtomic     Variant = "atomic"
+	VariantCrazyhouse Variant = "crazyhouse"
 )
 
 const (
@@ -23,7 +24,7 @@ var KOTHCenterSquares = [4]Square{
 // IsVariantValid reports whether v is a supported variant name.
 func IsVariantValid(v string) bool {
 	switch Variant(v) {
-	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic:
+	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic, VariantCrazyhouse:
 		return true
 	}
 	return false
@@ -216,6 +217,58 @@ func (p *Position) IsKOTH() bool { return p.Variant == string(VariantKOTH) }
 
 // IsAtomic reports whether the position uses Atomic chess rules.
 func (p *Position) IsAtomic() bool { return p.Variant == string(VariantAtomic) }
+
+// IsCrazyhouse reports whether pocket drops are legal.
+func (p *Position) IsCrazyhouse() bool { return p.Variant == string(VariantCrazyhouse) }
+
+// NewCrazyhouseGame returns the standard start position with empty pockets.
+func NewCrazyhouseGame() Position {
+	p := NewGame()
+	p.Variant = string(VariantCrazyhouse)
+	p.Hash = computeHash(&p)
+	return p
+}
+
+// PocketCount reports how many pieces of type t are in c's pocket.
+func (p *Position) PocketCount(c Color, t Piece) int {
+	if !p.IsCrazyhouse() {
+		return 0
+	}
+	t = pieceType(t)
+	if t < Pawn || t > Queen {
+		return 0
+	}
+	return int(p.Pockets[colorIndex(c)][t])
+}
+
+// PocketPieces returns the pocket contents as SAN letters, strongest first.
+func (p *Position) PocketPieces(c Color) []string {
+	out := make([]string, 0, 8)
+	if !p.IsCrazyhouse() {
+		return out
+	}
+	for _, t := range []Piece{Queen, Rook, Bishop, Knight, Pawn} {
+		letter := PieceLetter(t)
+		for i := 0; i < int(p.Pockets[colorIndex(c)][t]); i++ {
+			out = append(out, letter)
+		}
+	}
+	return out
+}
+
+// AddPocket adds n pieces of type t to c's pocket (used by drops/unmake and
+// the AI's pocket evaluation). Invalid piece kinds are ignored.
+func (p *Position) AddPocket(c Color, t Piece, n int) {
+	t = pieceType(t)
+	if !p.IsCrazyhouse() || t < Pawn || t > Queen || n == 0 {
+		return
+	}
+	v := int(p.Pockets[colorIndex(c)][t]) + n
+	if v < 0 {
+		v = 0
+	}
+	p.Pockets[colorIndex(c)][t] = int8(v)
+}
 
 // NewKOTHGame returns a standard start position with King of the Hill rules.
 func NewKOTHGame() Position {

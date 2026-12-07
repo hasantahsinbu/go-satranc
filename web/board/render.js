@@ -15,7 +15,7 @@
   // once per host; every subsequent render diffs state in place so pointer
   // drags and event listeners survive clock ticks and spectator updates.
   const registry=new WeakMap();
-  const MANAGED=new Set(['sq','dark','light','last','check','selected','target','capture','premove','premove-src']);
+  const MANAGED=new Set(['sq','dark','light','last','check','selected','target','capture','premove','premove-1','premove-2','premove-3','premove-src']);
   const sqName=idx=>String.fromCharCode(97+(idx&7))+String((idx>>3)+1);
   function visualOrder(flip){
     const order=[];
@@ -86,6 +86,7 @@
         last:last.has(sq),
         check:opts.checkSq===sq,
         premove:preIndex.has(sq),
+        premoveIndex:preIndex.get(sq)||'',
         premoveSrc:preSrc.has(sq)
       };
       const prev=entry.state[idx];
@@ -101,6 +102,7 @@
       if(state.target) classes.push('target');
       if(state.capture) classes.push('capture');
       if(state.premove) classes.push('premove');
+      if(state.premove) classes.push('premove-'+state.premoveIndex);
       if(state.premoveSrc) classes.push('premove-src');
       // Preserve classes owned by drag/gesture code (managed set is fixed).
       let extras=[];

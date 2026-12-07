@@ -162,7 +162,12 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 // iterativeDeepening is the shared implementation. excluded root moves are
 // skipped so multi-PV analysis can request distinct candidate lines.
 func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int) SearchResult {
-	gen := NewTTSearch()
+	return iterativeDeepeningWithGen(pos, cfg, deadline, cancel, excluded, history, NewTTSearch())
+}
+
+// iterativeDeepeningWithGen is the shared implementation with an explicit TT
+// generation so Lazy SMP workers can reuse each other's entries safely.
+func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int, gen uint32) SearchResult {
 	root := pos.Clone()
 	if score, terminal := variantTerminalScore(&root, 0); terminal {
 		return SearchResult{Score: score}

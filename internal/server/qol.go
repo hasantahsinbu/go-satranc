@@ -40,14 +40,14 @@ func handleClipboardImport(w http.ResponseWriter, r *http.Request) {
 }
 
 type qolResponse struct {
-	OK       bool               `json:"ok"`
-	Error    string             `json:"error,omitempty"`
-	Kind     string             `json:"kind,omitempty"`
-	FEN      string             `json:"fen,omitempty"`
-	Info     *chess.PGNInfo `json:"info,omitempty"`
-	Tree     []*chess.TreeNode `json:"tree,omitempty"`
-	Notes  []trapNote       `json:"notes,omitempty"`
-	NoteTR string           `json:"noteTr,omitempty"`
+	OK     bool              `json:"ok"`
+	Error  string            `json:"error,omitempty"`
+	Kind   string            `json:"kind,omitempty"`
+	FEN    string            `json:"fen,omitempty"`
+	Info   *chess.PGNInfo    `json:"info,omitempty"`
+	Tree   []*chess.TreeNode `json:"tree,omitempty"`
+	Notes  []trapNote        `json:"notes,omitempty"`
+	NoteTR string            `json:"noteTr,omitempty"`
 }
 
 type trapNote struct {
@@ -76,7 +76,7 @@ func detectTrapNotes(plies []AnalyzePly) []trapNote {
 		}
 		note := trapNote{
 			Ply: ply.Ply, Type: ply.Classification,
-			TextTR: ply.SAN + " hamlesi tahmini olarak kaçırılmış bir fırsat.",
+			TextTR:  ply.SAN + " hamlesi tahmini olarak kaçırılmış bir fırsat.",
 			Article: "/articles", Analysis: "/analysis",
 		}
 		if ply.BestAltUCI != "" {
@@ -89,10 +89,10 @@ func detectTrapNotes(plies []AnalyzePly) []trapNote {
 
 func handleTrapNotes(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		FEN    string       `json:"fen"`
-		Moves  []string     `json:"moves"`
-		Variant string      `json:"variant"`
-		BudgetMS int        `json:"budgetMs"`
+		FEN      string   `json:"fen"`
+		Moves    []string `json:"moves"`
+		Variant  string   `json:"variant"`
+		BudgetMS int      `json:"budgetMs"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, qolResponse{Error: "invalid JSON"})
@@ -109,15 +109,15 @@ func handleTrapNotes(w http.ResponseWriter, r *http.Request) {
 }
 
 type prefsResponse struct {
-	OK       bool   `json:"ok"`
-	NoteTR   string `json:"noteTr,omitempty"`
-	Prefs    map[string]bool `json:"prefs,omitempty"`
+	OK     bool            `json:"ok"`
+	NoteTR string          `json:"noteTr,omitempty"`
+	Prefs  map[string]bool `json:"prefs,omitempty"`
 }
 
 func handlePlayerPrefs(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		AutoQueen bool `json:"autoQueen"`
-		TimePulse bool `json:"timePulse"`
+		AutoQueen     bool `json:"autoQueen"`
+		TimePulse     bool `json:"timePulse"`
 		SpectatorEval bool `json:"spectatorEval"`
 	}
 	if err := decode(r, &req); err != nil {

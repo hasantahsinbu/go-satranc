@@ -65,7 +65,7 @@ func TestRematchHTTPAuthorization(t *testing.T) {
 	srv := newServerForTest(t, mgr)
 	defer srv.Close()
 	room, _ := mgr.Rooms().CreateWithVisibility(settingsForRoom(), chess.White, false)
-	body := `{"roomId":"`+room.ID+`","clientId":"attacker"}`
+	body := `{"roomId":"` + room.ID + `","clientId":"attacker"}`
 	rec := postJSON(t, srv.Config.Handler, "/api/rematch/offer", body)
 	if rec.Code != 403 {
 		t.Fatalf("unseated attacker could offer: %d %s", rec.Code, rec.Body.String())

@@ -35,7 +35,7 @@ type Room struct {
 	IsPublic       bool
 	Spectators     map[string]time.Time
 	DrawOfferedBy  chess.Color
-	Premove        [2]*pendingPremove
+	Premove        [2][]pendingPremove
 	TakebackAsked  [2]bool
 	Version        uint64
 	Created        time.Time
@@ -51,9 +51,10 @@ type Room struct {
 }
 
 type pendingPremove struct {
-	From  string
-	To    string
-	Promo string
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Promo string `json:"promo,omitempty"`
+	Drop  string `json:"drop,omitempty"`
 }
 
 func touchLocked(room *Room) { room.LastActivityAt = time.Now() }
@@ -434,6 +435,11 @@ func (m *RoomManager) Move(roomID, clientID, fromName, toName, promoName string)
 }
 
 func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName, promoName string) error {
+	return m.MoveDropWithSession(roomID, clientID, token, fromName, toName, promoName, "")
+}
+
+// MoveDropWithSession extends MoveWithSession with Crazyhouse pocket drops.
+func (m *RoomManager) MoveDropWithSession(roomID, clientID, token, fromName, toName, promoName, dropName string) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
@@ -465,12 +471,17 @@ func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName,
 		return errors.New("not your turn")
 	}
 	from, to := chess.ParseSquare(fromName), chess.ParseSquare(toName)
-	if !from.Valid() || !to.Valid() {
+	if !to.Valid() || (dropName == "" && !from.Valid()) {
 		g.mu.Unlock()
 		room.mu.Unlock()
 		return errors.New("invalid squares")
 	}
-	mv := g.findLegalMove(from, to, promotionPiece(promoName))
+	var mv *chess.Move
+	if dropName != "" {
+		mv = g.findLegalDrop(to, chess.PieceFromLetter(dropName))
+	} else {
+		mv = g.findLegalMove(from, to, promotionPiece(promoName))
+	}
 	if mv == nil {
 		g.mu.Unlock()
 		room.mu.Unlock()
@@ -492,6 +503,11 @@ func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName,
 // A premove is geometry, not legality: it is consumed automatically when the
 // turn arrives and is discarded if still illegal at that point.
 func (m *RoomManager) QueuePremove(roomID, clientID, token, fromName, toName, promoName string) error {
+	return m.QueuePremoveDrop(roomID, clientID, token, fromName, toName, promoName, "")
+}
+
+// QueuePremoveDrop appends one premove to a player's FIFO queue (max 3).
+func (m *RoomManager) QueuePremoveDrop(roomID, clientID, token, fromName, toName, promoName, dropName string) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
@@ -507,11 +523,16 @@ func (m *RoomManager) QueuePremove(roomID, clientID, token, fromName, toName, pr
 		return errors.New("match has not started")
 	}
 	from, to := chess.ParseSquare(fromName), chess.ParseSquare(toName)
-	if !from.Valid() || !to.Valid() {
+	if !to.Valid() || (dropName == "" && !from.Valid()) {
 		room.mu.Unlock()
 		return errors.New("invalid squares")
 	}
-	room.Premove[colorIndex(seat.Color)] = &pendingPremove{From: fromName, To: toName, Promo: promoName}
+	ci := colorIndex(seat.Color)
+	if len(room.Premove[ci]) >= 3 {
+		room.mu.Unlock()
+		return errors.New("premove queue is full")
+	}
+	room.Premove[ci] = append(room.Premove[ci], pendingPremove{From: fromName, To: toName, Promo: promoName, Drop: dropName})
 	room.Version++
 	room.mu.Unlock()
 	m.Broadcast(room, "premove")
@@ -541,16 +562,21 @@ func (m *RoomManager) CancelPremove(roomID, clientID, token string) error {
 // cancelling the queue takes effect before the next reply.
 func (m *RoomManager) consumePremoveLocked(room *Room) bool {
 	idx := colorIndex(room.Game.pos.STM)
-	pm := room.Premove[idx]
-	if pm == nil {
+	if len(room.Premove[idx]) == 0 {
 		return false
 	}
-	room.Premove[idx] = nil
+	pm := room.Premove[idx][0]
+	room.Premove[idx] = room.Premove[idx][1:]
 	from, to := chess.ParseSquare(pm.From), chess.ParseSquare(pm.To)
-	if !from.Valid() || !to.Valid() {
+	if !to.Valid() || (pm.Drop == "" && !from.Valid()) {
 		return false
 	}
-	mv := room.Game.findLegalMove(from, to, promotionPiece(pm.Promo))
+	var mv *chess.Move
+	if pm.Drop != "" {
+		mv = room.Game.findLegalDrop(to, chess.PieceFromLetter(pm.Drop))
+	} else {
+		mv = room.Game.findLegalMove(from, to, promotionPiece(pm.Promo))
+	}
 	if mv == nil {
 		return false
 	}
@@ -587,7 +613,7 @@ func (m *RoomManager) RequestTakeback(roomID, clientID, token string) (bool, err
 		}
 		room.Game.mu.Unlock()
 		room.TakebackAsked = [2]bool{}
-		room.Premove = [2]*pendingPremove{}
+		room.Premove = [2][]pendingPremove{}
 		room.DrawOfferedBy = chess.Color(0)
 		room.Version++
 	}
@@ -633,11 +659,16 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 		}
 		g.finish(chess.Win(seat.Color.Opponent(), "resignation"))
 		note = "resigned"
+		// Terminal actions are not moves, so they must persist the completed
+		// record themselves. Otherwise archives and post-game review cannot
+		// find a game that ended without a final move.
+		g.persistTransitionLocked()
 	case "abort", "leave":
 		// Returning to the menu freezes both clocks immediately and stops any
 		// engine work, even if the match had not produced a result yet.
 		g.abort()
 		note = "aborted"
+		g.persistTransitionLocked()
 	case "offerDraw":
 		if g.result.Over {
 			g.mu.Unlock()
@@ -658,6 +689,7 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 		g.finish(chess.Draw("draw agreed"))
 		room.DrawOfferedBy = chess.Color(0)
 		note = "draw_accepted"
+		g.persistTransitionLocked()
 	case "rematch":
 		if !g.result.Over {
 			g.mu.Unlock()
@@ -753,23 +785,24 @@ func (m *RoomManager) SweepStale(timeout time.Duration) {
 
 // RoomState is the per-viewer snapshot returned by HTTP and SSE endpoints.
 type RoomState struct {
-	RoomID         string     `json:"roomId"`
-	Status         string     `json:"status"` // waiting | playing | finished
-	Version        uint64     `json:"version"`
-	HostConnected  bool       `json:"hostConnected"`
-	GuestConnected bool       `json:"guestConnected"`
-	GuestJoined    bool       `json:"guestJoined"`
-	HostColor      string     `json:"hostColor"`
-	GuestColor     string     `json:"guestColor"`
-	YourSeat       string     `json:"yourSeat"` // host | guest | spectator
-	Role           string     `json:"role"`     // host | guest | spectator
-	YourColor      string     `json:"yourColor,omitempty"`
-	SpectatorCount int        `json:"spectatorCount"`
-	DrawOfferedBy  string     `json:"drawOfferedBy"`
-	MatchStarted   bool       `json:"matchStarted"`
-	Note           string     `json:"note,omitempty"`
-	MoveCount      int        `json:"moveCount"`
-	Game           *GameState `json:"game"`
+	RoomID         string           `json:"roomId"`
+	Status         string           `json:"status"` // waiting | playing | finished
+	Version        uint64           `json:"version"`
+	HostConnected  bool             `json:"hostConnected"`
+	GuestConnected bool             `json:"guestConnected"`
+	GuestJoined    bool             `json:"guestJoined"`
+	HostColor      string           `json:"hostColor"`
+	GuestColor     string           `json:"guestColor"`
+	YourSeat       string           `json:"yourSeat"` // host | guest | spectator
+	Role           string           `json:"role"`     // host | guest | spectator
+	YourColor      string           `json:"yourColor,omitempty"`
+	SpectatorCount int              `json:"spectatorCount"`
+	DrawOfferedBy  string           `json:"drawOfferedBy"`
+	MatchStarted   bool             `json:"matchStarted"`
+	Note           string           `json:"note,omitempty"`
+	MoveCount      int              `json:"moveCount"`
+	PremoveQueue   []pendingPremove `json:"premoveQueue,omitempty"`
+	Game           *GameState       `json:"game"`
 }
 
 // Snapshot builds a viewer-specific room state.
@@ -817,6 +850,10 @@ func snapshotLocked(room *Room, clientID string) *RoomState {
 	if viewer != chess.Color(0) {
 		yourColor = colorName(viewer)
 	}
+	var premoveView []pendingPremove
+	if viewer != chess.Color(0) {
+		premoveView = append([]pendingPremove(nil), room.Premove[colorIndex(viewer)]...)
+	}
 	return &RoomState{
 		RoomID:         room.ID,
 		Status:         status,
@@ -833,6 +870,7 @@ func snapshotLocked(room *Room, clientID string) *RoomState {
 		DrawOfferedBy:  drawBy,
 		MatchStarted:   room.Started,
 		MoveCount:      len(st.Moves),
+		PremoveQueue:   premoveView,
 		Game:           &st,
 	}
 }

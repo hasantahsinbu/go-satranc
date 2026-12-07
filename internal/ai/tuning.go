@@ -10,16 +10,16 @@ import (
 // V30-42/43: guarded parameter tuning. Only knobs on the approved registry
 // may be changed, never arbitrary weights or production profile defaults.
 type TuningKnob struct {
-	Name    string
-	Apply   func(*Profile, int)
+	Name     string
+	Apply    func(*Profile, int)
 	Min, Max int
 }
 
 var tuningRegistry = map[string]TuningKnob{
-	"LMRMinMove":    {"LMRMinMove", func(p *Profile, v int) { p.LMRMinMove = v }, 1, 12},
-	"LMRMinDepth":   {"LMRMinDepth", func(p *Profile, v int) { p.LMRMinDepth = v }, 1, 8},
-	"LMRReduction1": {"LMRReduction1", func(p *Profile, v int) { p.LMRReduction1 = v }, 0, 4},
-	"NullReduction": {"NullReduction", func(p *Profile, v int) { p.NullReduction = v }, 0, 4},
+	"LMRMinMove":      {"LMRMinMove", func(p *Profile, v int) { p.LMRMinMove = v }, 1, 12},
+	"LMRMinDepth":     {"LMRMinDepth", func(p *Profile, v int) { p.LMRMinDepth = v }, 1, 8},
+	"LMRReduction1":   {"LMRReduction1", func(p *Profile, v int) { p.LMRReduction1 = v }, 0, 4},
+	"NullReduction":   {"NullReduction", func(p *Profile, v int) { p.NullReduction = v }, 0, 4},
 	"QuiescenceDepth": {"QuiescenceDepth", func(p *Profile, v int) { p.QuiescenceDepth = v }, 0, 8},
 }
 
@@ -58,18 +58,18 @@ func TuningKnobNames() []string {
 // SweepRecord records every measurement needed to reproduce or reject a
 // tuning result. No ELO claim is made from a small sample.
 type SweepRecord struct {
-	Version     string         `json:"version"`
-	Seed        int64          `json:"seed"`
-	Knobs       map[string]int `json:"knobs"`
-	Commit      string         `json:"commit,omitempty"`
-	GoVersion   string         `json:"goVersion"`
-	Platform    string         `json:"platform"`
-	CPUs        int            `json:"cpus"`
-	Games       int            `json:"games"`
-	Result      MatchResult    `json:"result"`
-	CorpusHash  string         `json:"corpusHash"`
-	SampleOK    bool           `json:"sampleOk"`
-	DurationMS  int64          `json:"durationMs"`
+	Version    string         `json:"version"`
+	Seed       int64          `json:"seed"`
+	Knobs      map[string]int `json:"knobs"`
+	Commit     string         `json:"commit,omitempty"`
+	GoVersion  string         `json:"goVersion"`
+	Platform   string         `json:"platform"`
+	CPUs       int            `json:"cpus"`
+	Games      int            `json:"games"`
+	Result     MatchResult    `json:"result"`
+	CorpusHash string         `json:"corpusHash"`
+	SampleOK   bool           `json:"sampleOk"`
+	DurationMS int64          `json:"durationMs"`
 }
 
 // RunSweep applies fixed knobs to both sides (candidate vs baseline) and

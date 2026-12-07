@@ -67,7 +67,7 @@ func SanitizeArticleBlocks(blocks []storage.ContentBlock) ([]storage.ContentBloc
 }
 
 var (
-	ErrArticleInvalid = &articleError{"invalid article"}
+	ErrArticleInvalid  = &articleError{"invalid article"}
 	ErrArticleReadOnly = &articleError{"article is read-only"}
 )
 
@@ -76,23 +76,23 @@ type articleError struct{ message string }
 func (e *articleError) Error() string { return e.message }
 
 type articleRequest struct {
-	ID       string   `json:"id,omitempty"`
-	Title    string   `json:"title"`
-	Summary  string   `json:"summary"`
-	Category string   `json:"category"`
-	Tags     []string `json:"tags"`
-	Blocks   []storage.ContentBlock `json:"blocks"`
-	Status   string   `json:"status"`
-	Comment  string   `json:"comment,omitempty"`
-	SessionToken string `json:"sessionToken,omitempty"`
-	ActorID  string   `json:"actorId,omitempty"`
+	ID           string                 `json:"id,omitempty"`
+	Title        string                 `json:"title"`
+	Summary      string                 `json:"summary"`
+	Category     string                 `json:"category"`
+	Tags         []string               `json:"tags"`
+	Blocks       []storage.ContentBlock `json:"blocks"`
+	Status       string                 `json:"status"`
+	Comment      string                 `json:"comment,omitempty"`
+	SessionToken string                 `json:"sessionToken,omitempty"`
+	ActorID      string                 `json:"actorId,omitempty"`
 }
 
 type articleResponse struct {
-	OK       bool                `json:"ok"`
-	Error    string              `json:"error,omitempty"`
-	Article  *storage.Article    `json:"article,omitempty"`
-	Articles []storage.Article   `json:"articles,omitempty"`
+	OK       bool                     `json:"ok"`
+	Error    string                   `json:"error,omitempty"`
+	Article  *storage.Article         `json:"article,omitempty"`
+	Articles []storage.Article        `json:"articles,omitempty"`
 	Comments []storage.ArticleComment `json:"comments,omitempty"`
 }
 
@@ -306,7 +306,7 @@ func handleArticleReact(w http.ResponseWriter, r *http.Request, mgr *Manager, ki
 			return
 		}
 		if err := mgr.Store().PutArticleComment(storage.ArticleComment{
-			ID: "co-" + hex.EncodeToString(sha256.New().Sum([]byte(owner+req.ID+text)))[:12],
+			ID:        "co-" + hex.EncodeToString(sha256.New().Sum([]byte(owner + req.ID + text)))[:12],
 			ArticleID: req.ID, AuthorID: owner, Text: text, Status: "pending", CreatedAt: time.Now().UTC(),
 		}); err != nil {
 			writeJSON(w, http.StatusInternalServerError, articleResponse{Error: err.Error()})
@@ -363,7 +363,6 @@ func handleArticleModerate(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	Audit(owner, "article.comment.moderated", map[string]any{"commentId": req.CommentID, "decision": req.Decision})
 	writeJSON(w, http.StatusOK, articleResponse{OK: true})
 }
-
 
 func handleArticleModerationQueue(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := articleOwner(r, mgr, "")

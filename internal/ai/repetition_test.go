@@ -11,8 +11,8 @@ import (
 // third occurrence, automatic from the fifth, never from a single prior one.
 func TestRepetitionThresholds(t *testing.T) {
 	cases := []struct {
-		count    int
-		claim    bool
+		count     int
+		claim     bool
 		automatic bool
 	}{
 		{1, false, false}, {2, false, false}, {3, true, false},

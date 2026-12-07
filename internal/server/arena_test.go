@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"go-satranc/internal/chess"
-	"go-satranc/internal/storage"
 	"go-satranc/internal/realtime"
+	"go-satranc/internal/storage"
 )
 
 func TestArenaPairingBroadcastOnArenaChannel(t *testing.T) {

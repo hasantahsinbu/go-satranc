@@ -62,6 +62,7 @@ type Profile struct {
 	AccuracyCap     int     // for SelectBounded: maximum centipawns below the best move
 	ExactRootScores bool    // score every root move with a full window for noise/selection
 	Seed            int64   // nonzero: deterministic per-search RNG (persona games)
+	Workers         int     // Lazy SMP helpers, 1..4; 0 = CHESS_THREADS or 1
 }
 
 // Root move selection modes. Every mode operates on the engine's legal move

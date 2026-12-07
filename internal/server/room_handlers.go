@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go-satranc/internal/ai"
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
 )
@@ -18,6 +19,7 @@ func handleConfig(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		TransportMode:     mgr.Mode(),
 		AblyKeyConfigured: mgr.AblyKeyConfigured(),
 		Registered:        AuthenticatedUserID(mgr, r, "") != "",
+		Threads:           ai.ConfiguredSearchWorkers(ai.Level{}),
 	})
 }
 
@@ -276,7 +278,7 @@ func handleRoomMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		roomError(w, err)
 		return
 	}
-	if err := mgr.Rooms().MoveWithSession(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo); err != nil {
+	if err := mgr.Rooms().MoveDropWithSession(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo, req.Drop); err != nil {
 		roomError(w, err)
 		return
 	}
@@ -545,7 +547,7 @@ func handleRoomPremove(w http.ResponseWriter, r *http.Request, mgr *Manager, can
 	if cancel {
 		err = mgr.Rooms().CancelPremove(req.RoomID, req.ClientID, req.SessionToken)
 	} else {
-		err = mgr.Rooms().QueuePremove(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo)
+		err = mgr.Rooms().QueuePremoveDrop(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo, req.Drop)
 	}
 	if err != nil {
 		roomError(w, err)

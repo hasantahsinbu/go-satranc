@@ -124,7 +124,31 @@ func GeneratePseudoMoves(p *Position) []Move {
 			}
 		}
 	}
+	if p.IsCrazyhouse() {
+		addDrops(p, &moves, us)
+	}
 	return moves
+}
+
+// addDrops appends Crazyhouse pocket drops. Promotions can never be dropped,
+// nor pawns on the first or last rank; king drops are impossible because kings
+// never enter a pocket.
+func addDrops(p *Position, moves *[]Move, us Color) {
+	ci := colorIndex(us)
+	for t := Pawn; t <= Queen; t++ {
+		if p.Pockets[ci][t] <= 0 {
+			continue
+		}
+		for to := Square(0); to < 128; to++ {
+			if to&0x88 != 0 || p.Board[to] != Empty {
+				continue
+			}
+			if t == Pawn && (rankOf(to) == 0 || rankOf(to) == 7) {
+				continue
+			}
+			*moves = append(*moves, Move{From: NoSquare, To: to, Promo: t, Flags: FlagDrop})
+		}
+	}
 }
 
 func addPromotions(moves *[]Move, from, to Square, extra MoveFlag) {

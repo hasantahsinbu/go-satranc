@@ -26,17 +26,17 @@ type LessonStep struct {
 
 // Lesson is one embedded, versioned, source-attributed lesson.
 type Lesson struct {
-	ID       string       `json:"id"`
-	Version  int          `json:"version"`
-	TitleTR  string       `json:"titleTr"`
-	Source   string       `json:"source"`
-	Steps    []LessonStep `json:"steps"`
+	ID      string       `json:"id"`
+	Version int          `json:"version"`
+	TitleTR string       `json:"titleTr"`
+	Source  string       `json:"source"`
+	Steps   []LessonStep `json:"steps"`
 }
 
 var (
-	lessons          []Lesson
-	lessonsByID      map[string]Lesson
-	lessonSchemaErr  error
+	lessons         []Lesson
+	lessonsByID     map[string]Lesson
+	lessonSchemaErr error
 )
 
 func init() {
@@ -135,15 +135,15 @@ type lessonRequest struct {
 }
 
 type lessonResponse struct {
-	OK          bool       `json:"ok"`
-	Error       string     `json:"error,omitempty"`
-	Lessons     []Lesson   `json:"lessons,omitempty"`
-	Lesson      *Lesson    `json:"lesson,omitempty"`
-	StepIndex   int        `json:"stepIndex,omitempty"`
-	Completed   bool       `json:"completed,omitempty"`
-	NarrationTR string     `json:"narrationTr,omitempty"`
-	HintFrom    string     `json:"hintFrom,omitempty"`
-	HintTo      string     `json:"hintTo,omitempty"`
+	OK          bool     `json:"ok"`
+	Error       string   `json:"error,omitempty"`
+	Lessons     []Lesson `json:"lessons,omitempty"`
+	Lesson      *Lesson  `json:"lesson,omitempty"`
+	StepIndex   int      `json:"stepIndex,omitempty"`
+	Completed   bool     `json:"completed,omitempty"`
+	NarrationTR string   `json:"narrationTr,omitempty"`
+	HintFrom    string   `json:"hintFrom,omitempty"`
+	HintTo      string   `json:"hintTo,omitempty"`
 }
 
 func handleLessonList(w http.ResponseWriter, r *http.Request) {

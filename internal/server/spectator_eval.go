@@ -41,11 +41,11 @@ type spectatorEvalRequest struct {
 }
 
 type spectatorEvalResponse struct {
-	OK       bool   `json:"ok"`
-	Error    string `json:"error,omitempty"`
-	Enabled  bool   `json:"enabled"`
-	EvalCp   int    `json:"evalCp,omitempty"`
-	NoteTR   string `json:"noteTr,omitempty"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Enabled bool   `json:"enabled"`
+	EvalCp  int    `json:"evalCp,omitempty"`
+	NoteTR  string `json:"noteTr,omitempty"`
 }
 
 func handleSpectatorEvalToggle(w http.ResponseWriter, r *http.Request, mgr *Manager) {

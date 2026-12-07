@@ -6,8 +6,17 @@
   const el=(name,attrs,text)=>{const node=document.createElementNS(NS,name);Object.keys(attrs||{}).forEach(k=>node.setAttribute(k,String(attrs[k])));if(text!==undefined)node.textContent=text;return node;};
   const clear=node=>{if(node)node.textContent="";};
   const finite=(value,fallback)=>Number.isFinite(Number(value))?Number(value):fallback;
+  const CHART_WIDTH=640,CHART_HEIGHT=220;
   let currentData=null;
-  function message(svg,text){clear(svg);if(!svg)return;svg.appendChild(el("text",{x:320,y:110,"text-anchor":"middle",fill:"currentColor","font-size":14},text));}
+  function prepare(svg,height){
+    if(!svg)return;
+    svg.setAttribute("viewBox","0 0 "+CHART_WIDTH+" "+(height||CHART_HEIGHT));
+    svg.setAttribute("preserveAspectRatio","xMidYMid meet");
+  }
+  function message(svg,text){
+    if(!svg)return;prepare(svg);clear(svg);
+    svg.appendChild(el("text",{x:CHART_WIDTH/2,y:110,"text-anchor":"middle",fill:"currentColor","font-size":16},text));
+  }
   function table(host,headers,rows){
     if(!host)return;host.textContent="";
     const tableEl=document.createElement("table");tableEl.className="chart-data-table";
@@ -21,7 +30,7 @@
   function ratingPoints(data,variant){return (data&&data.ratingHistory||[]).filter(p=>!variant||p.variant===variant);}
   function renderRating(data,variant){
     const svg=$("ratingChart"),points=ratingPoints(data,variant);if(!svg)return;
-    svg.setAttribute("viewBox","0 0 640 220");
+    prepare(svg);
     if(!points.length){message(svg,"Henüz derece geçmişi yok");table($("ratingChartTable"),["Tarih","Varyant","Derece","Sapma"],[]);return;}
     clear(svg);
     const values=points.map(p=>finite(p.rating,1500));let min=Math.min(...values),max=Math.max(...values);
@@ -41,6 +50,7 @@
   }
   function renderResults(data){
     const svg=$("wdlChart"),result=data&&data.results||{games:0,wins:0,draws:0,losses:0};if(!svg)return;
+    prepare(svg);
     if(!result.games){message(svg,"Henüz W/D/L verisi yok");}else{
       clear(svg);let x=20;const width=600;
       [["Galibiyet",result.wins,"#55c98a"],["Berabere",result.draws,"#8c95a3"],["Yenilgi",result.losses,"#df7272"]].forEach(([label,count,color])=>{
@@ -53,6 +63,7 @@
   }
   function renderVariants(data){
     const svg=$("variantChart"),variants=data&&data.variants||[];if(!svg)return;
+    prepare(svg);
     if(!variants.length){message(svg,"Henüz varyant karşılaştırması yok");}else{
       clear(svg);variants.forEach((v,i)=>{
         const y=18+i*45,rate=Math.max(0,Math.min(100,finite(v.winRate,0)));

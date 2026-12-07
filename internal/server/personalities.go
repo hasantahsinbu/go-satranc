@@ -12,18 +12,18 @@ import (
 // PersonalityDTO exposes the knobs that make each bot distinct. No internal
 // evaluation table is exposed; only configuration values are shown.
 type PersonalityDTO struct {
-	Key         string  `json:"key"`
-	Name        string  `json:"name"`
-	MaxDepth    int     `json:"maxDepth"`
-	TimeBudgetMS int64  `json:"timeBudgetMs"`
-	Randomness  float64 `json:"randomness"`
-	BookBias    float64 `json:"bookBias"`
-	Risk        float64 `json:"risk"`
-	TempoBonus  int     `json:"tempoBonus"`
+	Key          string  `json:"key"`
+	Name         string  `json:"name"`
+	MaxDepth     int     `json:"maxDepth"`
+	TimeBudgetMS int64   `json:"timeBudgetMs"`
+	Randomness   float64 `json:"randomness"`
+	BookBias     float64 `json:"bookBias"`
+	Risk         float64 `json:"risk"`
+	TempoBonus   int     `json:"tempoBonus"`
 }
 
 type PersonalitiesResponse struct {
-	OK           bool              `json:"ok"`
+	OK            bool             `json:"ok"`
 	Personalities []PersonalityDTO `json:"personalities"`
 }
 

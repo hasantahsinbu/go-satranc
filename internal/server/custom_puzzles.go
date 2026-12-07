@@ -13,9 +13,9 @@ import (
 )
 
 var (
-	ErrCustomPuzzleInvalid = errors.New("invalid custom puzzle")
+	ErrCustomPuzzleInvalid   = errors.New("invalid custom puzzle")
 	ErrCustomPuzzleDuplicate = errors.New("duplicate puzzle")
-	ErrCustomPuzzleReadOnly = errors.New("puzzle is read-only")
+	ErrCustomPuzzleReadOnly  = errors.New("puzzle is read-only")
 )
 
 // canonicalPuzzleKey deduplicates by canonical position plus solution: the
@@ -92,20 +92,20 @@ func validateCustomSolution(fen string, solution []string) error {
 }
 
 type customPuzzleRequest struct {
-	FEN      string   `json:"fen"`
-	Solution []string `json:"solution"`
-	Public   bool     `json:"public"`
-	Code     string   `json:"code,omitempty"`
-	ID       string   `json:"id,omitempty"`
-	SessionToken string `json:"sessionToken,omitempty"`
+	FEN          string   `json:"fen"`
+	Solution     []string `json:"solution"`
+	Public       bool     `json:"public"`
+	Code         string   `json:"code,omitempty"`
+	ID           string   `json:"id,omitempty"`
+	SessionToken string   `json:"sessionToken,omitempty"`
 }
 
 type customPuzzleResponse struct {
-	OK      bool                 `json:"ok"`
-	Error   string               `json:"error,omitempty"`
-	Puzzle  *storage.CustomPuzzle `json:"puzzle,omitempty"`
+	OK      bool                   `json:"ok"`
+	Error   string                 `json:"error,omitempty"`
+	Puzzle  *storage.CustomPuzzle  `json:"puzzle,omitempty"`
 	Puzzles []storage.CustomPuzzle `json:"puzzles,omitempty"`
-	Code    string               `json:"code,omitempty"`
+	Code    string                 `json:"code,omitempty"`
 }
 
 func handleCustomPuzzleCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {

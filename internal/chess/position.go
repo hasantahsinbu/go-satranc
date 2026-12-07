@@ -26,6 +26,12 @@ type Position struct {
 	// RookFrom[color][0/1] records the original rook files for Chess960
 	// castling, where 0 is the kingside rook and 1 the queenside rook.
 	RookFrom [2][2]Square
+
+	// Crazyhouse state. Pockets is indexed by colorIndex then by piece type
+	// (1..5; kings can never enter a pocket). Promoted marks pieces that were
+	// created by promotion so a later capture returns a pawn to the pocket.
+	Pockets  [2][6]int8
+	Promoted [128]bool
 }
 
 // NewGame returns the standard starting position.
@@ -84,6 +90,24 @@ func (p *Position) FEN() string {
 		if rank > 0 {
 			b.WriteByte('/')
 		}
+	}
+	if p.IsCrazyhouse() {
+		b.WriteByte('[')
+		for _, t := range []Piece{Queen, Rook, Bishop, Knight, Pawn} {
+			wc := int(p.Pockets[colorIndex(White)][t])
+			bc := int(p.Pockets[colorIndex(Black)][t])
+			letter := pieceLetter(t)
+			if letter == "" {
+				letter = "P"
+			}
+			for i := 0; i < wc; i++ {
+				b.WriteString(letter)
+			}
+			for i := 0; i < bc; i++ {
+				b.WriteString(strings.ToLower(letter))
+			}
+		}
+		b.WriteByte(']')
 	}
 	b.WriteByte(' ')
 	if p.STM == White {
@@ -187,7 +211,31 @@ func FromFEN(fen string) (Position, error) {
 	}
 	rank := 7
 	file := 0
-	for _, ch := range fields[0] {
+	boardField := fields[0]
+	crazyhouse := false
+	if idx := strings.IndexByte(boardField, '['); idx >= 0 {
+		if !strings.HasSuffix(boardField, "]") {
+			return p, fmt.Errorf("invalid Crazyhouse pocket encoding")
+		}
+		pocket := boardField[idx+1 : len(boardField)-1]
+		boardField = boardField[:idx]
+		crazyhouse = true
+		for _, ch := range pocket {
+			t := PieceFromLetter(string(ch))
+			if t == Empty || t == King {
+				return p, fmt.Errorf("invalid Crazyhouse pocket piece %q", string(ch))
+			}
+			if ch >= 'A' && ch <= 'Z' {
+				p.Pockets[colorIndex(White)][t]++
+			} else {
+				p.Pockets[colorIndex(Black)][t]++
+			}
+			if p.Pockets[0][t]+p.Pockets[1][t] > 16 {
+				return p, fmt.Errorf("Crazyhouse pocket is too large")
+			}
+		}
+	}
+	for _, ch := range boardField {
 		if ch == '/' {
 			if file != 8 || rank == 0 {
 				return p, fmt.Errorf("invalid FEN board")
@@ -245,6 +293,9 @@ func FromFEN(fen string) (Position, error) {
 				break
 			}
 		}
+	}
+	if crazyhouse {
+		p.Variant = string(VariantCrazyhouse)
 	}
 	switch fields[1] {
 	case "w":
@@ -339,10 +390,18 @@ func FromFEN(fen string) (Position, error) {
 	// Three-Check appends a " +w+b" field recording checks delivered.
 	if len(fields) == 7 {
 		c := fields[6]
+		if crazyhouse && c != "+crazyhouse" {
+			return p, fmt.Errorf("conflicting variant marker %q with Crazyhouse pockets", c)
+		}
 		if c == "+koth" {
 			p.Variant = string(VariantKOTH)
 		} else if c == "+atomic" {
 			p.Variant = string(VariantAtomic)
+		} else if c == "+crazyhouse" {
+			if p.Variant != "" && p.Variant != string(VariantCrazyhouse) {
+				return p, fmt.Errorf("conflicting Crazyhouse marker")
+			}
+			p.Variant = string(VariantCrazyhouse)
 		} else if c == "+chess960" {
 			// KQkq has no rook-file identity in a general Chess960 position.
 			// Require either no rights or the already-supported Shredder letters.

@@ -26,12 +26,12 @@ type coachRequest struct {
 	PlayedUCI string `json:"playedUci"`
 	BudgetMS  int    `json:"budgetMs"`
 	Points    []struct {
-		Ply      int    `json:"ply"`
-		EvalCp   int    `json:"evalCp"`
-		MateIn   int    `json:"mateIn"`
-		Depth    int    `json:"depth"`
-		SAN      string `json:"san"`
-		Color    string `json:"color"`
+		Ply    int    `json:"ply"`
+		EvalCp int    `json:"evalCp"`
+		MateIn int    `json:"mateIn"`
+		Depth  int    `json:"depth"`
+		SAN    string `json:"san"`
+		Color  string `json:"color"`
 	} `json:"points"`
 }
 
@@ -199,8 +199,8 @@ func handleCoachTurningPoints(w http.ResponseWriter, r *http.Request) {
 	}
 	estimates := []string{}
 	valid := make([]struct {
-		Ply int
-		SAN string
+		Ply   int
+		SAN   string
 		Color string
 		Swing int
 	}, 0, len(req.Points))
@@ -209,8 +209,8 @@ func handleCoachTurningPoints(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		valid = append(valid, struct {
-			Ply int
-			SAN string
+			Ply   int
+			SAN   string
 			Color string
 			Swing int
 		}{Ply: p.Ply, SAN: p.SAN, Color: p.Color, Swing: p.EvalCp})

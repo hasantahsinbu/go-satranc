@@ -8,8 +8,10 @@ var (
 	zCastle   [64]uint64
 	zRookFile [2][2][8]uint64
 	zEP       [8]uint64
-	zVariant  [6]uint64
+	zVariant  [7]uint64
 	zChecks   [2][4]uint64
+	zPocket   [2][6][33]uint64
+	zPromoted [128]uint64
 )
 
 func init() {
@@ -42,6 +44,16 @@ func init() {
 		for i := range zChecks[c] {
 			zChecks[c][i] = r.Uint64()
 		}
+	}
+	for c := range zPocket {
+		for t := range zPocket[c] {
+			for n := range zPocket[c][t] {
+				zPocket[c][t][n] = r.Uint64()
+			}
+		}
+	}
+	for i := range zPromoted {
+		zPromoted[i] = r.Uint64()
 	}
 }
 
@@ -124,6 +136,22 @@ func computeHash(p *Position) uint64 {
 		h ^= zVariant[3]
 	case string(VariantAtomic):
 		h ^= zVariant[4]
+	case string(VariantCrazyhouse):
+		h ^= zVariant[5]
+		for c := 0; c < 2; c++ {
+			for t := Pawn; t <= Queen; t++ {
+				n := int(p.Pockets[c][t])
+				if n >= len(zPocket[c][t]) {
+					n = len(zPocket[c][t]) - 1
+				}
+				h ^= zPocket[c][t][n]
+			}
+		}
+		for sq := Square(0); sq < 128; sq++ {
+			if p.Promoted[sq] {
+				h ^= zPromoted[sq]
+			}
+		}
 	}
 	return h
 }

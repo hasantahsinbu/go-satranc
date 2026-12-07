@@ -84,7 +84,7 @@ func TestChallengeAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	privateBody := `{"code":"`+out.Code+`","roomId":"`+private.ID+`","clientId":"auth-user","sessionToken":"`+sess.Token+`"}`
+	privateBody := `{"code":"` + out.Code + `","roomId":"` + private.ID + `","clientId":"auth-user","sessionToken":"` + sess.Token + `"}`
 	priv := postJSON(t, srv.Config.Handler, "/api/challenge/accept", privateBody)
 	if priv.Code != 403 {
 		t.Fatalf("private room opened by link: %d %s", priv.Code, priv.Body.String())

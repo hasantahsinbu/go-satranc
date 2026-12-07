@@ -16,12 +16,12 @@ import (
 // server presentation layer. Only motifs verified by VerifyPuzzleUnique are
 // attached to puzzle records.
 const (
-	MotifFork           = "fork"
-	MotifPin            = "pin"
-	MotifSkewer         = "skewer"
+	MotifFork            = "fork"
+	MotifPin             = "pin"
+	MotifSkewer          = "skewer"
 	MotifDiscoveredCheck = "discoveredCheck"
-	MotifSmotheredMate  = "smotheredMate"
-	MotifCorridorMate   = "corridorMate"
+	MotifSmotheredMate   = "smotheredMate"
+	MotifCorridorMate    = "corridorMate"
 	MotifSacrificialMate = "sacrificialMate"
 )
 

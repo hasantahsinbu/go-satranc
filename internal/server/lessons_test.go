@@ -86,7 +86,7 @@ func TestLessonBadgeAndForgery(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := sess.Token
-	forgeBody := `{"userId":"badgeuser","sessionToken":"`+token+`","events":[{"id":"x","userId":"badgeuser","type":"game.win","verified":true,"at":"`+time.Now().UTC().Format(time.RFC3339Nano)+`"}]}`
+	forgeBody := `{"userId":"badgeuser","sessionToken":"` + token + `","events":[{"id":"x","userId":"badgeuser","type":"game.win","verified":true,"at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `"}]}`
 	forge := postJSON(t, srv.Config.Handler, "/api/badges/evaluate", forgeBody)
 	if forge.Code != http.StatusOK {
 		t.Fatalf("evaluate status %d: %s", forge.Code, forge.Body.String())

@@ -485,6 +485,42 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleRoomEvents(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/rooms/") && strings.HasSuffix(r.URL.Path, "/stream") && r.Method == http.MethodGet:
 			handleRoomStream(w, r, mgr)
+		case r.URL.Path == "/api/battle/create" && r.Method == http.MethodPost:
+			handleBattleCreate(w, r, mgr)
+		case r.URL.Path == "/api/battle/join" && r.Method == http.MethodPost:
+			handleBattleJoin(w, r, mgr)
+		case r.URL.Path == "/api/battle/start" && r.Method == http.MethodPost:
+			handleBattleStart(w, r, mgr)
+		case r.URL.Path == "/api/battle/answer" && r.Method == http.MethodPost:
+			handleBattleAnswer(w, r, mgr)
+		case r.URL.Path == "/api/battle/state" && r.Method == http.MethodGet:
+			handleBattleState(w, r, mgr)
+		case r.URL.Path == "/api/battle/events" && r.Method == http.MethodGet:
+			handleBattleEvents(w, r, mgr)
+		case r.URL.Path == "/api/simul/create" && r.Method == http.MethodPost:
+			handleSimulCreate(w, r, mgr)
+		case r.URL.Path == "/api/simul/join" && r.Method == http.MethodPost:
+			handleSimulJoin(w, r, mgr)
+		case r.URL.Path == "/api/simul/start" && r.Method == http.MethodPost:
+			handleSimulStart(w, r, mgr)
+		case r.URL.Path == "/api/simul/move" && r.Method == http.MethodPost:
+			handleSimulMove(w, r, mgr)
+		case r.URL.Path == "/api/simul/state" && r.Method == http.MethodGet:
+			handleSimulState(w, r, mgr)
+		case r.URL.Path == "/api/simul/events" && r.Method == http.MethodGet:
+			handleSimulEvents(w, r, mgr)
+		case r.URL.Path == "/api/tablebase/probe" && r.Method == http.MethodPost:
+			handleTablebaseProbe(w, r)
+		case r.URL.Path == "/api/openings/drills" && r.Method == http.MethodGet:
+			handleOpeningDrills(w, r)
+		case r.URL.Path == "/api/openings/drills/verify" && r.Method == http.MethodPost:
+			handleOpeningDrillVerify(w, r)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/fairplay") && r.Method == http.MethodGet:
+			handleGameFairPlay(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/telemetry") && r.Method == http.MethodPost:
+			handleGameTelemetry(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/arena/") && strings.HasSuffix(r.URL.Path, "/fairplay") && r.Method == http.MethodGet:
+			handleArenaFairPlay(w, r, mgr)
 		default:
 			writeJSON(w, http.StatusNotFound, APIError{Error: "unknown endpoint"})
 		}
@@ -566,11 +602,16 @@ func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	from, to := chess.ParseSquare(req.From), chess.ParseSquare(req.To)
-	if !from.Valid() || !to.Valid() {
+	if !to.Valid() || (req.Drop == "" && !from.Valid()) {
 		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "invalid squares"})
 		return
 	}
-	chosen := g.findLegalMove(from, to, promotionPiece(req.Promo))
+	var chosen *chess.Move
+	if req.Drop != "" {
+		chosen = g.findLegalDrop(to, chess.PieceFromLetter(req.Drop))
+	} else {
+		chosen = g.findLegalMove(from, to, promotionPiece(req.Promo))
+	}
 	if chosen == nil {
 		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "illegal move"})
 		return

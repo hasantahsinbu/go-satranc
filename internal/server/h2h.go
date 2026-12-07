@@ -10,13 +10,13 @@ import (
 // records. Duplicate/replayed archive entries are collapsed by game id so a
 // replay cannot inflate a scorecard.
 type H2HScorecard struct {
-	PlayerA string `json:"playerA"`
-	PlayerB string `json:"playerB"`
-	WinsA   int    `json:"winsA"`
-	WinsB   int    `json:"winsB"`
-	Draws   int    `json:"draws"`
-	Games   int    `json:"games"`
-	Variant string `json:"variant,omitempty"`
+	PlayerA string   `json:"playerA"`
+	PlayerB string   `json:"playerB"`
+	WinsA   int      `json:"winsA"`
+	WinsB   int      `json:"winsB"`
+	Draws   int      `json:"draws"`
+	Games   int      `json:"games"`
+	Variant string   `json:"variant,omitempty"`
 	GameIDs []string `json:"gameIds,omitempty"`
 }
 

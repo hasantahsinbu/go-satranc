@@ -101,6 +101,8 @@ func pgnStartPosition(variant string) (Position, error) {
 		return NewGame(), nil
 	case string(VariantAtomic):
 		return NewAtomicGame(), nil
+	case string(VariantCrazyhouse), "crazy-house", "crazy_house":
+		return NewCrazyhouseGame(), nil
 	case string(VariantThreeCheck), "three-check", "three_check":
 		return NewThreeCheckGame(), nil
 	case string(VariantKOTH), "kingofthehill", "king-of-the-hill", "king of the hill":

@@ -302,8 +302,69 @@ func accuracyFor(losses []int) float64 {
 	return acc
 }
 
-// handleAnalysisMove applies a move to a detached FEN so the interactive
-// analysis board can explore both sides without touching a live game.
+// applyAnalysisVariant preserves the explicit variant when a custom FEN uses
+// ordinary castling letters and therefore cannot carry that information alone.
+func applyAnalysisVariant(pos *chess.Position, variant string) {
+	v := chess.NormalizeVariant(variant)
+	if v != string(chess.VariantStandard) && chess.NormalizeVariant(pos.Variant) == string(chess.VariantStandard) {
+		pos.Variant = v
+		pos.Hash = pos.ComputeHash()
+	}
+}
+
+func analysisPositionResult(pos *chess.Position) (status, result, reason string) {
+	status, result = "playing", "*"
+	win := func(winner chess.Color, why string) (string, string, string) {
+		if winner == chess.White {
+			return "white_won", "1-0", why
+		}
+		return "black_won", "0-1", why
+	}
+	draw := func(why string) (string, string, string) { return "draw", "1/2-1/2", why }
+	if chess.AtomicDraw(pos) {
+		return draw("atomic double explosion")
+	}
+	if winner := chess.AtomicWinner(pos); winner != 0 {
+		return win(winner, "king exploded")
+	}
+	if pos.IsKOTH() {
+		if winner := pos.KOTHWinner(); winner != 0 {
+			return win(winner, "king of the hill")
+		}
+	}
+	if winner := chess.ThreeCheckResult(pos); winner != 0 {
+		return win(winner, "three checks")
+	}
+	if pos.NoLegalMoves() {
+		if chess.InCheck(pos) {
+			return win(pos.STM.Opponent(), "checkmate")
+		}
+		return draw("stalemate")
+	}
+	if pos.Halfmove >= chess.SeventyFiveMovePlies {
+		return draw("seventy-five-move rule")
+	}
+	if pos.IsStandardChess() && chess.InsufficientMaterial(pos) {
+		return draw("insufficient material")
+	}
+	return status, result, reason
+}
+
+func fillAnalysisMoveMetadata(resp *AnalysisMoveResponse, pos *chess.Position) {
+	resp.FEN = pos.FEN()
+	resp.Variant = chess.NormalizeVariant(pos.Variant)
+	resp.Turn = colorName(pos.STM)
+	resp.InCheck = chess.InCheck(pos)
+	resp.Status, resp.Result, resp.ResultReason = analysisPositionResult(pos)
+	if resp.Variant == string(chess.VariantStandard) {
+		if opening, ok := ai.LookupOpening(resp.FEN); ok {
+			resp.EcoCode, resp.OpeningName = opening.Code, opening.Name
+		}
+	}
+}
+
+// handleAnalysisMove applies one move or a SAN/UCI sequence to a detached FEN
+// so Studio and the interactive analysis board share exactly the same state.
 func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 	var req AnalysisMoveRequest
 	if err := decode(r, &req); err != nil {
@@ -321,6 +382,8 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 		pos = chess.NewThreeCheckGame()
 	case string(chess.VariantChess960):
 		pos = chess.Chess960StartPosition(518)
+	case string(chess.VariantCrazyhouse):
+		pos = chess.NewCrazyhouseGame()
 	}
 	if fen != "" {
 		p, err := chess.FromFEN(fen)
@@ -330,35 +393,52 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 		}
 		pos = p
 	}
-	resp := AnalysisMoveResponse{OK: true, FEN: pos.FEN()}
-	if strings.TrimSpace(req.SAN) != "" {
-		mv, ok := matchMove(&pos, req.SAN)
+	applyAnalysisVariant(&pos, req.Variant)
+	resp := AnalysisMoveResponse{OK: true, LegalMoves: make([]MoveJSON, 0, 64)}
+	apply := func(token string) bool {
+		mv, ok := matchMove(&pos, token)
 		if !ok {
-			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
-			return
+			return false
 		}
 		resp.SAN = chess.MoveToSAN(&pos, mv)
 		resp.UCI = moveToUCI(mv)
 		chess.MakeMove(&pos, mv)
-		resp.FEN = pos.FEN()
-	} else if req.From != "" || req.To != "" {
-		uci := strings.ToLower(strings.TrimSpace(req.From + req.To))
-		mv, ok := parseUCIMove(&pos, uci+strings.ToLower(req.Promo))
-		if !ok {
-			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
-			return
-		}
-		resp.SAN = chess.MoveToSAN(&pos, mv)
-		resp.UCI = moveToUCI(mv)
-		chess.MakeMove(&pos, mv)
-		resp.FEN = pos.FEN()
+		return true
 	}
-	resp.LegalMoves = make([]MoveJSON, 0, 64)
+	switch {
+	case len(req.Moves) > 0:
+		if len(req.Moves) > 512 {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "too many moves"})
+			return
+		}
+		for i, token := range req.Moves {
+			if !apply(token) {
+				writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move at ply " + strconv.Itoa(i+1)})
+				return
+			}
+		}
+	case strings.TrimSpace(req.SAN) != "":
+		if !apply(req.SAN) {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
+			return
+		}
+	case req.From != "" || req.To != "":
+		uci := strings.ToLower(strings.TrimSpace(req.From+req.To)) + strings.ToLower(req.Promo)
+		if !apply(uci) {
+			writeJSON(w, http.StatusBadRequest, AnalysisMoveResponse{Error: "illegal move"})
+			return
+		}
+	}
 	for _, m := range chess.GenerateLegalMoves(&pos) {
-		resp.LegalMoves = append(resp.LegalMoves, MoveJSON{
-			From: chess.SquareName(m.From), To: chess.SquareName(m.To), SAN: chess.MoveToSAN(&pos, m),
-		})
+		move := MoveJSON{To: chess.SquareName(m.To), SAN: chess.MoveToSAN(&pos, m)}
+		if m.IsDrop() {
+			move.Drop = chess.PieceLetter(m.Promo)
+		} else {
+			move.From = chess.SquareName(m.From)
+		}
+		resp.LegalMoves = append(resp.LegalMoves, move)
 	}
+	fillAnalysisMoveMetadata(&resp, &pos)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -391,10 +471,13 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 			pos = chess.NewThreeCheckGame()
 		case string(chess.VariantChess960):
 			pos = chess.Chess960StartPosition(518)
+		case string(chess.VariantCrazyhouse):
+			pos = chess.NewCrazyhouseGame()
 		default:
 			pos = chess.NewGame()
 		}
 	}
+	applyAnalysisVariant(&pos, variant)
 	budget := time.Duration(req.BudgetMS) * time.Millisecond
 	if budget <= 0 {
 		budget = 200 * time.Millisecond
@@ -403,9 +486,35 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 		budget = 500 * time.Millisecond
 	}
 	result := ai.AnalyzePositionWithCancel(&pos, variant, req.MultiPV, budget, r.Context().Done())
+	if len(result.Lines) == 0 {
+		status, _, _ := analysisPositionResult(&pos)
+		if status == "white_won" {
+			result.MateIn = 1
+		} else if status == "black_won" {
+			result.MateIn = -1
+		} else if status == "playing" {
+			// A starved search must not masquerade as a genuine 0.0/m0 result.
+			result.EvalCp = ai.EvaluatePosition(&pos).Centipawns
+		}
+	}
 	writeJSON(w, http.StatusOK, AnalyzePositionResponse{
-		OK: true, EvalCp: result.EvalCp, MateIn: result.MateIn, Lines: result.Lines,
+		OK: true, EvalCp: result.EvalCp, MateIn: result.MateIn, Depth: result.CompletedDepth, Lines: result.Lines,
+		Tablebase: analysisTablebase(&pos),
 	})
+}
+
+func analysisTablebase(pos *chess.Position) *ai.TablebaseResult {
+	if pos == nil || !pos.IsStandardChess() || pos.Variant == string(chess.VariantChess960) || pos.IsAtomic() {
+		return nil
+	}
+	if ai.TablebaseSignature(pos) == "" {
+		return nil
+	}
+	tb := ai.TablebaseProbe(pos, 400*time.Millisecond)
+	if !tb.Supported {
+		return nil
+	}
+	return &tb
 }
 
 // handleAnalysisGraph serves a whole evaluation line in one bounded request.
@@ -441,7 +550,7 @@ func handleAnalyze(w http.ResponseWriter, r *http.Request) {
 var analysisSemaphore = make(chan struct{}, 2)
 
 const (
-	maxAnalysisPlies = 120
+	maxAnalysisPlies  = 120
 	maxAnalysisBudget = 30 * time.Millisecond
 	maxAnalysisWall   = 4 * time.Second
 )
@@ -477,6 +586,7 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		}
 		start = p
 	}
+	applyAnalysisVariant(&start, variant)
 	tokens := req.Moves
 	if len(tokens) == 0 && req.PGN != "" {
 		tokens = extractMovetext(req.PGN)
@@ -605,12 +715,15 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		Result: result, ResultReason: resultReason, Truncated: truncated,
 		Phases: phases, MissedWins: missedWins, Blunders: blunders, KeyMoments: keyMoments,
 		AccuracyIsEstimate: true,
-		AccuracyNote: "Doğruluk ve kritik an değerlendirmeleri sınırlı derinlikteki motor analizine dayanan tahminlerdir; nesnel beceri ölçümü değildir.",
-		ReviewMistakesURL: "/api/analyze/mistakes",
+		AccuracyNote:       "Doğruluk ve kritik an değerlendirmeleri sınırlı derinlikteki motor analizine dayanan tahminlerdir; nesnel beceri ölçümü değildir.",
+		ReviewMistakesURL:  "/api/analyze/mistakes",
 	}, http.StatusOK
 }
 
 func moveToUCI(m chess.Move) string {
+	if m.IsDrop() {
+		return chess.PieceLetter(m.Promo) + "@" + chess.SquareName(m.To)
+	}
 	s := chess.SquareName(m.From) + chess.SquareName(m.To)
 	switch m.Promo {
 	case chess.Queen:

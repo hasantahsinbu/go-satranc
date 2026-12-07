@@ -22,12 +22,12 @@ type LeaderboardEntry struct {
 }
 
 type leaderboardResponse struct {
-	OK        bool               `json:"ok"`
-	Error     string             `json:"error,omitempty"`
-	Variant   string             `json:"variant,omitempty"`
-	Entries   []LeaderboardEntry `json:"entries"`
-	IsEstimate bool              `json:"isEstimate"`
-	NoteTR    string             `json:"noteTr,omitempty"`
+	OK         bool               `json:"ok"`
+	Error      string             `json:"error,omitempty"`
+	Variant    string             `json:"variant,omitempty"`
+	Entries    []LeaderboardEntry `json:"entries"`
+	IsEstimate bool               `json:"isEstimate"`
+	NoteTR     string             `json:"noteTr,omitempty"`
 }
 
 func buildLeaderboard(mgr *Manager, variant string) []LeaderboardEntry {

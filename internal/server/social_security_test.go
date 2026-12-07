@@ -39,7 +39,7 @@ func TestSocialSecurityRegression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := `{"userId":"u-2","sessionToken":"`+sess.Token+`"}`
+	body := `{"userId":"u-2","sessionToken":"` + sess.Token + `"}`
 	rec := postJSON(t, srv.Config.Handler, "/api/badges/evaluate", body)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-user badge evaluation allowed: %d %s", rec.Code, rec.Body.String())

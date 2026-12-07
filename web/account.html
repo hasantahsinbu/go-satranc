@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="tr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
 <title>Hesap · go-satranc</title><link rel="stylesheet" href="/shared.css"></head>
 <body data-page="account">
@@ -8,10 +10,7 @@
 <div class="app">
   <div id="menuView" class="view">
     <div id="accountPanel" class="panel" role="region" aria-label="Hesap">
-      <div class="row" style="justify-content:space-between;align-items:center">
-        <h2 style="margin:0">Hesap</h2>
-        <button id="accountSettingsBtn" class="secondary small">Ayarlar</button>
-      </div>
+      <h2 style="margin:0">Hesap</h2>
       <div id="accountStatus" class="muted" aria-live="polite">Misafir olarak oynuyorsunuz</div>
       <div id="accountGuestControls">
         <label>Kullanıcı adı<input id="accountUsername" type="text" maxlength="32" autocomplete="username"></label>

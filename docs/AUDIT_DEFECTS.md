@@ -106,16 +106,42 @@ reproduction. Severity uses **P0** (critical/security or widespread data loss),
 | AUD-BE-036 | P1 | Review reconnect authorization | A legacy seat token masked a valid participant session cookie after rooms were restarted/evicted, denying a completed-game review. | Try the explicit credential, then safely fall back to the validated account/guest cookie; retain live seat-token checks. | `TestReviewFallsBackToValidSessionCookieWithLegacySeatToken`; reconnect browser review | Fixed |
 | AUD-UI-028 | P2 | Article editor route | `/articles/new` was treated as an article ID and produced an unnecessary 404. | Open the editor without calling `/api/articles/get` for the reserved `new` segment. | Real-browser editor route on desktop/mobile | Fixed |
 | AUD-UI-029 | P2 | Bootstrap authorization | Guest pages automatically called registered-only lobby/progress APIs, and auth initialization could duplicate progress requests. | Report only a registered flag through `/api/config`, await bootstrap before gating, update it on auth changes, and coalesce in-flight chart loads. | Final anonymous/authenticated desktop/mobile sweeps | Fixed |
+| AUD-UI-030 | P2 | Shared navigation | Page-level Menu/Settings controls duplicated the global navigation, several routes were absent from the drawer, and the drawer lacked modal close/focus behavior. | Consolidate navigation in the shared shell, add every route and active-route semantics, and implement styled backdrop, outside-click/Escape/resize close, scroll locking, and focus restoration. | 15-route mobile/desktop sweep; `make js-smoke static-audit` | Fixed |
+| AUD-UI-031 | P1 | Home editor shortcut | The home-page editor button dereferenced modal controls that exist only on `/editor`, throwing before navigation or board setup. | Route the shortcut to `/editor` when the dedicated editor DOM is absent. | Home controls on 390×844 and 1280×800; page/console regression sweep | Fixed |
+| AUD-BE-037 | P1 | Detached analysis state | `/api/analysis/move` returned only FEN/legal moves, dropped explicit variants, and did not accept move sequences, leaving custom positions without authoritative turn, result, check, or ECO state. | Preserve variants, apply bounded SAN/UCI sequences, and return canonical FEN plus turn, terminal result/reason, check, variant, and opening metadata. | `TestAnalysisMoveSequenceAndPositionMetadata`; custom-turn/checkmate/variant/illegal-sequence tests | Fixed |
+| AUD-BE-038 | P2 | Live position evaluation | Evaluation responses omitted completed depth, and a starved/terminal search could surface a misleading `0.0 / m0` result. | Return completed depth and use terminal mate or static evaluation fallback when no completed candidate line exists. | Live custom-FEN evaluation and terminal-position checks; full Go gates | Fixed |
+| AUD-UI-032 | P1 | Studio handoff | Studio exported an empty mainline from the currently selected FEN, lost variant/current-ply state, and had no playable-position handoff; stale async responses could overwrite newer selections. | Transfer start FEN, mainline, variant, and selected ply; add Play handoff with side-to-move; guard loads by generation and synchronize the FEN field. | Studio Play/Analyze and selected-node browser checks; `make js-smoke` | Fixed |
+| AUD-UI-033 | P1 | Evaluation graph | A `div` bar fallback was presented as an SVG graph, unavailable values became zero, and stale responses/navigation could desynchronize the displayed evaluation. | Render an accessible responsive SVG win-probability curve with keyboard-selectable points, explicit unknown states, root/custom positions, current-ply highlight, and abort/session/FEN guards. | Graph rendering/navigation on both viewports; analysis state and page smoke tests | Fixed |
+| AUD-UI-034 | P1 | Analysis status and coach | Custom roots were labelled as the initial position, terminal results depended on PGN tags, and coach helpers read nonexistent position fields instead of the current node. | Derive status/result from authoritative node metadata, distinguish custom roots, localize terminal reasons, and read the current analysis snapshot. | Custom/terminal FEN and coach-panel browser checks; `make js-smoke` | Fixed |
+| AUD-UI-035 | P2 | Responsive SVG charts | Empty account charts did not consistently set a viewBox/aspect ratio, allowing centered labels and empty-state text to clip on narrow screens. | Apply a shared 640×220 viewBox, aspect preservation, centered text anchors, and bounded responsive chart sizing to every render state. | Empty account charts at 390×844 and 1280×800; charts smoke | Fixed |
+| AUD-UI-036 | P2 | Studio/archive responsive layout | Castling options, Studio actions/tools, puzzle-builder controls, and archive filters used fragile rows or unwrapped inputs that overflowed mobile layouts; the editor retained an empty hidden piece control. | Use balanced responsive grids, contained board/arrow markup, labelled nested filter controls, and remove the empty editor field. | 15-route overflow sweep on both viewports; static audit | Fixed |
+| AUD-UI-037 | P1 | Studio diagram export | PNG export painted only empty squares and a caption, omitting pieces, highlights, and arrows from the advertised diagram. | Draw the current FEN pieces and annotations on the canvas and include accurate side-to-move metadata. | Studio PNG/copy actions; final mobile/desktop browser sweep | Fixed |
+| AUD-UI-038 | P1 | Analysis graph visibility | The `Eval Grafiği` SVG kept its `hidden` attribute because `.hidden` is not reflected on SVG elements, so a populated graph stayed invisible. | Toggle the `hidden` attribute explicitly when showing/resetting the graph and verify its computed display and hit targets. | Custom/terminal FEN graph rendering and point navigation at 390×844 and 1280×800 | Fixed |
+| AUD-BE-039 | P1 | Resigned room persistence | Resignation and agreed draws changed the live result but did not persist the terminal record, so post-game review returned 404 after a game ended without a final move. | Persist the terminal transition for resign/draw/abort actions before finalization; added a regression test asserting the stored result and review authorization. | Room resign → review flow in two browser sessions; `TestRoomResignationIsPersistedForReview` | Fixed |
 
-## Verification boundary
+## Phase 8 defects found and fixed
+
+| ID | Severity | Subsystem | Root Cause | Fix Applied | Verification Test | Status |
+|---|---|---|---|---|---|---|
+| AUD-P8-001 | P1 | Crazyhouse SAN / HTTP state | `MoveToSAN` ambiguity scanning indexed `p.Board[-1]` when a legal alternative move was a pocket drop, panicking `/api/state` and all move serialization. | Skip drop alternatives in the conflict scan; add dedicated drop SAN handling. | `TestCrazyhouseFENRoundTripAndPockets`; browser `/api/state` sweep | Fixed |
+| AUD-P8-002 | P1 | Crazyhouse AI | Move ordering and history/cutoff recording indexed `history[-1][to]` for drops because `From == NoSquare`. | Early-return ordered drop scores and skip drop cutoffs before any from-square indexing. | `TestCrazyhouseMakeUnmakeHashInvariant`; `TestParallelSearchIsLegalAndCancellable` | Fixed |
+| AUD-P8-003 | P1 | Simul concurrency | `Snapshot` held `Simul.mu` then `Game.mu` while `Move` held `Game.mu` then `Simul.mu`, a lock-order inversion that could deadlock; `Publish` also re-locked `Simul.mu` around `Snapshot`. | Release the game lock before updating simul activity/publishing; publish without holding `Simul.mu`. | `TestSimulBoardsAndAuthorization`; race-disabled full suite plus manual SSE flow | Fixed |
+| AUD-P8-004 | P2 | Premove queue | Server stored only one premove per colour; a second queued move replaced the first, so bullet buffering was impossible. | FIFO `[2][]pendingPremove`, max 3, viewer-only projection, one-per-turn consumption, owner-scoped cancel, and drop-aware entries. | `TestPremoveQueueLimitAndCancel` | Fixed |
+| AUD-P8-005 | P2 | PWA manifest source | `/manifest.json` was a Go string constant; the checked-in manifest and SVG icons were absent from the asset manifest, so the service worker could not cache the real install metadata. | Added `web/manifest.json` and 192/512 SVG icons, served the embedded file with constant fallback, and included them in the asset manifest/router. | `TestEmbeddedManifest`; `scripts/phase8_smoke.js`; offline reload | Fixed |
+| AUD-P8-006 | P2 | Battle/Simul session restore | After a server restart, stale localStorage IDs left the game shell visible with no state and no path back to the lobby. | State/SSE failure now clears the stored session, closes the stream, shows the lobby and explains expiry. | Browser restart sweep; `scripts/phase8_smoke.js` | Fixed |
+| AUD-P8-007 | P2 | Race gate environment | `go test -race` cannot run in this Termux userspace: ThreadSanitizer reports `unsupported VMA range 39 (supported 48)`. | Recorded as an environment limitation; race-sensitive code was audited manually with lock-order analysis and non-race tests. | `go test -race` diagnostics; full `go test ./...` | Blocked (environment) |
+| AUD-P8-008 | P2 | Rating contract tests | Existing tests asserted exactly five per-variant rating pools after Crazyhouse became the sixth. | Updated the local contract to six and included `crazyhouse` in the rating list. | `TestRatingsAPIExposure` | Fixed |
+| AUD-P8-009 | P2 | Test hygiene / flake | `TestEditorStartFromFENBindsOwnerForMoves` never closed its server/store, and the review credential test left async review jobs running, so background writes raced `t.TempDir` cleanup (observed intermittently). | Close the server, cancel searches/reviews and close the store in the correct LIFO order in both tests. | 10 repeated warm runs for each test; full `go test -count=1 ./...` | Fixed |
+
+
 
 Final gate results (2026-12-06):
 
 | Command | Result |
 |---|---|
-| `go test -count=1 ./...` | PASS — all 8 packages |
+| `go test -count=1 ./...` | PASS — all 9 packages |
 | `go vet ./...` | PASS — no diagnostics |
-| `CGO_ENABLED=0 go build ./...` | PASS |
+| `CGO_ENABLED=0 go build -o go-satranc .` | PASS — runnable local binary rebuilt |
 | `make js-check js-smoke static-audit` | PASS — all JavaScript and static gates |
 
 Real-browser verification used an isolated server on `127.0.0.1:8176` with a
@@ -129,9 +155,43 @@ persona selection, rated charts, room sharing, PGN and summary downloads,
 negative authorization/validation statuses, and offline/reconnect navigation.
 The audit server, browser sessions, and temporary artifacts were removed.
 
+The final UI/analysis regression pass used the rebuilt binary on
+`127.0.0.1:8183` with an isolated temporary data directory. All 14 HTML routes
+were rechecked at 390×844 and 1280×800 (28 page loads): zero uncaught
+JavaScript exceptions, zero console errors, zero unexpected 4xx/5xx responses,
+and no horizontal overflow. Targeted checks also covered shared-menu
+open/outside/Escape close behavior, every home control, Studio Play/Analyze
+handoffs and move-tree selection, custom/terminal-FEN turn and result
+metadata, live evaluation, visible SVG graph navigation, review/explorer
+state, Web Audio previews, room resignation → post-game review, and empty plus
+populated mobile charts. The audit server, browser sessions, temporary data
+directory, scripts, logs, and browser profiles were removed after verification.
+
 Review searches intentionally use a fixed shallow depth (1) so results are
 bounded and deterministic under load; starved searches fail retryably rather
 than caching mixed-depth output. Opening W/D/L values are curated local
 reference-corpus counts, not live global database statistics. A green
 pre-existing test alone is not treated as proof that an untested edge case is
 correct.
+
+Phase 8 verification (2026-12-06):
+
+| Command | Result |
+|---|---|
+| `go test ./...` | PASS — all 9 packages |
+| `go vet ./...` | PASS — no diagnostics |
+| `make js-check js-smoke static-audit` | PASS (including `scripts/phase8_smoke.js`) |
+| `CGO_ENABLED=0 go build -o go-satranc .` | PASS |
+| `go test -race -count=1 ./...` | BLOCKED — ThreadSanitizer cannot run under this Termux VMA layout (`Found 39 - Supported 48`). No application test failure was observed. |
+
+Browser evidence used an isolated server on `127.0.0.1:8191` with a fresh
+`GO_SATRANC_DATA_DIR`. Mobile (`390x844`) and desktop (`1280x800`) sweeps over
+all 17 pages reported zero uncaught JS errors, zero `console.error`, and no
+horizontal overflow. Phase 8 interactions verified: Crazyhouse custom FEN,
+king capture creating a pawn pocket, a legal `P@d4` drop, server-authoritative
+state polling, 1v1 Puzzle Battle create/join/start/correct answer, Simul
+4-board create/join/start/host move, opening-drill auto-reply and player move,
+post-game fair-play panel after an online resignation, and offline reload with
+the service worker plus the header offline pill. Screenshots were not retained;
+the isolated server, browser session, cache and temporary data directories were
+removed after verification.

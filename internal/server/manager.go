@@ -34,6 +34,9 @@ type Manager struct {
 	metrics   *Metrics
 	rush      *RushService
 	rematch   *RematchService
+	battles   *BattleManager
+	simuls    *SimulManager
+	fairplay  *FairPlayService
 	reviewsMu sync.Mutex
 	reviews   map[string]*reviewJob
 	reviewsWG sync.WaitGroup
@@ -66,6 +69,9 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		reviews:   make(map[string]*reviewJob),
 	}
 	m.rush = NewRushService(m)
+	m.battles = NewBattleManager(m)
+	m.simuls = NewSimulManager(m)
+	m.fairplay = NewFairPlayService(m)
 	m.rooms = NewRoomManager(t)
 	m.rematch = NewRematchService(m.rooms)
 	m.arenas = NewArenaManager(t, m.rooms)
@@ -268,6 +274,8 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 		evalCache: make(map[uint64]ai.Evaluation), result: snap.Result,
 		claimableReason: snap.ClaimableReason, createdAt: created,
 		ownerID: snap.OwnerID, whiteID: snap.WhiteID, blackID: snap.BlackID, multiplayer: snap.Multiplayer,
+		moveTimes: append([]int64(nil), snap.MoveTimesMs...), tabBlurs: snap.TabBlurs,
+		hiddenMs: snap.HiddenMs, focusReturns: snap.FocusReturns,
 		berserkWhite: snap.BerserkWhite, berserkBlack: snap.BerserkBlack,
 		berserkBonusW: snap.BerserkBonusW, berserkBonusB: snap.BerserkBonusB,
 		tournamentID: snap.TournamentID, bestOf: snap.BestOf,
@@ -468,11 +476,14 @@ func (m *Manager) GameCount() int {
 	return len(m.games)
 }
 
-func (m *Manager) RoomCount() int           { return m.rooms.Count() }
-func (m *Manager) ArenaCount() int          { return m.arenas.Count() }
-func (m *Manager) Store() storage.Store     { return m.store }
-func (m *Manager) Rush() *RushService       { return m.rush }
-func (m *Manager) Rematch() *RematchService { return m.rematch }
+func (m *Manager) RoomCount() int             { return m.rooms.Count() }
+func (m *Manager) ArenaCount() int            { return m.arenas.Count() }
+func (m *Manager) Store() storage.Store       { return m.store }
+func (m *Manager) Rush() *RushService         { return m.rush }
+func (m *Manager) Rematch() *RematchService   { return m.rematch }
+func (m *Manager) Battles() *BattleManager    { return m.battles }
+func (m *Manager) Simuls() *SimulManager      { return m.simuls }
+func (m *Manager) FairPlay() *FairPlayService { return m.fairplay }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store

@@ -66,15 +66,15 @@ type ReviewRequest struct {
 }
 
 type ReviewCardDTO struct {
-	ID           string `json:"id"`
-	RepertoireID string `json:"repertoireId"`
-	MoveUCI      string `json:"moveUci"`
+	ID           string  `json:"id"`
+	RepertoireID string  `json:"repertoireId"`
+	MoveUCI      string  `json:"moveUci"`
 	Easiness     float64 `json:"easiness"`
-	IntervalDays int    `json:"intervalDays"`
-	Repetitions  int    `json:"repetitions"`
-	Attempts     int    `json:"attempts"`
-	LastGrade    int    `json:"lastGrade"`
-	DueAt        string `json:"dueAt"`
+	IntervalDays int     `json:"intervalDays"`
+	Repetitions  int     `json:"repetitions"`
+	Attempts     int     `json:"attempts"`
+	LastGrade    int     `json:"lastGrade"`
+	DueAt        string  `json:"dueAt"`
 }
 
 type ReviewResponse struct {

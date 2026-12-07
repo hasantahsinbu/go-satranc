@@ -50,6 +50,17 @@ func scoreMove(s *searchCtx, p *chess.Position, m, ttMove chess.Move, ply int) i
 		return 1 << 20
 	}
 	score := 0
+	if m.IsDrop() {
+		score = 8000 + pieceValue(m.Promo)
+		if s.cfg.UseKillers && ply < len(s.killers) {
+			if s.killers[ply][0] == m {
+				score += 80000
+			} else if s.killers[ply][1] == m {
+				score += 70000
+			}
+		}
+		return score
+	}
 	if m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) {
 		victimPiece := pieceTypeOf(p.Board[m.To])
 		if victimPiece == chess.Empty {
@@ -64,6 +75,11 @@ func scoreMove(s *searchCtx, p *chess.Position, m, ttMove chess.Move, ply int) i
 	}
 	if m.Flags.Has(chess.FlagPromotion) {
 		score += 90000 + pieceValue(m.Promo)
+	}
+	if m.IsDrop() {
+		// Drops are quiet moves, but restoring a strong piece to an active
+		// square is usually better than shuffling an existing one.
+		score += 8000 + pieceValue(m.Promo)
 	}
 	if s.cfg.UseKillers && ply < len(s.killers) {
 		if s.killers[ply][0] == m {
@@ -99,7 +115,7 @@ func orderMoves(s *searchCtx, p *chess.Position, moves []chess.Move, ply int, tt
 }
 
 func (s *searchCtx) recordCutoff(p *chess.Position, m chess.Move, ply, depth int) {
-	if m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) || m.Flags.Has(chess.FlagPromotion) {
+	if m.IsDrop() || m.Flags.Has(chess.FlagCapture) || m.Flags.Has(chess.FlagEnPassant) || m.Flags.Has(chess.FlagPromotion) {
 		return
 	}
 	if s.cfg.UseKillers && ply < len(s.killers) {
@@ -196,6 +212,11 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 			return -MATE + ply
 		}
 		return 0
+	}
+	if tb, ok := TablebaseCached(p); ok {
+		if score, usable := TablebaseScore(tb); usable {
+			return score
+		}
 	}
 	maxChecks := s.cfg.MaxCheckPlies
 	if maxChecks <= 0 {
@@ -320,6 +341,13 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 	}
 	if p.Halfmove >= chess.SeventyFiveMovePlies || (p.IsStandardChess() && chess.InsufficientMaterial(p)) {
 		return 0
+	}
+	if depth <= 8 {
+		if tb, ok := TablebaseCached(p); ok {
+			if score, usable := TablebaseScore(tb); usable {
+				return score
+			}
+		}
 	}
 	if depth <= 0 {
 		if s.cfg.UseQuiescence {
@@ -458,16 +486,16 @@ type SearchResult struct {
 // and an optional cancellation channel. Stale analyses close their channel so
 // the search unwinds at the next node.
 func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}) SearchResult {
-	if !acquireSearchSlot(cancel, deadline) {
-		return SearchResult{Move: legalFallback(pos), Depth: 0}
-	}
-	defer releaseSearchSlot()
-	return IterativeDeepening(pos, cfg, deadline, cancel)
+	return SearchDetailedWithHistory(pos, cfg, deadline, cancel, nil)
 }
 
 // SearchDetailedWithHistory runs iterative deepening with prior position hash
 // counts so repetition can be detected inside the search tree.
 func SearchDetailedWithHistory(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, history map[uint64]int) SearchResult {
+	workers := ConfiguredSearchWorkers(cfg)
+	if workers > 1 {
+		return SearchParallelWithHistory(pos, cfg, deadline, cancel, history, workers)
+	}
 	// Bound CPU use across concurrent games. Waiting respects both the
 	// cancellation channel and the search deadline; a cancelled game still
 	// receives a legal fallback move so it never drops its turn.

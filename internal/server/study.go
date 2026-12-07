@@ -13,10 +13,10 @@ import (
 )
 
 type StudyRequest struct {
-	ID           string               `json:"id"`
-	Name         string               `json:"name"`
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
 	Chapters     []storage.StudyChapter `json:"chapters"`
-	SessionToken string               `json:"sessionToken,omitempty"`
+	SessionToken string                 `json:"sessionToken,omitempty"`
 }
 
 // SharedStudyDTO deliberately omits the owner id and private share token: a
@@ -29,12 +29,12 @@ type SharedStudyDTO struct {
 }
 
 type StudyResponse struct {
-	OK      bool             `json:"ok"`
-	Error   string           `json:"error,omitempty"`
-	ID      string           `json:"id,omitempty"`
-	Share   string           `json:"shareToken,omitempty"`
+	OK      bool                  `json:"ok"`
+	Error   string                `json:"error,omitempty"`
+	ID      string                `json:"id,omitempty"`
+	Share   string                `json:"shareToken,omitempty"`
 	Studies []storage.StudyRecord `json:"studies,omitempty"`
-	Shared  *SharedStudyDTO  `json:"study,omitempty"`
+	Shared  *SharedStudyDTO       `json:"study,omitempty"`
 }
 
 var (

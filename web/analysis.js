@@ -56,6 +56,9 @@
       san:info.san||'',uci:info.uci||'',fen:info.fen||'',
       board:parseFENBoard(info.fen||''),legalMoves:info.legalMoves||[],
       lastMove:info.lastMove||null,
+      turn:info.turn||String(info.fen||'').split(' ')[1]||'w',
+      status:info.status||'playing',result:info.result||'*',resultReason:info.resultReason||'',
+      inCheck:!!info.inCheck,ecoCode:info.ecoCode||'',openingName:info.openingName||'',
       ply:parent?parent.ply+1:0,
       color:parent?((parent.fen.split(' ')[1]||'w')==='w'?'w':'b'):'',
       children:[],comment:'',nag:''
@@ -166,24 +169,66 @@
       host.appendChild(block);
     }
   }
+  const GRAPH_NS='http://www.w3.org/2000/svg';
+  let evalGraphError='';
+  function graphEl(name,attrs,text){
+    const node=document.createElementNS(GRAPH_NS,name);
+    Object.keys(attrs||{}).forEach(key=>node.setAttribute(key,String(attrs[key])));
+    if(text!==undefined) node.textContent=text;
+    return node;
+  }
+  function graphWinPercent(v){
+    if(v.mate) return v.mate>0?100:0;
+    const cp=Math.max(-1600,Math.min(1600,Number(v.cp)||0));
+    return 100/(1+Math.exp(-cp/400));
+  }
+  function graphPointLabel(v){
+    if(!v) return 'Hamle bazlı değerlendirme';
+    const move=v.ply?('Hamle '+v.ply+' '+formatSanTR(v.san||'')):(v.custom?'Özel pozisyon':'Başlangıç');
+    if(v.known===false) return move+' · değerlendirme bekleniyor';
+    return move+' · '+evalLabel(v.cp,v.mate)+' · Beyaz kazanma '+graphWinPercent(v).toFixed(1)+'%';
+  }
   function renderEvalGraph(values,currentPly){
     evalGraphData=values||[];
     const host=$('analysisEvalGraph'); if(!host) return;
-    host.innerHTML=''; host.hidden=false;
-    const max=Math.max(200,...evalGraphData.map(v=>Math.min(Math.abs(v.cp||0),800)));
-    const summary=evalGraphData.length?('Hamle 1–'+evalGraphData.length):'Hamle bazlı değerlendirme';
+    host.textContent=''; host.removeAttribute('hidden');
+    host.setAttribute('viewBox','0 0 640 190');
+    host.setAttribute('preserveAspectRatio','xMidYMid meet');
+    host.appendChild(graphEl('rect',{x:0,y:20,width:640,height:67.5,rx:5,fill:'#f4f4f5',opacity:.09}));
+    host.appendChild(graphEl('rect',{x:0,y:87.5,width:640,height:67.5,rx:5,fill:'#050608',opacity:.2}));
+    host.appendChild(graphEl('line',{x1:34,y1:87.5,x2:628,y2:87.5,stroke:'#a5acb9','stroke-dasharray':'5 5'}));
+    host.appendChild(graphEl('text',{x:8,y:13,fill:'currentColor','font-size':11},'Beyaz 100%'));
+    host.appendChild(graphEl('text',{x:8,y:179,fill:'currentColor','font-size':11},'Siyah 100% · Beyaz 0%'));
+    if(!evalGraphData.length){
+      host.appendChild(graphEl('text',{x:320,y:94,'text-anchor':'middle',fill:'currentColor','font-size':13},'Hamle eklediğinizde değerlendirme eğrisi oluşur'));
+      const empty=$('analysisGraphMeta'); if(empty) empty.textContent='Henüz hamle yok';
+      return;
+    }
+    const x=i=>evalGraphData.length===1?320:34+(594*i/(evalGraphData.length-1));
+    const y=v=>155-(Math.max(0,Math.min(100,graphWinPercent(v)))*1.35);
+    let path='',drawing=false;
     evalGraphData.forEach((v,i)=>{
-      const cp=v.cp||0;
-      const bar=document.createElement('div');
-      bar.className='bar '+(v.color==='b'?'black':'white')+' '+(cp>=0?'adv-white':'adv-black')+((i+1)===currentPly?' current':'');
-      bar.style.height=Math.max(3,Math.round(Math.min(Math.abs(cp),800)/max*100))+'%';
-      bar.title='Hamle '+(i+1)+' '+formatSanTR(v.san||'')+' · '+(cp>=0?'Beyaz +':'Siyah +')+(Math.abs(cp)/100).toFixed(2)+(v.mate?(' · M'+v.mate):'');
-      bar.onclick=()=>{ if(v.node) analysisGoto(v.node.id); };
-      bar.onmouseenter=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=bar.title; };
-      bar.onmouseleave=()=>{ const m=$('analysisGraphMeta'); if(m) m.textContent=summary; };
-      host.appendChild(bar);
+      if(v.known===false){ drawing=false; return; }
+      path+=(drawing?'L':'M')+x(i).toFixed(2)+','+y(v).toFixed(2)+' '; drawing=true;
     });
-    const meta=$('analysisGraphMeta'); if(meta) meta.textContent=summary;
+    if(path) host.appendChild(graphEl('path',{d:path.trim(),fill:'none',stroke:'#79a7ff','stroke-width':3,'stroke-linejoin':'round'}));
+    const selected=evalGraphData.findIndex(v=>v.ply===currentPly);
+    evalGraphData.forEach((v,i)=>{
+      const active=i===(selected>=0?selected:evalGraphData.length-1),known=v.known!==false;
+      const point=graphEl('circle',{cx:x(i),cy:known?y(v):87.5,r:active?7:5,
+        fill:active?'#f0b429':(known?'#79a7ff':'#606979'),stroke:'#11151d','stroke-width':2,
+        tabindex:0,role:'button','aria-label':graphPointLabel(v)+'. Seçmek için Enter'});
+      point.appendChild(graphEl('title',{},graphPointLabel(v)));
+      const choose=()=>{ if(v.node) analysisGoto(v.node.id); };
+      point.addEventListener('click',choose);
+      point.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});
+      const detail=()=>{const m=$('analysisGraphMeta');if(m)m.textContent=graphPointLabel(v);};
+      point.addEventListener('mouseenter',detail); point.addEventListener('focus',detail);
+      host.appendChild(point);
+    });
+    const chosen=evalGraphData[selected>=0?selected:evalGraphData.length-1];
+    const meta=$('analysisGraphMeta');
+    if(meta) meta.textContent=graphPointLabel(chosen)+(evalGraphError?' · Bazı değerler alınamadı':'');
   }
   function scheduleEvalGraph(){
     clearTimeout(evalGraphTimer);
@@ -193,33 +238,36 @@
     if(!analysis||GS.mode!=='analysis') return;
     if(evalGraphAbort) evalGraphAbort.abort();
     evalGraphAbort=new AbortController();
-    const ctrl=evalGraphAbort;
-    const line=analysisMainLine();
-    const values=[];
+    const ctrl=evalGraphAbort,session=analysis;
+    const line=analysisMainLine(),rootNode=analysisRoot();
     const uncached=line.filter(n=>!evalGraphCache.has(n.fen));
+    evalGraphError='';
     if(uncached.length){
       try{
         // One bounded request evaluates the whole line instead of N requests.
-        const rootNode=analysisRoot();
         const d=await api('/api/analyze/graph',{
           fen:rootNode&&rootNode.fen?rootNode.fen:undefined,
           moves:line.map(n=>n.uci).filter(Boolean),
-          variant:analysis.variant||'standard',budgetMs:35
+          variant:session.variant||'standard',budgetMs:35
         },{signal:ctrl.signal});
-        if(d&&d.ok){
-          line.forEach((n,i)=>{
-            const p=(d.plies||[])[i];
-            evalGraphCache.set(n.fen,{cp:p?p.centipawns||0:0,mate:p?p.mate||0:0});
-          });
-        }
-      }catch(e){ if(ctrl.signal.aborted) return; }
+        if(ctrl.signal.aborted||analysis!==session) return;
+        if(!d||!d.ok) throw new Error(d&&d.error||'graph unavailable');
+        line.forEach((n,i)=>{
+          const p=(d.plies||[])[i];
+          if(p&&Number.isFinite(Number(p.centipawns))) evalGraphCache.set(n.fen,{known:true,cp:Number(p.centipawns),mate:Number(p.mate)||0});
+        });
+        if((d.plies||[]).length<uncached.length) evalGraphError='Eksik değerlendirme';
+      }catch(e){ if(ctrl.signal.aborted||analysis!==session) return; evalGraphError=e.message||'Grafik yüklenemedi'; }
     }
-    for(const node of line){
-      if(ctrl.signal.aborted) return;
-      const e=evalGraphCache.get(node.fen)||{cp:0,mate:0};
-      values.push({node:node,color:node.color,cp:e.cp,mate:e.mate,san:node.san});
-    }
-    renderEvalGraph(values,analysisMainLine().indexOf(analysisCurrent())+1);
+    if(ctrl.signal.aborted||analysis!==session) return;
+    const nodes=rootNode?[rootNode].concat(line):line;
+    const values=nodes.map((node,index)=>{
+      const e=evalGraphCache.get(node.fen);
+      return {node:node,color:node.color,ply:node.ply||0,custom:index===0&&node.fen!==('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'),
+        known:!!e,cp:e?e.cp:0,mate:e?e.mate:0,evalCp:e?e.cp:0,mateIn:e?e.mate:0,san:node.san};
+    });
+    const current=analysisCurrent();
+    renderEvalGraph(values,current?current.ply:line.length);
   }
   async function loadOpeningExplorer(){
     const snap=analysisSnap(); if(!snap||GS.mode!=='analysis') return null;
@@ -276,18 +324,21 @@
     if(!analysis||GS.mode!=='analysis') return;
     if(mistakeAbort) mistakeAbort.abort();
     mistakeAbort=new AbortController();
-    const ctrl=mistakeAbort;
-    const meta=$('mistakesReviewMeta'); if(meta) meta.textContent='Hatalar hesaplanıyor…';
+    const ctrl=mistakeAbort,session=analysis;
+    const meta=$('mistakesReviewMeta');
     const moves=analysisMainLine().map(n=>n.uci).filter(Boolean);
+    if(!moves.length){mistakesQueue=[];renderMistakesQueue();if(meta)meta.textContent='İncelenecek hamle yok';return;}
+    if(meta) meta.textContent='Hatalar hesaplanıyor…';
     try{
       const d=await api(postGameReviewURL,{
-        pgn:analysis.pgn||'',fen:analysis.startFen||'',moves:moves,
-        variant:analysis.variant||'standard',budgetMs:20
+        pgn:session.pgn||'',fen:session.startFen||'',moves:moves,
+        variant:session.variant||'standard',budgetMs:20
       },{signal:ctrl.signal});
-      if(ctrl.signal.aborted) return;
+      if(ctrl.signal.aborted||analysis!==session) return;
+      if(!d||!d.ok) throw new Error(d&&d.error||'Hata kuyruğu yüklenemedi');
       mistakesQueue=(d&&d.mistakes)||[];
       renderMistakesQueue();
-    }catch(e){ if(!ctrl.signal.aborted&&meta) meta.textContent='Hata kuyruğu yüklenemedi'; }
+    }catch(e){ if(!ctrl.signal.aborted&&analysis===session&&meta) meta.textContent=e.message||'Hata kuyruğu yüklenemedi'; }
   }
   function renderLiveMoves(){
     const host=$('liveAnalysisMoves'); if(!host||!analysis) return;
@@ -312,8 +363,17 @@
     host.scrollTop=(grew&&nearBottom)?host.scrollHeight:prevScroll;
     lastRenderedAnalysisMoveCount=count;
     const cur=analysisCurrent();
-    $('analysisStatus').textContent=!cur||cur.id==='root'?'Başlangıç pozisyonu':('Hamle '+(cur.ply||0));
-    if(evalGraphData.length) renderEvalGraph(evalGraphData,analysisMainLine().indexOf(cur)+1);
+    const statusEl=$('analysisStatus');
+    if(statusEl){
+      const custom=cur&&cur.id==='root'&&cur.fen!=='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      let text=!cur||cur.id==='root'?(custom?'Özel pozisyon':'Başlangıç pozisyonu'):('Hamle '+(cur.ply||0));
+      if(cur&&cur.status&&cur.status!=='playing') text+=' · Oyun bitti';
+      else text+=' · Sıra: '+((cur&&cur.turn||String(cur&&cur.fen||'').split(' ')[1])==='b'?'Siyah':'Beyaz');
+      if(cur&&cur.inCheck) text+=' · Şah';
+      statusEl.textContent=text;
+    }
+    renderAnalysisResultLabel();
+    if(evalGraphData.length) renderEvalGraph(evalGraphData,cur?cur.ply:0);
   }
   function updateAnalysisEval(cp,mate){
     const label=evalLabel(cp,mate);
@@ -324,25 +384,43 @@
     if(analysisAbort){ analysisAbort.abort(); analysisAbort=null; }
     clearTimeout(analysisTimer);
     analysisLines=[]; renderAnalysisArrows();
+    const meta=$('analysisEvalMeta');if(meta)meta.textContent='…';
     analysisTimer=setTimeout(requestLiveAnalysis,120);
   }
   async function requestLiveAnalysis(){
     const snap=analysisSnap(); if(!snap||!analysis||GS.mode!=='analysis') return;
     if(analysisAbort) analysisAbort.abort();
     analysisAbort=new AbortController();
-    const ctrl=analysisAbort;
+    const ctrl=analysisAbort,session=analysis,fen=snap.fen;
     try{
       const d=await api('/api/analyze/position',{
-        fen:snap.fen,variant:analysis.variant||'standard',multiPv:analysisArrows,budgetMs:200
+        fen:fen,variant:session.variant||'standard',multiPv:analysisArrows,budgetMs:200
       },{signal:ctrl.signal});
-      if(ctrl.signal.aborted||!d||!d.ok) return;
-      analysisLastEval={cp:d.evalCp||0,mate:d.mateIn||0};
+      if(ctrl.signal.aborted||analysis!==session||!analysisSnap()||analysisSnap().fen!==fen) return;
+      if(!d||!d.ok) throw new Error(d&&d.error||'Analiz alınamadı');
+      analysisLastEval={cp:Number(d.evalCp)||0,mate:Number(d.mateIn)||0};
+      evalGraphCache.set(fen,{known:true,cp:analysisLastEval.cp,mate:analysisLastEval.mate});
       updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate);
-      analysisLines=d.lines||[];
-      $('analysisEvalMeta').textContent=analysisArrows?('m'+analysisLines.length):'kapalı';
+      analysisLines=analysisArrows?(d.lines||[]):[];
+      const meta=$('analysisEvalMeta'),depth=Number(d.depth)||0;
+      if(meta){
+        if(snap.status&&snap.status!=='playing') meta.textContent='Son pozisyon';
+        else if(!analysisArrows) meta.textContent='kapalı'+(depth?' · d'+depth:'');
+        else if(!analysisLines.length) meta.textContent=depth?('d'+depth):'Temel değerlendirme';
+        else meta.textContent=analysisLines.length+' hat'+(depth?' · d'+depth:'');
+        if(d.tablebase&&d.tablebase.supported){
+          const tb=d.tablebase;
+          if(tb.proven) meta.textContent+=' · TB '+(tb.wdl>0?'Kazanır':tb.wdl<0?'Kaybeder':'Berabere')+(tb.dtmMoves?' M'+tb.dtmMoves:'');
+          else meta.textContent+=' · TB hesaplanıyor';
+        }
+      }
       renderAnalysisArrows();
       void buildEvalGraph();
-    }catch(e){ if(!ctrl.signal.aborted) $('analysisEvalMeta').textContent='—'; }
+    }catch(e){
+      if(!ctrl.signal.aborted&&analysis===session&&analysisSnap()&&analysisSnap().fen===fen){
+        const meta=$('analysisEvalMeta');if(meta)meta.textContent=e.message||'Analiz alınamadı';
+      }
+    }
   }
   async function analysisMove(from,to,promo,uciOverride){
     const parent=analysisCurrent(); if(!parent||!analysis) return;
@@ -352,14 +430,14 @@
     if(existing){ analysisGoto(existing.id); return; }
     try{
       const body=uciOverride&&uciOverride.indexOf(':san:')===0
-        ?{fen:parent.fen,san:uciOverride.slice(5)}
-        :{fen:parent.fen,from:from,to:to,promo:promo||''};
+        ?{fen:parent.fen,san:uciOverride.slice(5),variant:analysis.variant||'standard'}
+        :{fen:parent.fen,from:from,to:to,promo:promo||'',variant:analysis.variant||'standard'};
       const d=await api('/api/analysis/move',body);
       if(!d.ok){ toast(d.error||'Geçersiz hamle'); renderLiveBoard(); return; }
-      const node=analysisCreateNode(parent,{
+      const node=analysisCreateNode(parent,Object.assign({},d,{
         fen:d.fen,legalMoves:d.legalMoves,san:d.san,
         uci:d.uci||uci,lastMove:{from:from||d.uci.slice(0,2),to:to||d.uci.slice(2,4)}
-      });
+      }));
       analysisGoto(node.id);
     }catch(e){ toast('Hamle uygulanamadı'); renderLiveBoard(); }
   }
@@ -405,29 +483,41 @@
   }
   async function resetLiveAnalysis(variant){
     clearLoadedIdentity();
-    const fen=await api('/api/analysis/move',{fen:'',from:'',to:'',variant:variant||'standard'});
-    const start=fen&&fen.ok?fen.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const legal=fen&&fen.legalMoves||[];
-    analysis={variant:variant||'standard',startFen:start,pgn:'',idSeq:0,
+    if(analysisAbort){analysisAbort.abort();analysisAbort=null;}
+    if(evalGraphAbort){evalGraphAbort.abort();evalGraphAbort=null;}
+    if(mistakeAbort){mistakeAbort.abort();mistakeAbort=null;}
+    clearTimeout(analysisTimer);clearTimeout(evalGraphTimer);
+    let initial=null;
+    try{ initial=await api('/api/analysis/move',{fen:'',from:'',to:'',variant:variant||'standard'}); }
+    catch(e){ $('analysisEvalMeta').textContent='Motor bağlantısı yok'; }
+    const start=initial&&initial.ok?initial.fen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const info=initial&&initial.ok?initial:{fen:start,turn:'w',status:'playing',result:'*',legalMoves:[]};
+    analysis={variant:info.variant||variant||'standard',startFen:start,pgn:'',idSeq:0,
       nodes:{root:{id:'root',parentId:null,san:'',uci:'',fen:start,
-        board:parseFENBoard(start),legalMoves:legal,lastMove:null,ply:0,color:'',
+        board:parseFENBoard(start),legalMoves:info.legalMoves||[],lastMove:null,ply:0,color:'',
+        turn:info.turn||start.split(' ')[1]||'w',status:info.status||'playing',result:info.result||'*',
+        resultReason:info.resultReason||'',inCheck:!!info.inCheck,ecoCode:info.ecoCode||'',openingName:info.openingName||'',
         children:[],comment:'',nag:''}},
       currentNodeId:'root'};
-    analysisLines=[]; mistakesQueue=[]; lastRenderedAnalysisMoveCount=-1; updateAnalysisEval(0,0);
-    evalGraphData=[]; evalGraphCache.clear(); clearTimeout(evalGraphTimer);
-    analysisGameResult=''; analysisGameReason=''; renderAnalysisResultLabel();
-    const graph=$('analysisEvalGraph'); if(graph){ graph.innerHTML=''; graph.hidden=true; }
+    analysisLines=[]; mistakesQueue=[]; lastRenderedAnalysisMoveCount=-1;
+    analysisLastEval={cp:0,mate:0};
+    const evalText=$('analysisEvalText');if(evalText)evalText.textContent='…';
+    const evalMeta=$('analysisEvalMeta');if(evalMeta&&initial)evalMeta.textContent='…';
+    evalGraphData=[]; evalGraphCache.clear(); evalGraphError='';
+    analysisGameResult=''; analysisGameReason='';
+    const graph=$('analysisEvalGraph'); if(graph){ graph.textContent=''; graph.setAttribute('hidden',''); }
     renderLiveBoard(); renderLiveMoves(); renderAnalysisActionBar(); renderMistakesQueue(); scheduleAnalysis();
+    if(window.GSOpenings&&window.GSOpenings.onAnalysisPosition) window.GSOpenings.onAnalysisPosition(analysisRoot(),true);
   }
   async function analysisApplySAN(parent,san,meta){
     try{
       const cleanSan=String(san||'').replace(/[!?]+$/,'');
       const d=await api('/api/analysis/move',{fen:parent.fen,san:cleanSan,variant:analysis.variant||'standard'});
       if(!d.ok) return null;
-      const node=analysisCreateNode(parent,{
+      const node=analysisCreateNode(parent,Object.assign({},d,{
         fen:d.fen,legalMoves:d.legalMoves,san:d.san,uci:d.uci||'',
         lastMove:{from:d.uci.slice(0,2),to:d.uci.slice(2,4)}
-      });
+      }));
       if(meta&&meta.comment) node.comment=meta.comment;
       if(meta&&meta.nag) node.nag=meta.nag;
       return node;
@@ -440,13 +530,19 @@
   }
   function renderAnalysisResultLabel(){
     const el=$('analysisResult'); if(!el) return;
-    const result=analysisGameResult;
+    const cur=analysisCurrent(),line=analysisMainLine();
+    const atEnd=!!cur&&(line.length?cur.id===line[line.length-1].id:cur.id==='root');
+    let result=atEnd?analysisGameResult:'',reason=atEnd?analysisGameReason:'';
+    // A detached terminal FEN is authoritative even without a PGN result tag.
+    if(cur&&cur.result&&cur.result!=='*'){ result=cur.result; reason=cur.resultReason||reason; }
     if(!result||result==='*'){ el.textContent=''; return; }
-    const label=result==='1-0'?'Beyaz kazandı':result==='0-1'?'Siyah kazandı':'Berabere';
+    const label=result==='1-0'?'Beyaz kazandı':result==='0-1'?'Siyah kazandı':result==='1/2-1/2'?'Berabere':'';
+    if(!label){ el.textContent=''; return; }
     const reasons={checkmate:'Şah mat',timeout:'Zaman',resignation:'Teslim',stalemate:'Pat',
-      'draw agreed':'Anlaşma','fifty-move rule':'50 hamle','threefold repetition':'Üç tekrar'};
-    const reason=reasons[analysisGameReason]||analysisGameReason||'';
-    el.textContent=label+(reason?' · '+reason:'');
+      'draw agreed':'Anlaşma','fifty-move rule':'50 hamle','seventy-five-move rule':'75 hamle',
+      'threefold repetition':'Üç tekrar','fivefold repetition':'Beş tekrar','insufficient material':'Yetersiz materyal',
+      'three checks':'Üç şah','king exploded':'Kral patladı','atomic double explosion':'Çifte patlama','king of the hill':'Tepe Kralı'};
+    el.textContent=label+(reason?' · '+(reasons[reason]||reason):'');
   }
   async function loadLiveFromMoves(moves,variant,startFen,pgn,parsedTree,savedTree,currentNodeId,idSeq,meta){
     await resetLiveAnalysis(variant);
@@ -461,14 +557,16 @@
       renderAnalysisResultLabel();
       lastRenderedAnalysisMoveCount=-1;
       analysisGoto(analysis.currentNodeId);
-      return;
+      return true;
     }
     if(startFen&&startFen!==analysis.startFen){
       const init=await api('/api/analysis/move',{fen:startFen,from:'',to:'',variant:variant||'standard'});
-      if(init&&init.ok){
-        analysis.startFen=init.fen;
-        const root=analysisRoot(); root.fen=init.fen; root.board=parseFENBoard(init.fen); root.legalMoves=init.legalMoves||[];
-      }
+      if(!init||!init.ok){ toast(init&&init.error||'Pozisyon yüklenemedi'); return false; }
+      analysis.startFen=init.fen; analysis.variant=init.variant||analysis.variant;
+      const root=analysisRoot();
+      Object.assign(root,{fen:init.fen,board:parseFENBoard(init.fen),legalMoves:init.legalMoves||[],
+        turn:init.turn||init.fen.split(' ')[1]||'w',status:init.status||'playing',result:init.result||'*',
+        resultReason:init.resultReason||'',inCheck:!!init.inCheck,ecoCode:init.ecoCode||'',openingName:init.openingName||'',lastMove:null});
     }
     if(parsedTree&&parsedTree.length){
       await analysisBuildTree(analysisRoot(),parsedTree);
@@ -492,6 +590,7 @@
     }
     renderAnalysisResultLabel();
     analysisGoto(analysisRoot().id);
+    return true;
   }
   // ---- PGN variation/comment parsing and tree builders ----
   function parsePgnTree(pgn){
@@ -868,7 +967,6 @@
   }
 
   function bindAnalysisControls(){
-    on('analysisMenuBtn','click',()=>{ window.location.href='/'; });
   on('analysisGraphBtn','click',buildEvalGraph);
   on('openingExplorerBtn','click',loadOpeningExplorer);
   on('mistakesReviewBtn','click',loadMistakesQueue);
@@ -878,8 +976,9 @@
     on('analysisLastBtn','click',analysisStepEnd);
     on('analysisResetBtn','click',()=>resetLiveAnalysis(analysis?analysis.variant:'standard'));
     on('analysisSettingsBtn','click',()=>{
-      const p=$('analysisSettingsPanel'); if(!p) return;
-      p.hidden=!p.hidden; if(!p.hidden) renderSavedAnalyses();
+      const p=$('analysisSettingsPanel'),b=$('analysisSettingsBtn'); if(!p) return;
+      p.hidden=!p.hidden; if(b) b.setAttribute('aria-expanded',String(!p.hidden));
+      if(!p.hidden) renderSavedAnalyses();
     });
     on('analysisArrows','change',e=>{ analysisArrows=parseInt(e.target.value,10)||0; applyArrowPreference(); });
     on('analysisFlipBtn','click',()=>{ analysisOrientation=analysisOrientation==='w'?'b':'w'; renderLiveBoard(); updateAnalysisEval(analysisLastEval.cp,analysisLastEval.mate); });
@@ -926,8 +1025,11 @@
     if(handoff){
       const moves=(handoff.moves||[]).slice();
       if(moves.length||handoff.pgn||handoff.startFen||handoff.fen){
-        await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'',null,null,null,null,handoff);
-        await analysisStepEnd();
+        const loaded=await loadLiveFromMoves(moves,handoff.variant||'standard',handoff.startFen||handoff.fen||'',handoff.pgn||'',null,null,null,null,handoff);
+        if(loaded!==false){
+          if(Number.isInteger(handoff.currentPly)) setAnalysisIndex(handoff.currentPly);
+          else analysisStepEnd();
+        }
       }
       try{ sessionStorage.removeItem('pendingAnalysisGame'); }catch(e){}
     }
@@ -935,7 +1037,7 @@
   }
   function coachOutput(){ return $('coachOutput'); }
   function currentFen(){
-    try{ return (analysis&&analysis.position&&analysis.position.fen)||(analysis&&analysis.fen)||''; }catch(e){ return ''; }
+    const snap=analysisSnap(); return snap&&snap.fen||'';
   }
   function showCoachPanel(text){
     const panel=$('coachPanel'), out=coachOutput();

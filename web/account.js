@@ -185,8 +185,6 @@
   if(out) out.addEventListener('click',logout);
   window.GSAccount.logout=logout;
   window.GSAccount.ready=true;
-  const settings=$('accountSettingsBtn');
-  if(settings) settings.addEventListener('click',()=>{ window.location.href='/settings'; });
   if(GS) GS.initAccountPage=()=>refresh();
   refresh();
 })();

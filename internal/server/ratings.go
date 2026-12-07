@@ -20,7 +20,7 @@ import (
 var ratedVariants = []string{
 	string(chess.VariantStandard), string(chess.VariantChess960),
 	string(chess.VariantThreeCheck), string(chess.VariantKOTH),
-	string(chess.VariantAtomic),
+	string(chess.VariantAtomic), string(chess.VariantCrazyhouse),
 }
 
 // RatingService stores one Glicko-2 rating per user and variant.

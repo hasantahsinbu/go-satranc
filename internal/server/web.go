@@ -15,13 +15,13 @@ import (
 var webAssetFiles = []string{
 	"index.html", "analysis.html", "puzzles.html", "tournaments.html",
 	"editor.html", "archive.html", "settings.html", "endgame.html", "account.html",
-	"lessons.html", "explorer.html", "leaderboard.html", "studio.html", "articles.html", "favicon.ico", "shared.css", "shared.js",
-	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "review.js", "openings.js", "charts.js", "sharing.js", "sw.js",
+	"lessons.html", "explorer.html", "leaderboard.html", "studio.html", "articles.html", "battle.html", "simul.html", "openings.html", "favicon.ico", "shared.css", "shared.js",
+	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "review.js", "openings.js", "charts.js", "sharing.js", "sw.js", "battle.js", "simul.js", "opening-drill.js", "manifest.json", "icons/icon-192.svg", "icons/icon-512.svg",
 	"board/render.js", "core/dom.js", "core/api.js",
 	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js", "core/difficulty.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
 	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js", "pages/account.js",
-	"pages/lessons.js", "pages/explorer.js", "pages/leaderboard.js", "pages/studio.js", "pages/articles.js", "pages/export.js",
+	"pages/lessons.js", "pages/explorer.js", "pages/leaderboard.js", "pages/studio.js", "pages/articles.js", "pages/battle.js", "pages/simul.js", "pages/openings.js", "pages/export.js",
 }
 
 func assetManifest(fsys fs.FS) (map[string]any, error) {
@@ -73,6 +73,12 @@ var pageRoutes = map[string]string{
 	"/articles":         "articles.html",
 	"/articles.html":    "articles.html",
 	"/articles/new":     "articles.html",
+	"/battle":           "battle.html",
+	"/battle.html":      "battle.html",
+	"/simul":            "simul.html",
+	"/simul.html":       "simul.html",
+	"/openings":         "openings.html",
+	"/openings.html":    "openings.html",
 }
 
 // NewWebRouter serves the embedded web/ directory. The caller provides the
@@ -120,7 +126,7 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 			}
 			if strings.Contains(name, "/") {
 				prefixOK := false
-				for _, prefix := range []string{"core/", "board/", "pages/"} {
+				for _, prefix := range []string{"core/", "board/", "pages/", "icons/"} {
 					if strings.HasPrefix(name, prefix) {
 						prefixOK = true
 						break

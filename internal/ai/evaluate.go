@@ -531,6 +531,19 @@ func evaluate(p *chess.Position, full bool) int {
 	if phase > 24 {
 		phase = 24
 	}
+	if p.IsCrazyhouse() {
+		white, black := 0, 0
+		for _, t := range []chess.Piece{chess.Pawn, chess.Knight, chess.Bishop, chess.Rook, chess.Queen} {
+			v := pieceValue(t)
+			white += int(p.Pockets[0][t]) * v
+			black += int(p.Pockets[1][t]) * v
+		}
+		// A piece in hand is slightly less valuable than one already placed,
+		// but it is never free: pockets change material balance permanently.
+		pocket := (white - black) * 9 / 10
+		mg += pocket
+		eg += pocket
+	}
 	score := (mg*phase + eg*(24-phase)) / 24
 	if p.STM == chess.Black {
 		score = -score

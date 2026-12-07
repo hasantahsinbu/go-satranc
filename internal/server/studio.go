@@ -19,12 +19,13 @@ type studioRequest struct {
 }
 
 type studioResponse struct {
-	OK    bool              `json:"ok"`
-	Error string            `json:"error,omitempty"`
-	Info  chess.PGNInfo     `json:"info,omitempty"`
-	Tree  []*chess.TreeNode `json:"tree,omitempty"`
-	FEN   string            `json:"fen,omitempty"`
-	PGN   string            `json:"pgn,omitempty"`
+	OK      bool              `json:"ok"`
+	Error   string            `json:"error,omitempty"`
+	Info    chess.PGNInfo     `json:"info,omitempty"`
+	Tree    []*chess.TreeNode `json:"tree,omitempty"`
+	FEN     string            `json:"fen,omitempty"`
+	PGN     string            `json:"pgn,omitempty"`
+	Variant string            `json:"variant,omitempty"`
 }
 
 func handleStudioParse(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +45,16 @@ func handleStudioParse(w http.ResponseWriter, r *http.Request) {
 			start := chess.NewGame()
 			fen = start.FEN()
 		}
-		writeJSON(w, http.StatusOK, studioResponse{OK: true, Info: info, Tree: tree, FEN: fen, PGN: chess.ExportPGNTree(info, tree)})
+		parsed, err := chess.FromFEN(fen)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, studioResponse{Error: "invalid FEN: " + err.Error()})
+			return
+		}
+		variant := chess.NormalizeVariant(info.Variant)
+		if chess.NormalizeVariant(parsed.Variant) != string(chess.VariantStandard) {
+			variant = chess.NormalizeVariant(parsed.Variant)
+		}
+		writeJSON(w, http.StatusOK, studioResponse{OK: true, Info: info, Tree: tree, FEN: parsed.FEN(), PGN: chess.ExportPGNTree(info, tree), Variant: variant})
 		return
 	}
 	if fen == "" {
@@ -55,24 +65,29 @@ func handleStudioParse(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, studioResponse{Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, studioResponse{OK: true, FEN: fen})
+	parsed, err := chess.FromFEN(fen)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, studioResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, studioResponse{OK: true, FEN: parsed.FEN(), Variant: chess.NormalizeVariant(parsed.Variant)})
 }
 
 type analysisSaveRequest struct {
-	ID           string   `json:"id,omitempty"`
-	Name         string   `json:"name"`
-	Variant      string   `json:"variant,omitempty"`
-	Tree         string   `json:"tree"`
-	Tags         []string `json:"tags,omitempty"`
-	ExpectedVersion uint64 `json:"expectedVersion,omitempty"`
-	SessionToken string   `json:"sessionToken,omitempty"`
+	ID              string   `json:"id,omitempty"`
+	Name            string   `json:"name"`
+	Variant         string   `json:"variant,omitempty"`
+	Tree            string   `json:"tree"`
+	Tags            []string `json:"tags,omitempty"`
+	ExpectedVersion uint64   `json:"expectedVersion,omitempty"`
+	SessionToken    string   `json:"sessionToken,omitempty"`
 }
 
 type analysisSaveResponse struct {
-	OK       bool                 `json:"ok"`
-	Error    string               `json:"error,omitempty"`
-	Record   *storage.AnalysisRecord `json:"record,omitempty"`
-	Records  []storage.AnalysisRecord `json:"records,omitempty"`
+	OK      bool                     `json:"ok"`
+	Error   string                   `json:"error,omitempty"`
+	Record  *storage.AnalysisRecord  `json:"record,omitempty"`
+	Records []storage.AnalysisRecord `json:"records,omitempty"`
 }
 
 func analysisOwner(r *http.Request, mgr *Manager, explicit string) string {

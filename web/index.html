@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
 <title>go-satranc · Chess</title>
 <link rel="stylesheet" href="/shared.css">
@@ -66,13 +68,13 @@
         <option value="threecheck">Three-Check</option>
         <option value="koth">Tepe Kralı</option>
         <option value="atomic">Atomic</option>
+        <option value="crazyhouse">Crazyhouse (Cep Taşları)</option>
       </select>
       <div class="row" style="margin-top:6px"><span id="accountRatingLobby" class="pill" hidden></span></div>
       <button id="startBtn">Yapay zekâya karşı oyna</button>
       <button id="editorBtn" class="secondary">Tahta Editörü</button>
       <button id="puzzleBtn" class="secondary">Tactical Puzzles</button>
       <button id="puzzleRushBtn" class="secondary">Puzzle Rush (3 dk)</button>
-      <button id="menuAnalysisBtn" class="secondary">Analiz</button>
 
       <div class="divider"></div>
       <h2>Arkadaşla oyna (Çevrimiçi)</h2>
@@ -87,7 +89,6 @@
       <label for="roomBestOf">Maç serisi (özel masalar)</label>
       <select id="roomBestOf"><option value="1">Tek maç</option><option value="3">3 maçlık seri</option><option value="5">5 maçlık seri</option></select>
       <button id="createRoomBtn" class="secondary">Çevrimiçi masa oluştur</button>
-      <button id="menuThemeBtn" class="secondary">Görünümü özelleştir</button>
 
       <div class="divider"></div>
       <h2>Açık masalar</h2>
@@ -126,6 +127,7 @@
     </section>
 
     <div class="game-surface">
+      <div id="crazyPocketsTop" class="pocket-tray" data-side="top" hidden aria-label="Rakip cep taşları"></div>
       <div class="player-bar">
         <div class="player-left">
           <span id="roleTop" class="player-role">Rakip</span>
@@ -153,6 +155,7 @@
         </div>
         <div id="clockBottom" class="clock">3:00</div>
       </div>
+      <div id="crazyPocketsBottom" class="pocket-tray" data-side="bottom" hidden aria-label="Senin cep taşların"></div>
     </div>
 
     <div id="moveNavCompact" class="compact-toolbar" aria-label="Hamle gezinme"></div>
@@ -199,6 +202,13 @@
           <button id="flipPostBtn" class="secondary">Tahtayı Çevir</button>
         </div>
       </div>
+      <section id="fairPlayPanel" class="panel" hidden aria-live="polite">
+        <h3 style="margin:0 0 6px">Adil Oyun Raporu</h3>
+        <div id="fairPlaySummary" class="muted">—</div>
+        <div id="fairPlayStats" class="row" style="margin-top:6px"></div>
+        <div id="fairPlayCritical" class="history" style="margin-top:6px"></div>
+        <div id="fairPlayNotes" class="muted" style="margin-top:6px"></div>
+      </section>
       <div id="puzzleBar" class="review-bar" hidden>
         <button id="puzzleHintBtn" class="secondary">İpucu</button>
         <span id="puzzleStats" class="review-label">0 çözüldü</span>

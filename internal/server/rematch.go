@@ -211,7 +211,7 @@ func (s *RematchService) Accept(roomID, from, nonce string) (*RematchOffer, erro
 	g.persistTransitionLocked()
 	g.mu.Unlock()
 	room.DrawOfferedBy = chess.Color(0)
-	room.Premove = [2]*pendingPremove{}
+	room.Premove = [2][]pendingPremove{}
 	room.TakebackAsked = [2]bool{}
 	room.FinishedAt = time.Time{}
 	room.Started = true
