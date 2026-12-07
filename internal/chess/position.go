@@ -116,7 +116,7 @@ func (p *Position) FEN() string {
 		b.WriteByte('b')
 	}
 	b.WriteByte(' ')
-	if p.Castling == 0 {
+	if p.Castling == 0 || p.IsAntichess() {
 		b.WriteByte('-')
 	} else if p.Variant == string(VariantChess960) {
 		// Shredder-FEN: castling rights are the file letters of the rooks.
@@ -173,6 +173,8 @@ func (p *Position) FEN() string {
 		b.WriteString(" +koth")
 	case string(VariantAtomic):
 		b.WriteString(" +atomic")
+	case string(VariantAntichess):
+		b.WriteString(" +antichess")
 	}
 	return b.String()
 }
@@ -206,6 +208,12 @@ func FromFEN(fen string) (Position, error) {
 	if len(fields) != 6 && len(fields) != 7 {
 		return p, fmt.Errorf("FEN must have 6 or 7 fields, got %d", len(fields))
 	}
+	marker := ""
+	if len(fields) == 7 {
+		marker = strings.ToLower(strings.TrimSpace(fields[6]))
+	}
+	antichessFEN := marker == "+antichess"
+	atomicFEN := marker == "+atomic"
 	for sq := Square(0); sq < 128; sq++ {
 		p.Board[sq] = Empty
 	}
@@ -259,41 +267,10 @@ func FromFEN(fen string) (Position, error) {
 		return p, fmt.Errorf("invalid FEN board dimensions")
 	}
 	// Structural sanity shared by every FEN consumer, not only /api/new.
-	kings := [2]int{}
-	for sq := Square(0); sq < 128; sq++ {
-		if sq&0x88 != 0 {
-			continue
-		}
-		pc := p.Board[sq]
-		if pc == Empty {
-			continue
-		}
-		if pieceType(pc) == King {
-			kings[colorIndex(pieceColor(pc))]++
-		} else if pieceType(pc) == Pawn && (rankOf(sq) == 0 || rankOf(sq) == 7) {
-			return p, fmt.Errorf("pawn on first or last rank")
-		}
+	if err := validatePieceStructure(&p, atomicFEN, antichessFEN); err != nil {
+		return p, err
 	}
-	atomicFEN := len(fields) == 7 && fields[6] == "+atomic"
-	if atomicFEN {
-		// Atomic terminal positions may have one exploded king, or neither king
-		// after a double-explosion draw. Duplicate kings remain invalid.
-		if kings[0] > 1 || kings[1] > 1 {
-			return p, fmt.Errorf("each side must have at most one king in Atomic")
-		}
-	} else if kings[0] != 1 || kings[1] != 1 {
-		return p, fmt.Errorf("each side must have exactly one king")
-	}
-	for _, c := range []Color{White, Black} {
-		king := makePiece(King, c)
-		p.KingSq[colorIndex(c)] = NoSquare
-		for sq := Square(0); sq < 128; sq++ {
-			if p.Board[sq] == king {
-				p.KingSq[colorIndex(c)] = sq
-				break
-			}
-		}
-	}
+	p.refreshKingSquares()
 	if crazyhouse {
 		p.Variant = string(VariantCrazyhouse)
 	}
@@ -306,6 +283,9 @@ func FromFEN(fen string) (Position, error) {
 		return p, fmt.Errorf("invalid FEN side %q", fields[1])
 	}
 	p.Castling = 0
+	if antichessFEN && fields[2] != "-" {
+		return p, fmt.Errorf("Antichess does not allow castling rights")
+	}
 	seenCastle := map[rune]bool{}
 	if fields[2] == "-" {
 		seenCastle['-'] = true // the only legal way to spell "no castling"
@@ -397,6 +377,10 @@ func FromFEN(fen string) (Position, error) {
 			p.Variant = string(VariantKOTH)
 		} else if c == "+atomic" {
 			p.Variant = string(VariantAtomic)
+		} else if c == "+antichess" {
+			p.Variant = string(VariantAntichess)
+			p.Castling = 0
+			p.RookFrom = [2][2]Square{}
 		} else if c == "+crazyhouse" {
 			if p.Variant != "" && p.Variant != string(VariantCrazyhouse) {
 				return p, fmt.Errorf("conflicting Crazyhouse marker")
@@ -446,8 +430,62 @@ func FromFEN(fen string) (Position, error) {
 		return p, fmt.Errorf("invalid fullmove number %q", fields[5])
 	}
 	p.Halfmove, p.Fullmove = half, full
+	// The side that just moved cannot legally be left in check. Atomic keeps
+	// this rule (connected kings suppress it inside isKingAttacked); Antichess
+	// has no check concept at all.
+	if !p.IsAntichess() {
+		if isKingAttacked(&p, p.STM.Opponent()) {
+			return p, fmt.Errorf("side not to move is in check")
+		}
+	}
 	p.Hash = computeHash(&p)
 	return p, nil
+}
+
+// validatePieceStructure enforces the FEN constraints shared by FromFEN and
+// ValidateFEN. Atomic permits at most one king per side; Antichess permits any
+// number (including zero). Ordinary variants require exactly one per side.
+func validatePieceStructure(p *Position, atomic, antichess bool) error {
+	var kings, pieces, pawns [2]int
+	for sq := Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 {
+			continue
+		}
+		pc := p.Board[sq]
+		if pc == Empty {
+			continue
+		}
+		ci := colorIndex(pieceColor(pc))
+		pieces[ci]++
+		switch pieceType(pc) {
+		case King:
+			kings[ci]++
+		case Pawn:
+			pawns[ci]++
+			if rankOf(sq) == 0 || rankOf(sq) == 7 {
+				return fmt.Errorf("pawn on first or last rank")
+			}
+		}
+	}
+	if pieces[0] > 16 || pieces[1] > 16 {
+		return fmt.Errorf("a side cannot have more than 16 pieces")
+	}
+	if pawns[0] > 8 || pawns[1] > 8 {
+		return fmt.Errorf("a side cannot have more than 8 pawns")
+	}
+	switch {
+	case atomic:
+		if kings[0] > 1 || kings[1] > 1 {
+			return fmt.Errorf("each side must have at most one king in Atomic")
+		}
+	case antichess:
+		// Zero, one, or several kings are legal: kings are ordinary pieces.
+	default:
+		if kings[0] != 1 || kings[1] != 1 {
+			return fmt.Errorf("each side must have exactly one king")
+		}
+	}
+	return nil
 }
 
 func fenPiece(ch rune) (Piece, bool) {

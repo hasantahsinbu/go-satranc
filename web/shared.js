@@ -35,6 +35,70 @@
   function safeStorageGet(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
   function safeStorageSet(key,value){ try{ localStorage.setItem(key,value); }catch(e){} }
   function safeStorageRemove(key){ try{ localStorage.removeItem(key); }catch(e){} }
+
+  // -------------------------------------------------------------------------
+  // Blindfold play: the persisted device setting hides piece glyphs while the
+  // square nodes, coordinates, move targets and pointer/keyboard input remain
+  // untouched. Peek is a bounded 3-use reveal per game (1.5s, then cooldown).
+  // -------------------------------------------------------------------------
+  const blindfold = (window.GSCore && window.GSCore.blindfold)
+    ? window.GSCore.blindfold.create({
+        document: document,
+        key: 'blindfoldMode',
+        get: safeStorageGet,
+        set: safeStorageSet,
+        onChange: () => syncBlindfoldUI(),
+        onRevealEnd: () => syncBlindfoldUI(),
+        onReset: () => syncBlindfoldUI()
+      })
+    : null;
+  window.GSBlindfold = blindfold;
+  let blindfoldSyncTimer=null;
+  if(blindfold) blindfold.init();
+  function setBlindfoldText(id, text){ const el=$(id); if(el) el.textContent=text; }
+  function syncBlindfoldUI(){
+    const enabled = !!(blindfold && blindfold.enabled);
+    const remaining = blindfold ? blindfold.remaining : 0;
+    const revealing = !!(blindfold && blindfold.revealing);
+    const cooling = !!(blindfold && blindfold.cooldownUntil > Date.now());
+    if(cooling && !blindfoldSyncTimer){
+      blindfoldSyncTimer=setTimeout(()=>{ blindfoldSyncTimer=null; syncBlindfoldUI(); },
+        Math.max(40, blindfold.cooldownUntil-Date.now()+40));
+    }else if(!cooling && blindfoldSyncTimer){
+      clearTimeout(blindfoldSyncTimer); blindfoldSyncTimer=null;
+    }
+    ['playBlindfoldToggle','playBlindfoldSetupToggle','analysisBlindfoldToggle','blindfoldToggle'].forEach(id=>{
+      const el=$(id); if(el) el.checked=enabled;
+    });
+    const msg = blindfold ? blindfold.statusText() : 'Kör mod kapalı';
+    setBlindfoldText('blindfoldStatus', msg);
+    setBlindfoldText('analysisBlindfoldStatus', msg);
+    ['playPeekBtn','analysisPeekBtn'].forEach(id=>{
+      const el=$(id); if(!el) return;
+      el.textContent = enabled ? ('Göz at (' + remaining + ')') : 'Göz at';
+      el.disabled = !enabled || remaining <= 0 || revealing || cooling;
+      el.title = enabled ? 'Taşları 1,5 saniye göster' : 'Önce kör modu açın';
+    });
+    const moves = $('blindfoldMoves');
+    if(moves) moves.hidden = !enabled;
+    const historyPanel = $('historyPanel');
+    if(historyPanel) historyPanel.hidden = enabled;
+    if(enabled) renderBlindfoldMoves();
+  }
+  function peekBlindfold(){
+    if(!blindfold) return;
+    const result = blindfold.peek();
+    if(!result.ok && result.reason === 'cooldown' && result.wait){
+      setTimeout(syncBlindfoldUI, result.wait + 40);
+    }
+    if(!result.ok && result.reason === 'empty') toast('Göz atma hakkı bitti');
+    syncBlindfoldUI();
+  }
+  ['playBlindfoldToggle','playBlindfoldSetupToggle','analysisBlindfoldToggle','blindfoldToggle'].forEach(id=>{
+    on(id,'change',event=>{ if(blindfold) blindfold.setEnabled(!!(event.target&&event.target.checked)); });
+  });
+  on('playPeekBtn','click',peekBlindfold);
+  on('analysisPeekBtn','click',peekBlindfold);
   let accountState={user:null,ratings:[]};
   function updateAccountBadge(user){
     const badge=$('accountBadge'); if(!badge) return;
@@ -1391,6 +1455,37 @@
     historyEl.scrollTop=autoScroll?historyEl.scrollHeight:prevScroll;
     lastRenderedMoveCount=currentMoveCount;
     const pgnEl=$('pgn'); if(pgnEl) pgnEl.value=state&&state.pgn||'';
+    renderBlindfoldMoves();
+  }
+
+  // A plain-text SAN list for blindfold mode. It is only populated when the
+  // regular history panel is hidden, so a page never shows two move lists.
+  function renderBlindfoldMoves(movesOverride){
+    const host=$('blindfoldMoves');
+    if(!host) return;
+    if(!blindfold || !blindfold.enabled){ host.textContent=''; return; }
+    const sv=viewState||state;
+    const moves=Array.isArray(movesOverride)?movesOverride:((sv&&sv.moves)||[]);
+    host.textContent='';
+    for(let i=0;i<moves.length;i+=2){
+      const row=document.createElement('div');
+      row.className='hrow';
+      const num=document.createElement('span');
+      num.className='num';
+      num.textContent=(i/2+1)+'.';
+      const white=document.createElement('span');
+      white.textContent=formatSanTR(moves[i]||'');
+      const black=document.createElement('span');
+      black.textContent=formatSanTR(moves[i+1]||'');
+      row.append(num,white,black);
+      host.appendChild(row);
+    }
+    if(!moves.length){
+      const empty=document.createElement('div');
+      empty.className='muted';
+      empty.textContent='Kör modda cebirsel hamle listesi burada görünür.';
+      host.appendChild(empty);
+    }
   }
 
   function evalLabel(cp,mate){
@@ -2427,6 +2522,7 @@
     setDock(false);
     $('resignBtn').hidden=true; $('drawBtn').hidden=true; $('leaveTableBtn').hidden=true;
     APP.game.reset(); APP.review.reset();
+    if(blindfold) blindfold.reset();
     orientation=data.state.playerColor==='b'?'b':'w';
     applyState(data.state);
     sound('start');
@@ -2552,6 +2648,7 @@
       lastSoundMoves=0; lastLowSecond=-1; lastDrawOffer='';
       bannerShownForRoom=null; queuedPremove=null; premoveFrom=null;
       promoModal.hidden=true; drawModal.hidden=true;
+      if(blindfold) blindfold.reset();
     }
     const previousSeat=seat;
     seat=rs.yourSeat==='spectator'?seat:rs.yourSeat;
@@ -2597,9 +2694,27 @@
       renderSeriesBadge(rs.game.series);
       const eligible=mode==='online'&&!spectatorId&&arenaState&&arenaState.allowBerserk&&
         rs.matchStarted&&rs.status==='playing'&&timed&&rs.game.moves.length<2;
-      $('berserkBtn').hidden=!eligible;
+      const berserkBtn=$('berserkBtn');
+      if(berserkBtn){
+        berserkBtn.hidden=!eligible;
+        if(eligible){
+          berserkBtn.textContent='⚡ Berserk (+1 puan)';
+          berserkBtn.title='ilk 2 hamleden önce kullanılabilir: süre yarıya iner, artış sıfırlanır. Galibiyette +1 puan.';
+        }
+      }
       $('clockTop').classList.toggle('berserk',!!rs.game.berserkBlack);
       $('clockBottom').classList.toggle('berserk',!!rs.game.berserkWhite);
+      const berserkTop=$('berserkTop'), berserkBottom=$('berserkBottom');
+      if(berserkTop){
+        berserkTop.hidden=!rs.game.berserkBlack;
+        berserkTop.title='Siyah Berserk kullandı: süre yarıya indi, artış sıfır';
+        berserkTop.setAttribute('aria-label','Siyah Berserk kullandı');
+      }
+      if(berserkBottom){
+        berserkBottom.hidden=!rs.game.berserkWhite;
+        berserkBottom.title='Beyaz Berserk kullandı: süre yarıya indi, artış sıfır';
+        berserkBottom.setAttribute('aria-label','Beyaz Berserk kullandı');
+      }
     }
   }
 
@@ -2629,22 +2744,77 @@
       row.style.gridTemplateColumns='24px 1fr auto';
       const rank=document.createElement('span'); rank.className='num'; rank.textContent=(i+1)+'.';
       const name=document.createElement('span'); name.textContent=p.name+(p.id===me?' (you)':'');
-      const score=document.createElement('span'); score.textContent=p.score+' pts'+(p.streak>=2?' 🔥'+p.streak:'');
+      const score=document.createElement('span'); score.className='arena-score';
+      const pts=document.createElement('span'); pts.textContent=p.score+' pts';
+      score.appendChild(pts);
+      const onFire=(p.onFire===true)||(Number(p.streak)>=2);
+      if(onFire){
+        const fire=document.createElement('span');
+        fire.className='arena-fire';
+        fire.textContent='🔥 x2';
+        fire.title='Ateş serisi: kazançlar 2 kat puan';
+        fire.setAttribute('aria-label','Ateş serisi, kazançlar 2 kat puan');
+        score.appendChild(fire);
+      }
+      if(p.berserk){
+        const bolt=document.createElement('span');
+        bolt.className='arena-berserk';
+        bolt.textContent='⚡ Berserk';
+        bolt.title='Berserk kullanıldı: galibiyette +1 puan';
+        bolt.setAttribute('aria-label','Berserk kullanıldı, galibiyette artı 1 puan');
+        score.appendChild(bolt);
+      }
       if(st.format==='swiss'){
         const sb=st.sonnebornBerger&&st.sonnebornBerger[p.id];
         const bh=st.buchholz&&st.buchholz[p.id];
-        score.textContent+=' · SB '+(sb!=null?sb.toFixed(1):'0.0')+' · BH '+(bh||0);
+        const extra=document.createElement('span');
+        extra.className='arena-extra';
+        extra.textContent=' · SB '+(sb!=null?sb.toFixed(1):'0.0')+' · BH '+(bh||0);
+        score.appendChild(extra);
       }
       row.append(rank,name,score); return row;
     });
     const board=$('arenaLeaderboard'); board.innerHTML=''; leading.forEach(r=>board.appendChild(r));
     const pairs=$('arenaPairings');
-    pairs.textContent=(st.pairings||[]).filter(p=>!p.finished).slice(-3)
-      .map(p=>p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black)).join(' | ')||'No active pairings';
+    const activePairs=(st.pairings||[]).filter(p=>!p.finished).slice(-3);
+    pairs.textContent='';
+    if(!activePairs.length){
+      pairs.textContent='No active pairings';
+    }else{
+      activePairs.forEach(p=>{
+        const row=document.createElement('div'); row.className='hrow arena-pairing-row';
+        const info=document.createElement('span');
+        info.textContent=p.roomId+' · '+(p.white===me?'you':p.white)+' vs '+(p.black===me?'you':p.black);
+        row.appendChild(info);
+        if(p.berserkWhite||p.berserkBlack){
+          const bolt=document.createElement('span');
+          bolt.className='arena-berserk';
+          bolt.textContent='⚡';
+          bolt.title='Berserk kullanan oyuncu var';
+          bolt.setAttribute('aria-label','Berserk kullanan oyuncu var');
+          row.appendChild(bolt);
+        }
+        const fire=document.createElement('span');
+        fire.className='arena-fire';
+        fire.textContent='🔥';
+        fire.title='Ateş serisi oyuncusu var';
+        fire.setAttribute('aria-label','Ateş serisi oyuncusu var');
+        const boardPlayers=Array.isArray(st.leaderboard)?st.leaderboard:[];
+        const findPlayer=value=>boardPlayers.find(x=>x&&(x.id===value||x.name===value));
+        const whitePlayer=findPlayer(p.white), blackPlayer=findPlayer(p.black);
+        const fireOn=(whitePlayer&&(whitePlayer.onFire||Number(whitePlayer.streak)>=2))||
+          (blackPlayer&&(blackPlayer.onFire||Number(blackPlayer.streak)>=2))||
+          (p.whiteStreak>=2)||(p.blackStreak>=2);
+        if(fireOn) row.appendChild(fire);
+        pairs.appendChild(row);
+      });
+    }
     if(st.format==='swiss'&&st.crosstable){
-      const cross=Object.keys(st.crosstable).map(id=>id+': '+Object.keys(st.crosstable[id])
+      const cross=document.createElement('div');
+      cross.className='muted';
+      cross.textContent=Object.keys(st.crosstable).map(id=>id+': '+Object.keys(st.crosstable[id])
         .map(o=>o+'='+st.crosstable[id][o]).join(',')).join(' | ');
-      pairs.textContent+=' · '+cross;
+      pairs.appendChild(cross);
     }
     $('arenaLive').hidden=false;
     const isHost=!!arenaHostKey||st.hostId===me;
@@ -2904,6 +3074,86 @@
   // -------------------------------------------------------------------------
   let puzzle=null, puzzleList=[], puzzleIndex=0, puzzleSelection=null;
   const PUZZLE_KEY='satranc-puzzle-stats';
+  const solvedPuzzleIds=new Set();
+  let puzzleLoadGeneration=0;
+  const MOTIF_TR={
+    fork:'Çatal', pin:'Açmaz', skewer:'Şiş', discoveredCheck:'Ara şah',
+    discoveredAttack:'Açılış saldırısı', backRankMate:'Arka sıra matı',
+    smotheredMate:'Boğmaca matı', corridorMate:'Koridor matı',
+    sacrificialMate:'Fedalı mat', mateInN:'Mat ağı', mateIn1:'Mat', mateIn2:'Mat',
+    mateIn3:'Mat', tactic:'Taktik', hangingPiece:'Asılı taş',
+    doubleAttack:'Çifte saldırı', deflection:'Saptırma', attraction:'Çekme'
+  };
+  function motifLabel(p){
+    const key=String((p&&(p._motif||p.motif||p.theme))||'').trim();
+    if(!key) return 'Taktik';
+    return MOTIF_TR[key] || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+  }
+  function normalizePuzzle(raw, fallbackSource, meta){
+    const p=Object.assign({},raw||{});
+    const metaObj=meta||{};
+    const source=String(p.source||p.badge||metaObj.source||(p.generated?'generated':(/^gp-/.test(String(p.id||''))?'generated':''))||fallbackSource||'bank');
+    p._source=source==='generated'?'generated':'bank';
+    p._generated=p._source==='generated';
+    p._title=String(p.title||metaObj.title||'');
+    p._motif=String(p.motif||metaObj.motif||p.theme||'');
+    p._gameId=String(p.gameId||metaObj.gameId||'');
+    p._rating=p.rating||metaObj.rating||0;
+    p._solved=solvedPuzzleIds.has(String(p.id));
+    return p;
+  }
+  function puzzleByIdentity(list){
+    const seen=new Set();
+    return list.filter(p=>{
+      const id=String(p&&p.id||'');
+      if(!id||seen.has(id)) return false;
+      seen.add(id); return true;
+    });
+  }
+  function puzzleSourceValue(){
+    const el=$('puzzleSource');
+    return el&&el.value?el.value:'all';
+  }
+  async function fetchPuzzleList(sourceOverride){
+    const source=sourceOverride||puzzleSourceValue();
+    const motif=(($('puzzleMotif')&&$('puzzleMotif').value)||'');
+    const online=typeof navigator==='undefined'||navigator.onLine!==false;
+    if(online){
+      try{
+        const query='/api/tactics/puzzles?source='+encodeURIComponent(source)+
+          (motif?'&motif='+encodeURIComponent(motif):'');
+        const d=await api(query);
+        if(d&&d.ok&&Array.isArray(d.puzzles)){
+          const metas=Array.isArray(d.meta)?d.meta:[];
+          const list=d.puzzles.map((p,i)=>normalizePuzzle(p,source,metas[i]));
+          return {source:source,puzzles:puzzleByIdentity(list)};
+        }
+        if(source==='generated') return {source:source,puzzles:[],error:(d&&d.error)||'Üretilmiş bulmaca yok'};
+      }catch(e){}
+    }
+    if(source==='bank'||source==='all'){
+      try{
+        const r=await fetch('/puzzles.json',{cache:'no-store'});
+        if(!r.ok) throw new Error('puzzle bank unavailable');
+        const list=(await r.json()).map(p=>normalizePuzzle(p,'bank',null));
+        return {source:'bank',puzzles:puzzleByIdentity(list)};
+      }catch(e){}
+    }
+    return {source:source,puzzles:[],error:'Çevrimdışı: bu filtre için bulmaca yüklenemedi'};
+  }
+  function puzzleSourceBadge(p){
+    const badge=$('puzzleSourceBadge');
+    if(!badge) return;
+    if(p&&p._generated){
+      badge.hidden=false;
+      badge.textContent='Maçtan üretildi · '+motifLabel(p)+(p._title?' · '+p._title:'');
+      badge.title='Bu bulmaca oynanmış bir maçtan otomatik üretildi';
+    }else{
+      badge.hidden=true;
+      badge.textContent='';
+      badge.removeAttribute('title');
+    }
+  }
   function loadPuzzleStats(){
     try{ return JSON.parse(safeStorageGet(PUZZLE_KEY)||'null')||{solved:0,streak:0,best:0}; }
     catch(e){ return {solved:0,streak:0,best:0}; }
@@ -3058,12 +3308,14 @@
   }
   function startPuzzle(p){
     if(!p) return;
-    mode='puzzle'; puzzle={id:p.id,fen:p.fen,theme:p.theme,rating:p.rating,solution:p.solution,states:p.states,currentFen:p.fen,solved:false};
+    mode='puzzle'; puzzle={id:p.id,fen:p.fen,theme:p._motif||p.theme,rating:p.rating,solution:p.solution,states:p.states,currentFen:p.fen,solved:!!p._solved,source:p._source||'bank',title:p._title||'',motif:p._motif||p.theme||''};
     APP.game.reset(); APP.review.reset();
     showGame(); if(roomPanel) roomPanel.hidden=true;
     showPuzzleUI(true);
     setPuzzleState(p.fen);
-    $('puzzlePromptText').textContent=p.theme.replace(/([A-Z])/g,' $1').trim()+' · '+p.rating+' · En iyi hamleyi bul · Sıra sizde';
+    const label=motifLabel(p)+(p._rating?' · '+p._rating:'');
+    $('puzzlePromptText').textContent=(p._generated?'Maçtan üretildi · ':'')+label+' · En iyi hamleyi bul · Sıra sizde';
+    puzzleSourceBadge(p);
     renderPuzzleStats();
   }
   function handlePuzzleTap(sq){
@@ -3103,6 +3355,8 @@
       setPuzzleState(d.nextFen);
       if(d.solved){
         puzzle.solved=true;
+        solvedPuzzleIds.add(String(puzzle.id));
+        puzzleList.forEach(item=>{ if(String(item.id)===String(puzzle.id)) item._solved=true; });
         if(!puzzle._counted){
           puzzle._counted=true;
           puzzleStats.solved++; puzzleStats.streak++;
@@ -3110,7 +3364,7 @@
           safeStorageSet(PUZZLE_KEY,JSON.stringify(puzzleStats));
         }
         if(puzzleRush) await reportRushEvent('solved',true,evidence);
-        $('puzzlePromptText').textContent='Bulmaca çözüldü! · '+puzzle.theme.replace(/([A-Z])/g,' $1').trim();
+        $('puzzlePromptText').textContent='Bulmaca çözüldü! · '+motifLabel(puzzle);
         renderPuzzleStats(); toast('Bulmaca çözüldü!');
       }else if(d.autoMove&&d.autoFen){
         puzzle.currentFen=d.autoFen;
@@ -3130,8 +3384,40 @@
     }catch(e){}
   }
   function nextPuzzle(){
-    puzzleIndex=(puzzleIndex+1)%Math.max(1,puzzleList.length);
+    if(!puzzleList.length) return;
+    const size=puzzleList.length;
+    let next=puzzleIndex;
+    for(let step=1;step<=size;step++){
+      const index=(puzzleIndex+step)%size;
+      if(!puzzleList[index]._solved){ next=index; break; }
+      if(step===size) next=index;
+    }
+    puzzleIndex=next;
     startPuzzle(puzzleList[puzzleIndex]);
+  }
+  async function loadPuzzleSet(sourceOverride){
+    const generation=++puzzleLoadGeneration;
+    const result=await fetchPuzzleList(sourceOverride);
+    if(generation!==puzzleLoadGeneration) return result;
+    puzzleList=result.puzzles||[];
+    puzzleList.forEach(p=>{ p._solved=solvedPuzzleIds.has(String(p.id)); });
+    puzzleIndex=0;
+    while(puzzleIndex<puzzleList.length&&puzzleList[puzzleIndex]._solved) puzzleIndex++;
+    if(puzzleIndex>=puzzleList.length) puzzleIndex=0;
+    return result;
+  }
+  async function reloadPuzzlesForFilter(){
+    const result=await loadPuzzleSet();
+    const prompt=$('puzzlePromptText');
+    if(!puzzleList.length){
+      showPuzzleUI(false);
+      if(prompt) prompt.textContent=result.error||'Bu filtre için bulmaca yok';
+      const badge=$('puzzleSourceBadge');
+      if(badge){ badge.hidden=false; badge.textContent=result.error||'Bu filtre için bulmaca yok'; }
+      return;
+    }
+    startPuzzle(puzzleList[puzzleIndex]);
+    toast(result.source==='generated'?'Üretilmiş bulmacalar yüklendi':(puzzleList.length+' bulmaca yüklendi'));
   }
 
   async function refreshLobby(){
@@ -3215,6 +3501,7 @@
     $('chatLog').innerHTML='';
     if(spectatorId){ statusPill.textContent='Spectating · '+id; }
     APP.game.reset(); APP.review.reset();
+    if(blindfold) blindfold.reset();
     lastDrawOffer=''; bannerShownForRoom=null;
     if(rs){ seat=rs.yourSeat; orientation=rs.yourColor==='b'?'b':'w'; }
     connectTransport();
@@ -3251,6 +3538,7 @@
     viewState=null; reviewSnapshots=[]; reviewIndex=-1;
     gameId=null;
     state=null;
+    if(blindfold) blindfold.reset();
     roomPanel.hidden=true;
     showPuzzleUI(false); puzzle=null;
     $('arenaBackBtn').hidden=true;
@@ -3272,18 +3560,17 @@
   on('startBtn', 'click',()=>guardedButton($('startBtn'),()=>startGame(false)));
   on('puzzleBtn', 'click',async()=>{
     try{
-      const r=await fetch('/puzzles.json');
-      puzzleList=await r.json();
-      puzzleIndex=0;
-      startPuzzle(puzzleList[0]);
+      const result=await loadPuzzleSet('all');
+      if(!puzzleList.length){ toast(result.error||'Puzzles unavailable offline'); return; }
+      startPuzzle(puzzleList[puzzleIndex]);
     }catch(e){ toast('Puzzles unavailable offline'); }
   });
   on('puzzleRushBtn', 'click',()=>guardedButton($('puzzleRushBtn'),async()=>{
-    if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+    if(!puzzleList.length){ const result=await loadPuzzleSet('all'); if(!puzzleList.length){ toast(result.error||'Puzzles unavailable offline'); return; } }
     await startPuzzleRush('rush');
   }));
   on('puzzleSurvivalBtn', 'click',()=>guardedButton($('puzzleSurvivalBtn'),async()=>{
-    if(!puzzleList.length) puzzleList=await (await fetch('/puzzles.json')).json();
+    if(!puzzleList.length){ const result=await loadPuzzleSet('all'); if(!puzzleList.length){ toast(result.error||'Puzzles unavailable offline'); return; } }
     await startPuzzleRush('survival');
   }));
   on('arenaCreateBtn', 'click',createArena);
@@ -3362,6 +3649,15 @@
   on('puzzleHintBtn', 'click',puzzleHint);
   on('puzzleRetryBtn', 'click',()=>{ if(puzzle) startPuzzle(puzzle); });
   on('puzzleNextBtn', 'click',nextPuzzle);
+  let puzzleFilterBusy=false;
+  async function onPuzzleFilterChange(){
+    if(puzzleFilterBusy) return;
+    puzzleFilterBusy=true;
+    try{ await reloadPuzzlesForFilter(); }
+    finally{ puzzleFilterBusy=false; }
+  }
+  on('puzzleSource','change',onPuzzleFilterChange);
+  on('puzzleMotif','change',onPuzzleFilterChange);
   on('puzzleRandomBtn', 'click',async()=>{
     try{
       const d=await api('/api/puzzles/random');
@@ -3438,7 +3734,7 @@
   on('rematchAcceptBtn','click',async()=>{
     const offer=window.GSRematchOffer;
     const d=await rematchRequest('/api/rematch/accept',{nonce:offer&&offer.nonce||''});
-    if(d&&d.ok){ exitReview(); setDock(false); refreshRematchState(); }
+    if(d&&d.ok){ if(blindfold) blindfold.reset(); exitReview(); setDock(false); refreshRematchState(); }
   });
   on('rematchDeclineBtn','click',async()=>{
     await rematchRequest('/api/rematch/decline');
@@ -3551,11 +3847,12 @@
   });
   on('berserkBtn', 'click',async()=>{
     if(!roomId) return;
+    if(!confirm('Berserk: kalan süre yarıya iner, artış sıfırlanır. Galibiyette +1 puan kazanırsın. Onaylıyor musun?')) return;
     const d=await api('/api/games/'+encodeURIComponent(roomId)+'/berserk',
       {roomId:roomId,clientId:seatToken||clientId});
-    if(!d.ok||d.error){ toast(d.error||'Berserk unavailable'); return; }
+    if(!d.ok||d.error){ toast(d.error||'Berserk kullanılamadı'); return; }
     $('berserkBtn').hidden=true;
-    toast('Berserk! Clock halved, win bonus armed');
+    toast('Berserk aktif · +1 puan galibiyet primi');
     refreshState();
   });
   on('giftTimeBtn', 'click',async()=>{
@@ -3814,15 +4111,26 @@
 
   function initPuzzlesPage(){
     (async()=>{
-      // Only transport/JSON failures mean "offline". Keep DOM initialization
-      // outside this catch so a real regression is never misreported as one.
       try{
-        const r=await fetch('/puzzles.json');
-        if(!r.ok) throw new Error('puzzle bank unavailable');
-        puzzleList=await r.json();
-      }catch(e){ toast('Puzzles unavailable offline'); return; }
-      puzzleIndex=0;
-      if(puzzleList.length) startPuzzle(puzzleList[0]);
+        const params=new URLSearchParams(location.search);
+        const source=params.get('source');
+        const sourceSelect=$('puzzleSource');
+        if(sourceSelect&&['all','bank','generated'].indexOf(source)>=0) sourceSelect.value=source;
+        const motif=params.get('motif');
+        const motifSelect=$('puzzleMotif');
+        if(motifSelect&&motif){
+          const known=Array.from(motifSelect.options).some(o=>o.value===motif);
+          if(known) motifSelect.value=motif;
+        }
+      }catch(e){}
+      const result=await loadPuzzleSet();
+      if(!puzzleList.length){
+        toast(result.error||'Puzzles unavailable offline');
+        const prompt=$('puzzlePromptText');
+        if(prompt) prompt.textContent=result.error||'Puzzles unavailable offline';
+        return;
+      }
+      startPuzzle(puzzleList[puzzleIndex]);
     })();
   }
   function initEditorPage(){
@@ -3881,6 +4189,8 @@
     initPuzzlesPage: initPuzzlesPage, initEditorPage: initEditorPage, initSettingsPage: initSettingsPage,
     initPlayPage: initPlayPage, initTournamentsPage: initTournamentsPage, initArchivePage: initArchivePage,
     syncSoundToggle: syncSoundToggle, scheduleSave: scheduleSave,
+    syncBlindfoldUI: syncBlindfoldUI, renderBlindfoldMoves: renderBlindfoldMoves,
+    peekBlindfold: peekBlindfold,
     resolveAlgebraicMove: resolveAlgebraicMove, submitKeyboardMove: submitKeyboardMove,
     normalizeSANTR: normalizeSANTR,
     setReviewIndex: setReviewIndex,

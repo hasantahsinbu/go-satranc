@@ -101,6 +101,10 @@ func atomicKingsConnected(p *Position) bool {
 // while the kings are connected; ordinary attack queries remain unchanged for
 // callers that need geometric attacks rather than check status.
 func isKingAttacked(p *Position, c Color) bool {
+	if p.IsAntichess() {
+		// Kings are ordinary pieces: there is no check or checkmate concept.
+		return false
+	}
 	if atomicKingsConnected(p) {
 		return false
 	}

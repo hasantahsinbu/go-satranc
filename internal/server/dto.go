@@ -325,21 +325,26 @@ type TournamentSettingsRequest struct {
 }
 
 type ArenaPlayerJSON struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Score       int    `json:"score"`
-	Streak      int    `json:"streak"`
-	Status      string `json:"status"`
-	GamesPlayed int    `json:"gamesPlayed"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Score        int    `json:"score"`
+	Streak       int    `json:"streak"`
+	Status       string `json:"status"`
+	GamesPlayed  int    `json:"gamesPlayed"`
+	OnFire       bool   `json:"onFire,omitempty"`
+	PointsPerWin int    `json:"pointsPerWin,omitempty"`
+	Berserk      bool   `json:"berserk,omitempty"`
 }
 
 type ArenaPairingJSON struct {
-	ID       string `json:"id"`
-	White    string `json:"white"`
-	Black    string `json:"black"`
-	RoomID   string `json:"roomId"`
-	Result   string `json:"result,omitempty"`
-	Finished bool   `json:"finished"`
+	ID           string `json:"id"`
+	White        string `json:"white"`
+	Black        string `json:"black"`
+	RoomID       string `json:"roomId"`
+	Result       string `json:"result,omitempty"`
+	Finished     bool   `json:"finished"`
+	BerserkWhite bool   `json:"berserkWhite,omitempty"`
+	BerserkBlack bool   `json:"berserkBlack,omitempty"`
 }
 
 type ArenaStateJSON struct {
@@ -596,6 +601,7 @@ type AnalyzePositionResponse struct {
 	Depth     int                 `json:"depth"`
 	Lines     []ai.CandidateLine  `json:"lines"`
 	Tablebase *ai.TablebaseResult `json:"tablebase,omitempty"`
+	Book      *BookInfoDTO        `json:"book,omitempty"`
 }
 
 type AnalysisMoveRequest struct {
@@ -609,27 +615,33 @@ type AnalysisMoveRequest struct {
 }
 
 type AnalysisMoveResponse struct {
-	OK           bool       `json:"ok"`
-	Error        string     `json:"error,omitempty"`
-	FEN          string     `json:"fen"`
-	SAN          string     `json:"san,omitempty"`
-	UCI          string     `json:"uci,omitempty"`
-	LegalMoves   []MoveJSON `json:"legalMoves"`
-	Variant      string     `json:"variant,omitempty"`
-	Turn         string     `json:"turn"`
-	Status       string     `json:"status"`
-	Result       string     `json:"result"`
-	ResultReason string     `json:"resultReason,omitempty"`
-	InCheck      bool       `json:"inCheck"`
-	EcoCode      string     `json:"ecoCode,omitempty"`
-	OpeningName  string     `json:"openingName,omitempty"`
+	OK           bool         `json:"ok"`
+	Error        string       `json:"error,omitempty"`
+	FEN          string       `json:"fen"`
+	SAN          string       `json:"san,omitempty"`
+	UCI          string       `json:"uci,omitempty"`
+	LegalMoves   []MoveJSON   `json:"legalMoves"`
+	Variant      string       `json:"variant,omitempty"`
+	Turn         string       `json:"turn"`
+	Status       string       `json:"status"`
+	Result       string       `json:"result"`
+	ResultReason string       `json:"resultReason,omitempty"`
+	InCheck      bool         `json:"inCheck"`
+	EcoCode      string       `json:"ecoCode,omitempty"`
+	OpeningName  string       `json:"openingName,omitempty"`
+	Book         *BookInfoDTO `json:"book,omitempty"`
 }
 
 type ConfigResponse struct {
-	TransportMode     string `json:"transportMode"`
-	AblyKeyConfigured bool   `json:"ablyKeyConfigured"`
-	Registered        bool   `json:"registered"`
-	Threads           int    `json:"threads"`
+	TransportMode     string   `json:"transportMode"`
+	AblyKeyConfigured bool     `json:"ablyKeyConfigured"`
+	Registered        bool     `json:"registered"`
+	Threads           int      `json:"threads"`
+	BookSource        string   `json:"bookSource,omitempty"`
+	BookEntries       int      `json:"bookEntries,omitempty"`
+	OwnBook           bool     `json:"ownBook"`
+	Variants          []string `json:"variants,omitempty"`
+	TVEnabled         bool     `json:"tvEnabled"`
 }
 
 type APIError struct {

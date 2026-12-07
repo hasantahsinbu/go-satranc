@@ -44,6 +44,7 @@ func MakeMove(p *Position, m Move) Undo {
 		PrevWhiteChecks: p.WhiteChecks,
 		PrevBlackChecks: p.BlackChecks,
 		PrevPockets:     p.Pockets,
+		PrevKingSq:      p.KingSq,
 	}
 	h := p.Hash
 	us := p.STM
@@ -227,6 +228,12 @@ func MakeMove(p *Position, m Move) Undo {
 			}
 		}
 	}
+	if p.IsAntichess() {
+		// A king may be captured, promoted to, or coexist with another king.
+		// Keep the informational square in sync with the board instead of
+		// assuming a single royal piece.
+		p.refreshKingSquares()
+	}
 	if p.Variant != "" {
 		p.Hash = computeHash(p)
 	}
@@ -341,6 +348,9 @@ func UnmakeMove(p *Position, m Move, u Undo) {
 	p.Halfmove = u.PrevHalfmove
 	p.WhiteChecks = u.PrevWhiteChecks
 	p.BlackChecks = u.PrevBlackChecks
+	if p.IsAntichess() {
+		p.KingSq = u.PrevKingSq
+	}
 	if mover == Black {
 		p.Fullmove--
 	}

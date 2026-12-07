@@ -199,6 +199,9 @@ func positionFromSettings(s Settings) chess.Position {
 	if v == string(chess.VariantCrazyhouse) {
 		return chess.NewCrazyhouseGame()
 	}
+	if v == string(chess.VariantAntichess) {
+		return chess.NewAntichessGame()
+	}
 	return chess.NewGame()
 }
 
@@ -377,12 +380,23 @@ func (g *Game) Berserk(color chess.Color) error {
 	if g.result.Over {
 		return errors.New("game is over")
 	}
+	if color != chess.White && color != chess.Black {
+		return errors.New("invalid colour")
+	}
 	if (color == chess.White && g.berserkWhite) || (color == chess.Black && g.berserkBlack) {
 		return errors.New("berserk already used")
 	}
 	moves := 0
+	startBlack := false
+	if start, err := chess.FromFEN(g.initialFEN); err == nil {
+		startBlack = start.STM == chess.Black
+	}
 	for i := range g.history {
-		if (i%2 == 0 && color == chess.White) || (i%2 == 1 && color == chess.Black) {
+		mover := chess.White
+		if (i%2 == 0) == startBlack {
+			mover = chess.Black
+		}
+		if mover == color {
 			moves++
 		}
 	}
@@ -393,12 +407,16 @@ func (g *Game) Berserk(color chess.Color) error {
 		return errors.New("berserk requires a timed game")
 	}
 	idx := colorIndex(color)
+	// Halve only the caller's clock and remove their increment; the opponent's
+	// time and increment are untouched. Base stays the nominal display base.
 	g.clock.Remaining[idx] /= 2
 	g.clock.Increments[idx] = 0
 	if color == chess.White {
 		g.berserkWhite = true
+		g.berserkBonusW = 1
 	} else {
 		g.berserkBlack = true
+		g.berserkBonusB = 1
 	}
 	return nil
 }
@@ -425,7 +443,18 @@ func (g *Game) checkGameEnd() {
 			return
 		}
 	}
-	if g.pos.NoLegalMoves() {
+	if g.pos.IsAntichess() {
+		if winner := chess.AntichessWinner(&g.pos); winner != 0 {
+			g.finish(chess.Win(winner, "antichess material"))
+			return
+		}
+		if g.pos.NoLegalMoves() {
+			// Under the requested Antichess rule the side to move wins when it
+			// has no legal move; this is never checkmate or a draw.
+			g.finish(chess.Win(g.pos.STM, "antichess stalemate"))
+			return
+		}
+	} else if g.pos.NoLegalMoves() {
 		if chess.InCheck(&g.pos) {
 			g.finish(chess.Win(g.pos.STM.Opponent(), "checkmate"))
 		} else {
@@ -755,7 +784,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	}
 	if len(g.history) > 0 {
 		last := g.history[len(g.history)-1]
-		st.LastMove = &MoveJSON{From: squareString(last.From), To: squareString(last.To), SAN: g.san[len(g.san)-1]}
+		st.LastMove = moveJSONFor(last, g.san[len(g.san)-1])
 	}
 	switch {
 	case !g.result.Over:
@@ -787,11 +816,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 	if g.deepEvalHash == g.pos.Hash && g.deepBestMove != (chess.Move{}) {
 		clone := g.pos.Clone()
 		san := chess.MoveToSAN(&clone, g.deepBestMove)
-		st.Evaluation.BestMove = &MoveJSON{
-			From: squareString(g.deepBestMove.From),
-			To:   squareString(g.deepBestMove.To),
-			SAN:  san,
-		}
+		st.Evaluation.BestMove = moveJSONFor(g.deepBestMove, san)
 	}
 	if initial, err := chess.FromFEN(g.initialFEN); err == nil {
 		mat := chess.MaterialOf(&g.pos, &initial)
@@ -847,7 +872,9 @@ func (g *Game) pgnLocked() string {
 	variant := g.pos.Variant
 	standard := chess.NewGame()
 	fen := ""
-	if variant == string(chess.VariantChess960) || g.initialFEN != standard.FEN() {
+	if variant != "" && variant != string(chess.VariantStandard) {
+		fen = g.initialFEN
+	} else if g.initialFEN != standard.FEN() {
 		fen = g.initialFEN
 	}
 	opening := g.opening
@@ -884,6 +911,19 @@ func (g *Game) pgnLocked() string {
 }
 
 func squareString(s chess.Square) string { return chess.SquareName(s) }
+
+// moveJSONFor is the single projection for last/evaluation moves. Pocket drops
+// have no origin square, so they carry an empty from and a drop piece letter;
+// emitting squareString(NoSquare) would leak the off-board "h0".
+func moveJSONFor(m chess.Move, san string) *MoveJSON {
+	out := &MoveJSON{To: squareString(m.To), SAN: san}
+	if m.IsDrop() {
+		out.Drop = chess.PieceLetter(m.Promo)
+	} else {
+		out.From = squareString(m.From)
+	}
+	return out
+}
 
 // findLegalMove matches a from/to/promotion triple against the legal moves in
 // the current position. It is shared by the AI and multiplayer move handlers

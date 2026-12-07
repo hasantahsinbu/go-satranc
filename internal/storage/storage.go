@@ -2,7 +2,11 @@
 // must use only the Go standard library unless a new ADR approves a dependency.
 package storage
 
-import "time"
+import (
+	"time"
+
+	"go-satranc/internal/chess"
+)
 
 // User is a persisted account record.
 type User struct {
@@ -221,6 +225,25 @@ type StudyChapter struct {
 	Comments   map[string]string `json:"comments,omitempty"`
 	Arrows     []StudyArrow      `json:"arrows,omitempty"`
 	Highlights []string          `json:"highlights,omitempty"`
+	// StartFEN and Tree are additive Phase 9 fields. Older records omit them
+	// and are interpreted as standard chess with a tree derived from PGN.
+	StartFEN string            `json:"startFen,omitempty"`
+	Tree     []*chess.TreeNode `json:"tree,omitempty"`
+}
+
+// StudyChapterSummary is the bounded list projection of a chapter: it keeps
+// annotations and PGN for compatibility but never carries a potentially huge
+// move tree. ChapterCount is filled by the list endpoint.
+type StudyChapterSummary struct {
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	PGN        string            `json:"pgn,omitempty"`
+	StartFEN   string            `json:"startFen,omitempty"`
+	NodeCount  int               `json:"nodeCount"`
+	NAGs       map[string]string `json:"nags,omitempty"`
+	Comments   map[string]string `json:"comments,omitempty"`
+	Arrows     []StudyArrow      `json:"arrows,omitempty"`
+	Highlights []string          `json:"highlights,omitempty"`
 }
 
 // StudyRecord is a shareable collection of chapters with one read-only token.
@@ -232,6 +255,10 @@ type StudyRecord struct {
 	ShareToken string         `json:"shareToken,omitempty"`
 	CreatedAt  time.Time      `json:"createdAt"`
 	UpdatedAt  time.Time      `json:"updatedAt"`
+	// ChapterCount and ChapterSummaries are additive list projections. Full
+	// records leave them empty; the list endpoint fills them and strips trees.
+	ChapterCount     int                   `json:"chapterCount,omitempty"`
+	ChapterSummaries []StudyChapterSummary `json:"chapterSummaries,omitempty"`
 }
 
 // StudyRepository stores study collections.

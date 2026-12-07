@@ -64,6 +64,8 @@ func ValidateFEN(fen string) error {
 		if kingCount[0] > 1 || kingCount[1] > 1 {
 			return fmt.Errorf("each side must have at most one king in Atomic")
 		}
+	} else if p.IsAntichess() {
+		// Zero, one, or several kings are legal: kings are ordinary pieces.
 	} else if kingCount[0] != 1 || kingCount[1] != 1 {
 		return fmt.Errorf("each side must have exactly one king")
 	}
@@ -134,9 +136,11 @@ func ValidateFEN(fen string) error {
 		}
 	}
 
-	other := p.STM.Opponent()
-	if isKingAttacked(&p, other) {
-		return fmt.Errorf("side not to move is in check")
+	if !p.IsAntichess() {
+		other := p.STM.Opponent()
+		if isKingAttacked(&p, other) {
+			return fmt.Errorf("side not to move is in check")
+		}
 	}
 	return nil
 }

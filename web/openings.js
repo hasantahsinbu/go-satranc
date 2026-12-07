@@ -56,7 +56,46 @@
     const text=document.createElement("span");text.className="opening-rate-text";text.textContent=label+" "+Number(value||0).toFixed(1)+"%";
     wrap.append(bar,text);return wrap;
   }
+  // Polyglot book weights for the current position. Text and widths derive
+  // from the server response only; nothing is injected as markup.
+  function renderBook(data,context){
+    const book=data&&data.ok&&data.book?data.book:null;
+    const isAnalysis=context&&context.kind==="analysis";
+    const card=$(isAnalysis?"analysisBook":"openingBookCard");
+    const body=$(isAnalysis?"analysisBookBody":"openingBookBody");
+    const meta=$(isAnalysis?"analysisBookMeta":"openingBookMeta");
+    if(!card)return;
+    const moves=book&&Array.isArray(book.moves)?book.moves:[];
+    const found=!!(book&&book.found&&moves.length);
+    card.hidden=!found;
+    if(!found){ if(body)body.textContent=""; return; }
+    if(meta){
+      const source=book.source==="external"?"Dış kitap":book.source==="embedded"?"Gömülü kitap":"Kitap";
+      meta.textContent=source+" · "+(book.entries||0)+" giriş · bu pozisyonda "+moves.length+" hamle";
+      meta.title='Polyglot açılış kitabı ağırlıkları';
+    }
+    if(!body)return;
+    body.textContent="";
+    const total=moves.reduce((sum,m)=>sum+(Number(m.weight)||0),0);
+    moves.slice(0,8).forEach(move=>{
+      const row=document.createElement("div");row.className="book-row";
+      const label=document.createElement("span");label.className="book-san";
+      label.textContent=move.san||move.uci||"?";
+      const prob=Number(move.probability);
+      const pct=Number.isFinite(prob)?prob*100:(total?(Number(move.weight)||0)/total*100:0);
+      const track=document.createElement("span");track.className="book-track";
+      const fill=document.createElement("span");fill.className="book-fill";
+      fill.style.width=Math.max(0,Math.min(100,pct))+"%";
+      track.appendChild(fill);
+      const pctText=document.createElement("span");pctText.className="book-pct";
+      pctText.textContent=Math.round(pct)+"%";
+      const uci=document.createElement("span");uci.className="muted book-uci";uci.textContent=move.uci||"";
+      row.append(label,track,pctText,uci);
+      body.appendChild(row);
+    });
+  }
   function render(data,context){
+    renderBook(data,context);
     const {list,meta}=hosts(context.kind);if(!list)return;
     list.textContent="";
     if(!data||!data.ok){if(meta)meta.textContent=data&&data.error||"Açılış verisi yüklenemedi";return;}

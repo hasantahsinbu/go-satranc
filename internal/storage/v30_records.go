@@ -51,6 +51,16 @@ type CustomPuzzle struct {
 	Canonical string    `json:"canonical"`
 	Public    bool      `json:"public"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Phase 9 generated-puzzle metadata. Manual records leave Source empty
+	// (interpreted as "manual") and the remaining fields zero-valued.
+	Source  string   `json:"source,omitempty"`
+	GameID  string   `json:"gameId,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Theme   string   `json:"theme,omitempty"`
+	Motif   string   `json:"motif,omitempty"`
+	Rating  int      `json:"rating,omitempty"`
+	Variant string   `json:"variant,omitempty"`
+	States  []string `json:"states,omitempty"`
 }
 
 // RushSessionRepository stores authoritative timed sessions.

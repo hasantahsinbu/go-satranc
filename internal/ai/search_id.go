@@ -162,14 +162,24 @@ func IterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 // iterativeDeepening is the shared implementation. excluded root moves are
 // skipped so multi-PV analysis can request distinct candidate lines.
 func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int) SearchResult {
-	return iterativeDeepeningWithGen(pos, cfg, deadline, cancel, excluded, history, NewTTSearch())
+	return iterativeDeepeningWithOptions(pos, cfg, deadline, cancel, excluded, history, NewTTSearch(), searchRunOptions{})
 }
 
 // iterativeDeepeningWithGen is the shared implementation with an explicit TT
 // generation so Lazy SMP workers can reuse each other's entries safely.
 func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int, gen uint32) SearchResult {
+	return iterativeDeepeningWithOptions(pos, cfg, deadline, cancel, excluded, history, gen, searchRunOptions{})
+}
+
+// iterativeDeepeningWithOptions is the options-aware implementation. A zero
+// searchRunOptions value is byte-for-byte equivalent to the legacy behaviour:
+// no node cap and no reporter.
+func iterativeDeepeningWithOptions(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int, gen uint32, opts searchRunOptions) SearchResult {
 	root := pos.Clone()
 	if score, terminal := variantTerminalScore(&root, 0); terminal {
+		if opts.reporter != nil {
+			opts.reporter(SearchInfo{Depth: 0, Score: score, Mate: mateInFromScore(score), HashFull: ttHashFullPermill()})
+		}
 		return SearchResult{Score: score}
 	}
 	all := chess.GenerateLegalMoves(&root)
@@ -180,6 +190,13 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 		}
 	}
 	if len(moves) == 0 {
+		if root.IsAntichess() {
+			// A moveless Antichess position is a win for the side to move.
+			if opts.reporter != nil {
+				opts.reporter(SearchInfo{Depth: 0, Score: MATE, Mate: mateInFromScore(MATE), HashFull: ttHashFullPermill()})
+			}
+			return SearchResult{Score: MATE}
+		}
 		// Excluding every root candidate is not checkmate. A genuinely
 		// moveless checked position has already been lost by the side to move.
 		if len(all) == 0 && chess.InCheck(&root) {
@@ -199,7 +216,8 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 	if cfg.Seed != 0 {
 		localRNG = rand.New(rand.NewSource(cfg.Seed))
 	}
-	s := &searchCtx{deadline: deadline, cancel: cancel, cfg: cfg, repeats: repeats, gen: gen}
+	s := &searchCtx{deadline: deadline, start: time.Now(), cancel: cancel, cfg: cfg, repeats: repeats, gen: gen,
+		nodeLimit: opts.maxNodes}
 	if deadline.IsZero() {
 		s.deadline = time.Now().Add(cfg.TimeBudget)
 	}
@@ -216,6 +234,9 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 			// After the move it is the opponent's turn, so a terminal score
 			// must be negated back into the original mover's perspective.
 			score = -terminalScore
+		} else if root.IsAntichess() && noMoves {
+			// The opponent has no reply, so the opponent wins in Antichess.
+			score = -(MATE - 1)
 		} else if inCheck && noMoves {
 			score = MATE - 1
 		} else if noMoves || root.Halfmove >= chess.SeventyFiveMovePlies ||
@@ -226,7 +247,13 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 		}
 		s.repeats[root.Hash]--
 		chess.UnmakeMove(&root, moves[0], u)
-		return SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
+		res := SearchResult{Move: moves[0], Score: score, Depth: 1, Nodes: 1}
+		if opts.reporter != nil {
+			opts.reporter(SearchInfo{Depth: 1, SelDepth: 1, Score: score, Mate: mateInFromScore(score),
+				Nodes: 1, TimeMS: time.Since(s.start).Milliseconds(), HashFull: ttHashFullPermill(),
+				PV: []string{moveUCI(moves[0])}})
+		}
+		return res
 	}
 
 	best := moves[0]
@@ -315,6 +342,9 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 		best, bestScore, finishedDepth = curBest, curScore, depth
 		prevScore = bestScore
 		useAspiration = !exactRoot
+		if opts.reporter != nil {
+			opts.reporter(s.info(depth, curScore, rootPV(&root, curBest, gen, 8)))
+		}
 		if bestScore >= mateThreshold || time.Now().After(s.deadline) {
 			break
 		}
@@ -328,6 +358,9 @@ func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time
 	}
 	if len(rootScores) == len(moves) {
 		best = chooseRootMoveWithRNG(cfg, moves, best, rootScores, localRNG)
+	}
+	if opts.reporter != nil && opts.reportFinal {
+		opts.reporter(s.info(finishedDepth, bestScore, rootPV(&root, best, gen, 8)))
 	}
 	return SearchResult{Move: best, Score: bestScore, Depth: finishedDepth, Nodes: s.nodes}
 }

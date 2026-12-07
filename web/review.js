@@ -43,6 +43,35 @@
     const panel=$("gameReviewPanel"); if(panel) panel.hidden=true;
     const drillEl=$("retryDrill"); if(drillEl) drillEl.hidden=true;
     const queue=$("retryMistakeQueue"); if(queue) queue.textContent="";
+    showGenerated(0);
+  }
+  function showGenerated(count){
+    const host=$("gameReviewGenerated");
+    if(!host) return;
+    const value=Number(count)||0;
+    host.textContent="";
+    host.hidden=value<=0;
+    if(value<=0) return;
+    const text=document.createElement("span");
+    text.textContent=value+" bulmaca üretildi · ";
+    const link=document.createElement("a");
+    link.href="/puzzles?source=generated";
+    link.textContent="Üretilen bulmacaları aç";
+    host.append(text,link);
+  }
+  async function pollGenerated(id,token,tries){
+    if(!id||token!==generation) return null;
+    try{
+      const d=await GS.api("/api/puzzles/generated?gameId="+encodeURIComponent(id));
+      if(token!==generation) return null;
+      const count=Number(d&&(d.generatedCount!=null?d.generatedCount:(d.puzzles||d.items||[]).length))||0;
+      if(count>0){ showGenerated(count); return d; }
+      if((tries||0)<8){ setTimeout(()=>pollGenerated(id,token,(tries||0)+1),2000); }
+      return d;
+    }catch(e){
+      if(token===generation&&(tries||0)<8) setTimeout(()=>pollGenerated(id,token,(tries||0)+1),2500);
+      return null;
+    }
   }
   function onState(state){
     const next=gameIdentity();
@@ -233,6 +262,9 @@
     review=data.review; ensureSnapshots(); renderSummary(); renderGraph(GS.reviewIndex); renderQueue();
     if(window.GSSharing) window.GSSharing.onReview(review);
     $("gameReviewGraphWrap").hidden=false; status("İnceleme hazır · "+review.plies.length+" hamle · "+review.engine.name,false);
+    const count=Number(data.generatedCount)||0;
+    if(count>0) showGenerated(count);
+    else pollGenerated(gameID(),generation,0);
   }
   async function poll(id,revision,token){
     if(token!==generation)return;

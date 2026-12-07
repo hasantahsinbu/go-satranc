@@ -88,7 +88,7 @@ func TestAnalyzePositionLinesIncludePrincipalVariation(t *testing.T) {
 func TestAnalyzePositionWhitePerspective(t *testing.T) {
 	// Black to move while Black is up a rook: scores must be negative from
 	// White's perspective, not flipped by the side to move.
-	p, err := chess.FromFEN("4k3/8/8/8/8/8/8/r3K3 b - - 0 1")
+	p, err := chess.FromFEN("r3k3/8/8/8/8/8/8/4K3 b - - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}

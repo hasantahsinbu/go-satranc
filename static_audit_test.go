@@ -15,7 +15,7 @@ var knownDynamicIDs = map[string]bool{
 	"analysisFen": true, "analysisMoves": true, "analysisPgn": true,
 	"analysisSummary": true, "connDot": true, "connPill": true,
 	"connText": true, "lobbyList": true, "mobileMenuBtn": true,
-	"mobileNav": true, "onlineControls": true, "openingBadge": true,
+	"mobileNav": true, "mobileNavBackdrop": true, "onlineControls": true, "openingBadge": true,
 	"toast":           true,
 	"analysisPostBtn": true, "commandPalette": true, "commandPaletteList": true,
 	"commandPaletteInput": true,

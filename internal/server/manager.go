@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,9 +38,13 @@ type Manager struct {
 	battles   *BattleManager
 	simuls    *SimulManager
 	fairplay  *FairPlayService
+	tv        *TVService
 	reviewsMu sync.Mutex
 	reviews   map[string]*reviewJob
 	reviewsWG sync.WaitGroup
+	// generatedSlots bounds post-review puzzle generation to two jobs.
+	generatedSlots chan struct{}
+	generatedMu    sync.Mutex
 }
 
 func NewManager() *Manager {
@@ -49,6 +54,13 @@ func NewManager() *Manager {
 // NewManagerWithConfig allows tests to force a transport mode and key.
 func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	mode = realtime.ModeFromEnv(mode)
+	if path := strings.TrimSpace(os.Getenv("GO_SATRANC_BOOK")); path != "" {
+		if err := ai.SetOpeningBook(path); err != nil {
+			// Optional external book failure must never prevent startup; the
+			// package falls back to the embedded book.
+			log.Printf("opening book %q: %v; using embedded fallback", path, err)
+		}
+	}
 	if mode == realtime.ModeAbly && ablyKey == "" {
 		// Fail closed: never mirror to an external provider without a key.
 		mode = realtime.ModeInternal
@@ -60,13 +72,14 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		t = realtime.NewHub()
 	}
 	m := &Manager{
-		games:     make(map[string]*Game),
-		transport: t,
-		mode:      mode,
-		ablyKey:   ablyKey,
-		match:     NewMatchmakingService(),
-		metrics:   NewMetrics(),
-		reviews:   make(map[string]*reviewJob),
+		games:          make(map[string]*Game),
+		transport:      t,
+		mode:           mode,
+		ablyKey:        ablyKey,
+		match:          NewMatchmakingService(),
+		metrics:        NewMetrics(),
+		reviews:        make(map[string]*reviewJob),
+		generatedSlots: make(chan struct{}, 2),
 	}
 	m.rush = NewRushService(m)
 	m.battles = NewBattleManager(m)
@@ -84,6 +97,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		m.rematch.RecordResult(room.ID, chess.ResultString(result), hostIsWhite)
 		m.recordSeriesResult(room, result)
 	})
+	m.tv = newTVService(m)
 	return m
 }
 
@@ -401,6 +415,9 @@ func (m *Manager) Arenas() *ArenaManager { return m.arenas }
 // before shutdown. The generation check in the callbacks already suppresses
 // stale results; cancelling also releases the goroutines promptly.
 func (m *Manager) CancelAISearches() {
+	if m.tv != nil {
+		m.tv.Close()
+	}
 	m.reviewsMu.Lock()
 	for _, job := range m.reviews {
 		if job != nil && job.cancel != nil {
@@ -484,6 +501,7 @@ func (m *Manager) Rematch() *RematchService   { return m.rematch }
 func (m *Manager) Battles() *BattleManager    { return m.battles }
 func (m *Manager) Simuls() *SimulManager      { return m.simuls }
 func (m *Manager) FairPlay() *FairPlayService { return m.fairplay }
+func (m *Manager) TV() *TVService             { return m.tv }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store

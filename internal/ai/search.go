@@ -14,21 +14,28 @@ const (
 )
 
 type searchCtx struct {
-	deadline time.Time
-	stopped  bool
-	nodes    uint64
-	ttHits   uint64
-	cfg      Level
-	cancel   <-chan struct{}
-	killers  [128][2]chess.Move
-	history  [2][128][128]int32
-	counter  [2][128]chess.Move
-	repeats  map[uint64]int
-	gen      uint32 // this search's TT generation token
+	deadline  time.Time
+	start     time.Time
+	stopped   bool
+	nodes     uint64
+	nodeLimit uint64 // 0 = unlimited
+	maxPly    int
+	ttHits    uint64
+	cfg       Level
+	cancel    <-chan struct{}
+	killers   [128][2]chess.Move
+	history   [2][128][128]int32
+	counter   [2][128]chess.Move
+	repeats   map[uint64]int
+	gen       uint32 // this search's TT generation token
 }
 
 func (s *searchCtx) timeUp() bool {
 	if s.stopped {
+		return true
+	}
+	if s.nodeLimit > 0 && s.nodes >= s.nodeLimit {
+		s.stopped = true
 		return true
 	}
 	if s.cancel != nil {
@@ -43,6 +50,12 @@ func (s *searchCtx) timeUp() bool {
 		s.stopped = true
 	}
 	return s.stopped
+}
+
+func (s *searchCtx) notePly(ply int) {
+	if ply > s.maxPly {
+		s.maxPly = ply
+	}
 }
 
 func scoreMove(s *searchCtx, p *chess.Position, m, ttMove chess.Move, ply int) int {
@@ -165,6 +178,12 @@ func variantTerminalScore(p *chess.Position, ply int) (int, bool) {
 	if chess.AtomicDraw(p) {
 		return 0, true
 	}
+	if p.IsAntichess() &&
+		chess.AntichessPieceCount(p, chess.White) == 0 &&
+		chess.AntichessPieceCount(p, chess.Black) == 0 {
+		// Both sides are empty: a rare draw, not a no-move win.
+		return 0, true
+	}
 	winner := chess.VariantWinner(p)
 	if winner == 0 {
 		return 0, false
@@ -192,10 +211,11 @@ func repetitionDraw(count int) bool {
 func automaticRepetitionDraw(count int) bool { return chess.AutomaticFivefold(count) }
 
 func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, allowCheck bool, checkPlies int) int {
-	s.nodes++
 	if s.timeUp() {
 		return 0
 	}
+	s.nodes++
+	s.notePly(ply)
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
@@ -204,6 +224,18 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 	// tree is not a game history. Seeding comes from the caller's real moves.
 	if s.repeats != nil && repetitionDraw(s.repeats[p.Hash]) {
 		return 0
+	}
+	// A moveless Antichess position is a terminal win for the side to move.
+	// Resolve it before stand-pat so quiescence never publishes an evaluation
+	// for a position whose game is already over.
+	antichessMoves := []chess.Move(nil)
+	antichessMovesReady := false
+	if p.IsAntichess() {
+		antichessMoves = chess.GenerateLegalMoves(p)
+		antichessMovesReady = true
+		if len(antichessMoves) == 0 {
+			return MATE - ply
+		}
 	}
 	inCheck := chess.InCheck(p)
 	if p.Halfmove >= chess.SeventyFiveMovePlies || (p.IsStandardChess() && chess.InsufficientMaterial(p)) {
@@ -243,7 +275,10 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 		}
 	}
 
-	moves := chess.GenerateLegalMoves(p)
+	moves := antichessMoves
+	if !antichessMovesReady {
+		moves = chess.GenerateLegalMoves(p)
+	}
 	if len(moves) == 0 {
 		if inCheck {
 			return -MATE + ply
@@ -312,10 +347,11 @@ func quiescence(s *searchCtx, p *chess.Position, alpha, beta, qdepth, ply int, a
 }
 
 func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlies int) int {
-	s.nodes++
 	if s.timeUp() {
 		return 0
 	}
+	s.nodes++
+	s.notePly(ply)
 	if score, terminal := variantTerminalScore(p, ply); terminal {
 		return score
 	}
@@ -334,6 +370,10 @@ func negamax(s *searchCtx, p *chess.Position, depth, alpha, beta, ply, checkPlie
 	childDepth := depth - 1 + extension
 	moves := chess.GenerateLegalMoves(p)
 	if len(moves) == 0 {
+		if p.IsAntichess() {
+			// Antichess: stalemate (no legal move) wins for the side to move.
+			return MATE - ply
+		}
 		if inCheck {
 			return -MATE + ply
 		}
@@ -482,6 +522,87 @@ type SearchResult struct {
 	Nodes uint64
 }
 
+// SearchInfo is the snapshot reported after a completed iterative-deepening
+// depth. Scores and mate distances are from the side to move's perspective.
+type SearchInfo struct {
+	Depth    int
+	SelDepth int
+	Score    int
+	Mate     int
+	Nodes    uint64
+	TimeMS   int64
+	NPS      uint64
+	HashFull int
+	PV       []string
+}
+
+// SearchOptions is the additive search-control surface used by the UCI layer.
+// MaxNodes is a hard aggregate cap (0 = unlimited); Reporter is invoked only
+// after fully completed depths and once for the final line.
+type SearchOptions struct {
+	MaxNodes uint64
+	Reporter func(SearchInfo)
+}
+
+// searchRunOptions is the internal form. reportFinal is disabled for Lazy SMP
+// workers because the coordinator reports the deepest completed worker's line.
+type searchRunOptions struct {
+	maxNodes    uint64
+	reporter    func(SearchInfo)
+	reportFinal bool
+}
+
+func mateInFromScore(score int) int {
+	if score >= mateThreshold {
+		plies := MATE - score
+		if plies < 1 {
+			plies = 1
+		}
+		return (plies + 1) / 2
+	}
+	if score <= -mateThreshold {
+		plies := MATE + score
+		if plies < 1 {
+			plies = 1
+		}
+		return -((plies + 1) / 2)
+	}
+	return 0
+}
+
+func (s *searchCtx) info(depth int, score int, pv []string) SearchInfo {
+	ms := time.Since(s.start).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	nps := uint64(0)
+	if ms > 0 {
+		nps = s.nodes * 1000 / uint64(ms)
+	}
+	return SearchInfo{
+		Depth: depth, SelDepth: s.maxPly, Score: score, Mate: mateInFromScore(score),
+		Nodes: s.nodes, TimeMS: ms, NPS: nps, HashFull: ttHashFullPermill(), PV: pv,
+	}
+}
+
+// rootPV returns the principal variation beginning with best. It reads only
+// entries stored by this search generation, so it can never leak another
+// search's line.
+func rootPV(root *chess.Position, best chess.Move, gen uint32, plies int) []string {
+	if best == (chess.Move{}) || plies <= 0 {
+		return nil
+	}
+	out := make([]string, 0, plies)
+	out = append(out, moveUCI(best))
+	pos := root.Clone()
+	u := chess.MakeMove(&pos, best)
+	if !pos.NoLegalMoves() {
+		out = append(out, pvFromTT(&pos, plies-1, gen)...)
+	}
+	chess.UnmakeMove(&pos, best, u)
+	return out
+}
+
 // SearchDetailed performs iterative-deepening alpha-beta with a hard deadline
 // and an optional cancellation channel. Stale analyses close their channel so
 // the search unwinds at the next node.
@@ -492,18 +613,28 @@ func SearchDetailed(pos chess.Position, cfg Level, deadline time.Time, cancel <-
 // SearchDetailedWithHistory runs iterative deepening with prior position hash
 // counts so repetition can be detected inside the search tree.
 func SearchDetailedWithHistory(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, history map[uint64]int) SearchResult {
+	return SearchDetailedWithOptions(pos, cfg, deadline, cancel, history, SearchOptions{})
+}
+
+// SearchDetailedWithOptions is the additive, options-aware entry point used by
+// the UCI engine. A zero-value SearchOptions preserves the legacy behaviour.
+func SearchDetailedWithOptions(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, history map[uint64]int, opts SearchOptions) SearchResult {
 	workers := ConfiguredSearchWorkers(cfg)
 	if workers > 1 {
-		return SearchParallelWithHistory(pos, cfg, deadline, cancel, history, workers)
+		return SearchParallelWithOptions(pos, cfg, deadline, cancel, history, workers, opts)
 	}
 	// Bound CPU use across concurrent games. Waiting respects both the
 	// cancellation channel and the search deadline; a cancelled game still
 	// receives a legal fallback move so it never drops its turn.
 	if !acquireSearchSlot(cancel, deadline) {
+		if opts.Reporter != nil {
+			opts.Reporter(SearchInfo{Depth: 0, HashFull: ttHashFullPermill()})
+		}
 		return SearchResult{Move: legalFallback(pos), Depth: 0}
 	}
 	defer releaseSearchSlot()
-	return iterativeDeepening(pos, cfg, deadline, cancel, nil, history)
+	run := searchRunOptions{maxNodes: opts.MaxNodes, reporter: opts.Reporter, reportFinal: true}
+	return iterativeDeepeningWithOptions(pos, cfg, deadline, cancel, nil, history, NewTTSearch(), run)
 }
 
 // Analyze converts a search score into a White-perspective Evaluation.

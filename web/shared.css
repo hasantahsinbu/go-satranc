@@ -432,3 +432,187 @@ header{ padding-top:calc(6px + var(--safe-top));
 .sq.premove-1 .premove-num{background:#ffb43c;color:#1b1200}
 .sq.premove-2 .premove-num{background:#b58cff;color:#160c26}
 .sq.premove-3 .premove-num{background:#5bd6ff;color:#04171d}
+
+/* ==========================================================================
+   Phase 9 — Live TV, blindfold, coordinate trainer, studies, book weights.
+   All surfaces are mobile-first and never widen the document.
+   ========================================================================== */
+
+/* Antichess / variant helper note */
+.variant-note{margin:4px 0 8px;font-size:12px;line-height:1.4}
+
+/* Blindfold: hide glyphs only. Square nodes, coordinates, last-move, check,
+   selection, targets, premoves and accessibility labels stay untouched. */
+body.blindfold .board .piece-holder > *{visibility:hidden}
+body.blindfold .drag-ghost{visibility:hidden}
+body.blindfold.peek .board .piece-holder > *{visibility:visible}
+body.blindfold.peek .drag-ghost{visibility:visible}
+.blindfold-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.blindfold-head button{margin:0}
+.blindfold-head label{margin:0}
+.blindfold-moves{max-height:130px;margin-top:6px}
+.analysis-blindfold{margin:8px 0}
+
+/* Arena Fire / Berserk badges */
+.arena-score{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:flex-end;min-width:0}
+.arena-fire{color:#ffb06b;font-weight:800;font-size:12px;white-space:nowrap}
+.arena-berserk{color:#ffd166;font-weight:800;font-size:11px;white-space:nowrap}
+.arena-extra{color:var(--muted);font-size:11px}
+.arena-pairing-row{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.berserk-badge{font-size:10px;font-weight:900;color:#ffd166;background:#3a2d12;border:1px solid #7a5a1e;
+               border-radius:6px;padding:1px 5px;white-space:nowrap;flex:none;line-height:1.4}
+@keyframes firePulse{0%,100%{opacity:1}50%{opacity:.72}}
+.arena-fire{animation:firePulse 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.arena-fire{animation:none!important}}
+
+/* Live TV */
+.tv-app{max-width:980px}
+.tv-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tv-layout{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:900px){.tv-layout{grid-template-columns:minmax(0,1fr) 300px}}
+.tv-main{min-width:0}
+.tv-player-row{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 2px}
+.tv-player-name{font-weight:800;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-clock{margin-left:auto;flex:none}
+.tv-clock.active{color:var(--accent);box-shadow:0 1px 0 0 var(--accent)}
+.tv-berserk{color:#ffd166;font-weight:900}
+.tv-board-wrap{max-width:min(100%,560px);margin:4px auto;position:relative}
+.tv-reactions{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:20}
+.tv-burst{position:absolute;bottom:6%;font-size:30px;line-height:1;text-shadow:0 3px 10px #000a;
+          animation:tvBurst 2s ease-out forwards;pointer-events:none;will-change:transform,opacity}
+@keyframes tvBurst{0%{opacity:0;transform:translateY(0) scale(.7)}12%{opacity:1;transform:translateY(-12px) scale(1.15)}
+                   100%{opacity:0;transform:translateY(-90px) scale(1)}}
+.tv-meta-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tv-reaction-bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.tv-reaction-btn{width:52px;height:44px;min-width:44px;min-height:44px;margin:0;padding:0;font-size:22px;line-height:1;
+                 border-radius:10px;flex:0 0 auto}
+.tv-live-summary{text-align:center;margin-top:4px;min-height:18px}
+.tv-move-list{display:flex;flex-wrap:wrap;gap:2px 7px;align-content:flex-start;max-height:260px}
+.tv-move-num{color:var(--muted);font-size:12px}
+.tv-move-san{font-variant-numeric:tabular-nums;font-size:13px}
+.tv-info-card .hrow{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.tv-empty{text-align:center}
+.tv-card{min-width:0}
+.tv-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.tv-card-body{display:flex;gap:10px;align-items:center;min-width:0}
+.tv-card-board{width:104px;height:104px;flex:none;max-width:38vw;max-height:38vw}
+.tv-card-board .coord{display:none}
+.tv-card-board .premove-num{display:none}
+.tv-card-info{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto}
+.tv-card-player{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tvCardClock{font-size:12px}
+@media (max-width:420px){.tv-card-board{width:88px;height:88px}.tv-burst{font-size:26px}}
+@media (prefers-reduced-motion:reduce){
+  .tv-burst{animation:none!important;opacity:1;transform:none;bottom:20%}
+}
+
+/* Polyglot book weights */
+.book-card{min-width:0;overflow:hidden}
+.book-body{display:grid;gap:6px;margin-top:6px;min-width:0}
+.book-row{display:grid;grid-template-columns:44px minmax(0,1fr) 38px 48px;gap:6px;align-items:center;font-size:12px;min-width:0}
+.book-san{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.book-track{height:8px;border-radius:4px;background:var(--line);overflow:hidden;min-width:0}
+.book-fill{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .2s ease}
+.book-pct{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.book-uci{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:520px){
+  .book-row{grid-template-columns:38px minmax(0,1fr) 34px}
+  .book-uci{display:none}
+  .book-fill{transition:none}
+}
+
+/* Puzzle source filter */
+.puzzle-filter-row{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:8px}
+.puzzle-filter-row label{flex:1 1 150px;margin:0;min-width:0}
+.puzzle-filter-row select{min-width:0}
+.source-badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:6px 10px;border-radius:99px;
+              background:#2a2233;border:1px solid #6d4aa8;color:#d9c5ff;font-size:12px;font-weight:700;
+              overflow-wrap:anywhere;line-height:1.3}
+
+/* Coordinate speed trainer */
+.coord-control-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.coord-control-row label{flex:1 1 190px;margin:0;min-width:0}
+.coord-clock{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:84px;
+             padding:4px 12px;border:1px solid var(--line);border-radius:10px;background:#11141c}
+.coord-clock strong{font-size:26px;font-variant-numeric:tabular-nums;line-height:1.1}
+.coord-target-row{display:flex;align-items:center;gap:10px;margin-top:10px}
+.coord-target-label{font-size:34px;line-height:1;letter-spacing:2px;font-variant-numeric:tabular-nums}
+#coordStartBtn{max-width:260px}
+.coord-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px}
+.coord-stat{display:flex;flex-direction:column;gap:2px;min-width:0}
+.coord-stat strong{font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.coord-stat-wide{grid-column:1/-1}
+.coord-status{grid-column:1/-1;min-height:20px}
+.coord-status.success{color:var(--good)}
+.coord-status.error{color:var(--bad)}
+.coord-board-panel{min-width:0}
+.coord-board-wrap{max-width:420px;margin:0 auto}
+#coordBoard .coord-target{box-shadow:inset 0 0 0 3px var(--accent)}
+#coordBoard .coord-hit{background:rgba(62,207,142,.42)!important}
+#coordBoard .coord-wrong{background:rgba(255,107,107,.46)!important}
+#coordBoard.coord-done{box-shadow:0 0 0 2px var(--good),0 8px 24px #0006}
+@media (max-width:420px){.coord-target-label{font-size:30px}.coord-clock strong{font-size:22px}}
+
+/* Multi-chapter study notebook */
+.studies-app{max-width:1100px}
+.studies-toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+.studies-toolbar label{flex:1 1 190px;margin:0;min-width:0}
+.studies-toolbar button{margin:0;width:auto;min-height:38px}
+.studies-tabs{display:flex;gap:6px;margin:8px 0}
+.studies-tabs button{flex:1 1 0;margin:0;min-height:44px;padding:8px 6px;font-size:13px}
+.studies-layout{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:900px){.studies-layout{grid-template-columns:220px minmax(0,1fr) 310px;align-items:start}}
+.studies-pane{min-width:0}
+@media (max-width:899px){
+  .studies-pane[data-tab]{display:none}
+  .studies-pane.active{display:block}
+  .studies-tabs{display:flex}
+}
+@media (min-width:900px){.studies-tabs{display:none}}
+.studies-chapters{display:grid;gap:6px;margin-top:6px}
+.studies-chapter{width:100%;margin:0;min-height:44px;text-align:left;display:flex;align-items:center;gap:6px;
+                 background:#202633;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-weight:600}
+.studies-chapter.active{border-color:var(--accent);background:#5b8cff20;box-shadow:inset 3px 0 0 var(--accent)}
+.studies-chapter span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studies-pane h2{font-size:14px;margin:0 0 6px}
+.studies-board-wrap{position:relative;max-width:420px;margin:8px auto;width:100%;aspect-ratio:1/1}
+.studies-board-wrap .board{width:100%;height:100%}
+#studiesOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:7;overflow:visible}
+.studies-playback{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.studies-playback button{margin:0;min-width:38px;min-height:38px;padding:6px 8px}
+.studies-playback select{margin:0;min-width:0;flex:1 1 100px;min-height:38px;padding:6px 8px;font-size:12px}
+.studies-tree{max-height:420px;overflow:auto;margin-top:6px;border:1px solid var(--line);border-radius:9px;padding:6px;background:#11141c66}
+.studies-node{display:flex;align-items:center;gap:3px;min-height:32px;border-radius:6px;padding:1px 2px;min-width:0}
+.studies-node.selected{background:#5b8cff30}
+.studies-node .node-toggle{width:24px;min-width:24px;height:28px;min-height:28px;margin:0;padding:0;background:transparent;color:var(--muted)}
+.studies-node .node-toggle[hidden]{visibility:hidden;display:inline-block}
+.studies-node .node-san{flex:1 1 auto;min-width:0;text-align:left;margin:0;padding:4px 6px;min-height:30px;
+                        background:transparent;color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studies-node .node-san:hover{background:#ffffff12}
+.studies-node .node-badge{font-size:10px;color:#ffd166;font-weight:800;flex:none}
+.studies-node .node-nag{font-size:10px;color:#8ce7b6;font-weight:800;flex:none}
+.studies-editor{display:grid;gap:8px;margin-top:8px}
+.studies-editor label{margin:0}
+.studies-editor textarea{margin:0;min-height:64px;font-family:inherit}
+.studies-nag-row{display:flex;gap:4px;flex-wrap:wrap}
+.studies-nag-row button{margin:0;min-width:34px;min-height:34px;padding:4px 6px}
+.studies-nag-row button.active{background:var(--accent);color:#fff}
+.studies-colors{display:flex;gap:6px;flex-wrap:wrap}
+.studies-colors button{margin:0;width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid var(--line)}
+.studies-colors button.active{outline:2px solid var(--accent);outline-offset:2px}
+.studies-arrow-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end}
+.studies-arrow-row input,.studies-arrow-row button{margin:0;min-height:38px}
+.studies-arrow-list{display:flex;gap:4px;flex-wrap:wrap}
+.studies-arrow-list button{margin:0;min-height:32px;padding:4px 8px;font-size:11px}
+.studies-share{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.studies-share input{flex:1 1 180px;margin:0;min-width:0}
+.studies-share button{margin:0;width:auto}
+.studies-readonly{border:1px solid #6d4aa8;background:#2a2233;color:#d9c5ff;border-radius:9px;padding:6px 10px;font-size:12px}
+.studies-status{min-height:20px;margin-top:6px;overflow-wrap:anywhere}
+.studies-status.error{color:var(--bad)}
+.studies-status.success{color:var(--good)}
+@media (max-width:420px){
+  .studies-arrow-row{grid-template-columns:1fr 1fr}
+  .studies-arrow-row button{grid-column:1/-1}
+  .studies-tree{max-height:300px}
+}

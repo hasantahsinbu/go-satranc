@@ -53,7 +53,8 @@ assert.ok(css.includes('flex-wrap:wrap; row-gap:6px;')&&css.includes('overflow:v
   'narrow header badges can still be clipped');
 assert.ok(shared.includes('showGame(); if(roomPanel) roomPanel.hidden=true;'),
   'puzzle initialization assumes the play-only room panel exists');
-assert.ok(shared.includes("}catch(e){ toast('Puzzles unavailable offline'); return; }"),
+const puzzleInit=shared.match(/function initPuzzlesPage\(\)\{[\s\S]*?\n  \}/);
+assert.ok(puzzleInit&&puzzleInit[0].includes('loadPuzzleSet')&&!puzzleInit[0].includes("toast('Puzzles unavailable offline')"),
   'puzzle DOM failures are still hidden behind an offline message');
 assert.ok(shared.includes("const select=$('timeControl');\n    const id=select?select.value:'3+0';"),
   'timeControl assumes lobby-only elements exist');

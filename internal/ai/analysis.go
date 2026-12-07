@@ -40,6 +40,8 @@ func moveUCI(m chess.Move) string {
 		s += "b"
 	case chess.Knight:
 		s += "n"
+	case chess.King:
+		s += "k" // Antichess promotion to king
 	}
 	return s
 }

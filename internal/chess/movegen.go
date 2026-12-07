@@ -32,7 +32,7 @@ func GeneratePseudoMoves(p *Position) []Move {
 			one := sq + dir
 			if one.valid() && p.Board[one] == Empty {
 				if rankOf(one) == promoRank {
-					addPromotions(&moves, sq, one, FlagNone)
+					addPromotions(p, &moves, sq, one, FlagNone)
 				} else {
 					moves = append(moves, Move{From: sq, To: one})
 					if rankOf(sq) == startRank {
@@ -52,7 +52,7 @@ func GeneratePseudoMoves(p *Position) []Move {
 				target := p.Board[to]
 				if target != Empty && pieceColor(target) == them {
 					if rankOf(to) == promoRank {
-						addPromotions(&moves, sq, to, FlagCapture)
+						addPromotions(p, &moves, sq, to, FlagCapture)
 					} else {
 						moves = append(moves, Move{From: sq, To: to, Flags: FlagCapture})
 					}
@@ -166,8 +166,13 @@ func legalDropSurvivesKingSafety(p *Position, m Move) bool {
 	return safe
 }
 
-func addPromotions(moves *[]Move, from, to Square, extra MoveFlag) {
-	for _, promo := range []Piece{Queen, Rook, Bishop, Knight} {
+func addPromotions(p *Position, moves *[]Move, from, to Square, extra MoveFlag) {
+	promotions := []Piece{Queen, Rook, Bishop, Knight}
+	if p.IsAntichess() {
+		// Antichess promotion may create a (capturable) king.
+		promotions = append(promotions, King)
+	}
+	for _, promo := range promotions {
 		*moves = append(*moves, Move{
 			From:  from,
 			To:    to,
@@ -178,6 +183,9 @@ func addPromotions(moves *[]Move, from, to Square, extra MoveFlag) {
 }
 
 func addCastles(p *Position, moves *[]Move, us Color) {
+	if p.IsAntichess() {
+		return // Antichess has no castling rights or castling moves.
+	}
 	if InCheck(p) {
 		return
 	}
@@ -238,8 +246,22 @@ func kingSafeAfterMove(p *Position, us Color, u Undo) bool {
 }
 
 // GenerateLegalMoves filters pseudo-legal moves that leave the king in check.
+// Antichess has no check concept and instead mandates a capture whenever one
+// is available.
 func GenerateLegalMoves(p *Position) []Move {
 	pseudo := GeneratePseudoMoves(p)
+	if p.IsAntichess() {
+		captures := make([]Move, 0, len(pseudo))
+		for _, m := range pseudo {
+			if m.Flags.Has(FlagCapture) || m.Flags.Has(FlagEnPassant) {
+				captures = append(captures, m)
+			}
+		}
+		if len(captures) > 0 {
+			return captures
+		}
+		return pseudo
+	}
 	legal := make([]Move, 0, len(pseudo))
 	for _, m := range pseudo {
 		if m.IsDrop() {
@@ -280,6 +302,10 @@ func hasLegalEnPassant(p *Position) bool {
 		from := capSq + df
 		if !from.valid() || p.Board[from] != pawn {
 			continue
+		}
+		if p.IsAntichess() {
+			// Antichess has no check filter, so the geometric capture is legal.
+			return true
 		}
 		prevSTM, prevKingSq := p.STM, p.KingSq
 		p.Board[from], p.Board[capSq] = Empty, Empty

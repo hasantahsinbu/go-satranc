@@ -136,6 +136,8 @@ func computeHash(p *Position) uint64 {
 		h ^= zVariant[3]
 	case string(VariantAtomic):
 		h ^= zVariant[4]
+	case string(VariantAntichess):
+		h ^= zVariant[6]
 	case string(VariantCrazyhouse):
 		h ^= zVariant[5]
 		for c := 0; c < 2; c++ {

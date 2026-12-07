@@ -22,6 +22,10 @@ type OpeningMoveStats struct {
 	White int    `json:"white"`
 	Draw  int    `json:"draw"`
 	Black int    `json:"black"`
+	// BookWeight/BookSource surface Polyglot weights alongside saved-game
+	// statistics. Zero means the move is not in the book.
+	BookWeight int    `json:"bookWeight,omitempty"`
+	BookSource string `json:"bookSource,omitempty"`
 	// Continuations expose aggregate reference counts only. Private game IDs
 	// are never serialized by this public endpoint.
 	Continuations []ContinuationStats `json:"continuations,omitempty"`
@@ -42,6 +46,7 @@ type OpeningExplorerResponse struct {
 	Name       string             `json:"name,omitempty"`
 	SampleSize int                `json:"sampleSize"`
 	Moves      []OpeningMoveStats `json:"moves"`
+	Book       *BookInfoDTO       `json:"book,omitempty"`
 }
 
 func fenPrefix(fen string) string {
@@ -197,6 +202,31 @@ func handleOpeningExplorer(w http.ResponseWriter, r *http.Request, mgr *Manager)
 		sample += s.Games
 	}
 	response := OpeningExplorerResponse{OK: true, FEN: fen, Moves: out, SampleSize: sample}
+	if pos, err := chess.FromFEN(fen); err == nil {
+		book := bookInfoFor(&pos)
+		response.Book = book
+		if book != nil && book.Found {
+			seen := make(map[string]bool, len(out))
+			for i := range out {
+				seen[out[i].UCI] = true
+				for _, bm := range book.Moves {
+					if bm.UCI == out[i].UCI {
+						out[i].BookWeight = bm.Weight
+						out[i].BookSource = book.Source
+					}
+				}
+			}
+			for _, bm := range book.Moves {
+				if seen[bm.UCI] {
+					continue
+				}
+				out = append(out, OpeningMoveStats{
+					UCI: bm.UCI, SAN: bm.SAN, BookWeight: bm.Weight, BookSource: book.Source,
+				})
+			}
+			response.Moves = out
+		}
+	}
 	// ECO metadata comes only from the verified local lookup table.
 	if opening, ok := ai.LookupOpening(fen); ok {
 		response.Code = opening.Code

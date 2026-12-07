@@ -54,7 +54,7 @@ var (
 
 func puzzleContentHash(p Puzzle) string {
 	h := sha256.New()
-	for _, part := range []string{p.ID, p.FEN, p.Theme, strings.Join(p.Solution, ",")} {
+	for _, part := range []string{p.ID, p.FEN, p.Theme, strings.Join(p.Solution, ","), p.Variant} {
 		_, _ = h.Write([]byte(part))
 		_, _ = h.Write([]byte{0})
 	}
@@ -71,7 +71,25 @@ func soundnessProfileFingerprint(cfg Profile) string {
 
 // VerifyPuzzleSoundness proves that the puzzle has a single best solution at
 // a completed search depth. A starved or cancelled budget returns an error.
+// It remains the standard-chess wrapper; VerifyPuzzleSoundnessVariant is the
+// variant-aware entry point used by the generator.
 func VerifyPuzzleSoundness(p Puzzle, budget time.Duration) (SoundnessProof, error) {
+	return verifyPuzzleSoundness(p, budget, string(chess.VariantStandard))
+}
+
+// VerifyPuzzleSoundnessVariant proves uniqueness for the puzzle's declared
+// variant (Puzzle.Variant, or the FEN marker when that field is empty).
+func VerifyPuzzleSoundnessVariant(p Puzzle, budget time.Duration) (SoundnessProof, error) {
+	variant := chess.NormalizeVariant(p.Variant)
+	if p.Variant == "" {
+		if pos, err := chess.FromFEN(p.FEN); err == nil {
+			variant = chess.NormalizeVariant(pos.Variant)
+		}
+	}
+	return verifyPuzzleSoundness(p, budget, variant)
+}
+
+func verifyPuzzleSoundness(p Puzzle, budget time.Duration, variant string) (SoundnessProof, error) {
 	if budget < soundnessMinBudget {
 		return SoundnessProof{}, ErrSearchStarved
 	}
@@ -86,7 +104,8 @@ func VerifyPuzzleSoundness(p Puzzle, budget time.Duration) (SoundnessProof, erro
 	cfg := Analysis
 	cfg.UseRootPVS = false
 	profile := soundnessProfileFingerprint(cfg)
-	key := soundnessCacheKey{content: content, profile: profile, budget: int64(budget / time.Millisecond)}
+	key := soundnessCacheKey{content: content, profile: profile + "|" + variant,
+		budget: int64(budget / time.Millisecond)}
 	soundnessMu.Lock()
 	if reason, failed := soundnessErrors[key]; failed {
 		soundnessMu.Unlock()
@@ -98,7 +117,7 @@ func VerifyPuzzleSoundness(p Puzzle, budget time.Duration) (SoundnessProof, erro
 	}
 	soundnessMu.Unlock()
 
-	result := analyzePositionWithConfig(&pos, cfg, "standard", 3, budget, nil)
+	result := analyzePositionWithConfig(&pos, cfg, variant, 3, budget, nil)
 	proof := SoundnessProof{
 		PuzzleID: p.ID, ContentHash: content, ProfileFingerprint: profile,
 		CompletedDepth: result.CompletedDepth,

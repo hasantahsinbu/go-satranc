@@ -13,13 +13,17 @@ import (
 
 func TestTacticsMotifLabels(t *testing.T) {
 	want := map[string]string{
-		"fork":            "Çatal",
-		"pin":             "Açmaz",
-		"skewer":          "Şiş",
-		"discoveredCheck": "Ara şah",
-		"smotheredMate":   "Boğmaca matı",
-		"corridorMate":    "Koridor matı",
-		"sacrificialMate": "Fedalı mat",
+		"fork":             "Çatal",
+		"pin":              "Açmaz",
+		"skewer":           "Şiş",
+		"discoveredCheck":  "Ara şah",
+		"smotheredMate":    "Boğmaca matı",
+		"corridorMate":     "Koridor matı",
+		"sacrificialMate":  "Fedalı mat",
+		"backRankMate":     "Arka sıra matı",
+		"mateInN":          "Mat ağı",
+		"discoveredAttack": "Açılış saldırısı",
+		"tactic":           "Taktik",
 	}
 	if len(TurkishMotifs) != len(want) {
 		t.Fatalf("motif label count = %d, want %d", len(TurkishMotifs), len(want))
@@ -141,7 +145,7 @@ func TestTacticsThemeFiltering(t *testing.T) {
 		t.Fatalf("motifs status = %d", motifRec.Code)
 	}
 	var motifs TacticsResponse
-	if err := json.Unmarshal(motifRec.Body.Bytes(), &motifs); err != nil || !motifs.OK || len(motifs.Motifs) != 7 {
+	if err := json.Unmarshal(motifRec.Body.Bytes(), &motifs); err != nil || !motifs.OK || len(motifs.Motifs) != 11 {
 		t.Fatalf("motifs: %v %s", err, motifRec.Body.String())
 	}
 

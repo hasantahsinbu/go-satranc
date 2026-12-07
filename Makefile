@@ -65,6 +65,13 @@ js-smoke:
 	@node scripts/zero_reload_smoke.js
 	@node scripts/board_incremental_smoke.js
 	@node scripts/audit_ui_regression_smoke.js
+	@node scripts/phase8_smoke.js
+	@node scripts/blindfold_smoke.js
+	@node scripts/coordinates_smoke.js
+	@node scripts/polyglot_ui_smoke.js
+	@node scripts/puzzles_generated_smoke.js
+	@node scripts/studies_smoke.js
+	@node scripts/tv_smoke.js
 
 tuning:
 	CGO_ENABLED=0 $(GO) run ./cmd/match --games 1 --knobs LMRMinMove=2

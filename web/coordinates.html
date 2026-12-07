@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Koordinat Antrenörü · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="coordinates">
+<div id="sharedShell"></div>
+<div class="app">
+  <main id="mainContent" class="view">
+    <h1>Koordinat Hız Antrenörü</h1>
+    <p class="muted">30 saniyede mümkün olduğunca çok kareyi bul. Taş yok; sadece koordinat.</p>
+
+    <section class="panel coord-controls" aria-label="Antrenör kontrolleri">
+      <div class="coord-control-row">
+        <label for="coordOrientation">Yön
+          <select id="coordOrientation">
+            <option value="w" selected>Beyaz (a1 sol altta)</option>
+            <option value="b">Siyah (a1 sağ üstte)</option>
+          </select>
+        </label>
+        <div class="coord-clock" aria-live="off">
+          <span class="muted">Süre</span>
+          <strong id="coordTimer">30.0s</strong>
+        </div>
+      </div>
+      <div class="coord-target-row" aria-live="polite">
+        <span class="muted">Hedef</span>
+        <strong id="coordTarget" class="coord-target-label">—</strong>
+      </div>
+      <button id="coordStartBtn" type="button" class="primary-action">Başlat</button>
+    </section>
+
+    <section class="panel coord-stats" aria-label="Antrenör istatistikleri">
+      <div class="coord-stat"><span class="muted">Puan</span><strong id="coordScore">0</strong></div>
+      <div class="coord-stat"><span class="muted">İsabet</span><strong id="coordAccuracy">—</strong></div>
+      <div class="coord-stat"><span class="muted">Ort. tepki</span><strong id="coordAvg">—</strong></div>
+      <div class="coord-stat"><span class="muted">En iyi</span><strong id="coordBest">0</strong></div>
+      <div class="coord-stat coord-stat-wide"><span class="muted">Son sonuç</span><strong id="coordLast">—</strong></div>
+      <div id="coordStatus" class="muted coord-status" role="status" aria-live="polite">Başlamak için "Başlat" düğmesine basın</div>
+    </section>
+
+    <section class="panel coord-board-panel">
+      <div class="board-wrap coord-board-wrap"><div id="coordBoard" class="board" aria-label="Koordinat tahtası"></div></div>
+      <p class="muted">Doğru kare hedefi değiştirir. Yanlış dokunuş kısa bir uyarı gösterir; hedef aynı kalır.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Nasıl oynanır?</h2>
+      <p class="muted">Klavye ile tahtaya odaklanıp ok tuşlarıyla gezinin, Enter veya Boşluk ile kareyi seçin. En iyi puanlar yön başına bu cihazda saklanır.</p>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/coordinates.js"></script>
+<script defer src="/pages/coordinates.js"></script>
+</body>
+</html>

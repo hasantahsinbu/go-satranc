@@ -69,7 +69,12 @@
         <option value="koth">Tepe Kralı</option>
         <option value="atomic">Atomic</option>
         <option value="crazyhouse">Crazyhouse (Cep Taşları)</option>
+        <option value="antichess">Antichess (Yemece)</option>
       </select>
+      <p class="muted variant-note">Antichess: Zorunlu yeme, şah alınabilir, tüm taşlarını kaybeden veya hamlesi kalmayan kazanır.</p>
+      <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
+        <input id="playBlindfoldSetupToggle" type="checkbox" style="width:auto"> Körle oyna (taşlar gizlenir)
+      </label>
       <div class="row" style="margin-top:6px"><span id="accountRatingLobby" class="pill" hidden></span></div>
       <button id="startBtn">Yapay zekâya karşı oyna</button>
       <button id="editorBtn" class="secondary">Tahta Editörü</button>
@@ -94,6 +99,22 @@
       <h2>Açık masalar</h2>
       <button id="lobbyRefreshBtn" class="secondary small" type="button">Yenile</button>
       <div id="lobbyList" class="history" aria-live="polite">Yükleniyor…</div>
+
+      <section id="tvCard" class="panel tv-card" aria-labelledby="tvCardTitle" hidden>
+        <div class="tv-card-head">
+          <h2 id="tvCardTitle" style="margin:0">Canlı TV</h2>
+          <a id="tvCardLink" class="pill" href="/tv">Canlı TV →</a>
+        </div>
+        <div class="tv-card-body">
+          <div id="tvCardBoard" class="board tv-card-board" aria-label="Canlı TV mini tahtası"></div>
+          <div class="tv-card-info">
+            <span id="tvCardWhite" class="tv-card-player">Beyaz</span>
+            <span id="tvCardBlack" class="tv-card-player">Siyah</span>
+            <span id="tvCardClock" class="pill">—</span>
+            <span id="tvCardStatus" class="muted">Canlı</span>
+          </div>
+        </div>
+      </section>
 
       <details style="margin-top:10px">
         <summary style="cursor:pointer;color:var(--muted);font-size:13px">Bağlantı ayarları</summary>
@@ -134,6 +155,7 @@
           <span id="capturedTop" class="captured"></span>
           <span id="advTop" class="mat-adv"></span>
           <span id="checkPipsTop" class="check-pips" hidden></span>
+          <span id="berserkTop" class="berserk-badge" hidden>⚡ BERSERK</span>
         </div>
         <div id="clockTop" class="clock">3:00</div>
       </div>
@@ -152,6 +174,7 @@
           <span id="capturedBottom" class="captured"></span>
           <span id="advBottom" class="mat-adv"></span>
           <span id="checkPipsBottom" class="check-pips" hidden></span>
+          <span id="berserkBottom" class="berserk-badge" hidden>⚡ BERSERK</span>
         </div>
         <div id="clockBottom" class="clock">3:00</div>
       </div>
@@ -183,7 +206,7 @@
           <button id="arrowModeBtn" class="secondary" aria-pressed="false" title="Draw arrows on the board">Oklar: Kapalı</button>
           <button id="soundToggleBtn" class="secondary" aria-pressed="true" title="Toggle sound">Ses: Açık</button>
           <button id="giftTimeBtn" class="secondary" hidden title="Give your opponent 15 seconds">+15s</button>
-          <button id="berserkBtn" class="secondary" hidden title="Halve your clock for a tournament win bonus">Berserk</button>
+          <button id="berserkBtn" class="secondary" hidden title="ilk 2 hamleden önce: süre yarıya iner, artış sıfırlanır. Galibiyette +1 puan">⚡ Berserk (+1 puan)</button>
           <span id="seriesBadge" class="pill" hidden></span>
           <button id="arenaBackBtn" class="secondary" hidden>Arenaya Dön</button>
           <button id="leaveTableBtn" class="secondary">Masayı Terket</button>
@@ -232,6 +255,16 @@
         <span id="keyboardMoveStatus" class="muted" aria-live="polite"></span>
       </div>
     </div>
+    <section id="blindfoldPanel" class="panel blindfold-panel" aria-label="Körle oyna">
+      <div class="blindfold-head">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--muted)">
+          <input id="playBlindfoldToggle" type="checkbox" style="width:auto"> Körle oyna
+        </label>
+        <button id="playPeekBtn" class="secondary small" type="button">Göz at (3)</button>
+      </div>
+      <div id="blindfoldStatus" class="muted" role="status" aria-live="polite">Kör mod kapalı</div>
+      <div id="blindfoldMoves" class="history blindfold-moves" hidden aria-label="Cebirsel hamle listesi"></div>
+    </section>
     <div id="reactionBar" class="reaction-bar" hidden>
       <button data-emoji="👏" aria-label="Alkış">👏</button>
       <button data-emoji="🔥" aria-label="Ateş">🔥</button>
@@ -260,7 +293,7 @@
       </div>
     </div>
     <div id="floatLayer" class="float-layer"></div>
-    <section class="panel" style="margin-top:12px">
+    <section class="panel" style="margin-top:12px" id="historyPanel">
       <h2>Hamleler</h2>
       <div id="history" class="history"></div>
     </section>
@@ -275,6 +308,7 @@
         <button id="gameReviewCloseBtn" type="button" class="secondary small" aria-label="İncelemeyi kapat">Kapat</button>
       </div>
       <div id="gameReviewStatus" class="muted" role="status" aria-live="polite"></div>
+      <div id="gameReviewGenerated" class="muted" role="status" aria-live="polite" hidden></div>
       <button id="gameReviewRetryBtn" type="button" class="secondary small" hidden>Tekrar Dene</button>
       <div id="gameReviewSummary" class="review-summary"></div>
       <div id="gameReviewGraphWrap" hidden>
@@ -346,8 +380,10 @@
     <script defer src="/core/difficulty.js"></script>
 <script defer src="/core/notifier.js"></script>
 <script defer src="/core/timers.js"></script>
+<script defer src="/core/blindfold.js"></script>
 <script defer src="/board/render.js"></script>
 <script defer src="/shared.js"></script>
+<script defer src="/tv.js"></script>
 <script defer src="/openings.js"></script>
 <script defer src="/review.js"></script>
 <script defer src="/sharing.js"></script>

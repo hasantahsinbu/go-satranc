@@ -54,8 +54,11 @@ func TestShutdownLateCallbacks(t *testing.T) {
 	// Start from a complex position at the slowest level so the search is
 	// still provably in flight when it is cancelled. A mate-in-one at "hard"
 	// could finish before the cancellation and made this test load-sensitive.
+	// A quiet middlegame position: the expanded Phase 9 Polyglot book has no
+	// entry, so /api/new cannot answer synchronously and the test really
+	// observes cancellation of an in-flight asynchronous search.
 	created := postJSON(t, h, "/api/new",
-		`{"fen":"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3","variant":"threecheck","timeControl":"3+0","baseSeconds":180,"side":"black","difficulty":"10"}`)
+		`{"fen":"r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2N1PN2/PP1BBPPP/R2Q1RK1 w - - 0 10","variant":"threecheck","timeControl":"3+0","baseSeconds":180,"side":"black","difficulty":"10"}`)
 	var game GameResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &game); err != nil || !game.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())
@@ -65,6 +68,10 @@ func TestShutdownLateCallbacks(t *testing.T) {
 		t.Fatal("game not found")
 	}
 	g.mu.Lock()
+	// The expanded Phase 9 Polyglot book can answer this opening position
+	// synchronously. Disable the book so this test still exercises the
+	// asynchronous search path whose late callback it asserts against.
+	g.level.BookPlies = -1
 	g.maybeStartAI()
 	g.mu.Unlock()
 	mgr.CancelAISearches()

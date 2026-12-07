@@ -159,7 +159,7 @@ func TestOpeningDrillAndTablebaseEndpoints(t *testing.T) {
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("invalid tablebase FEN status %d", bad.Code)
 	}
-	ok := postJSON(t, h, "/api/tablebase/probe", `{"fen":"8/8/8/8/8/8/4k3/4K3 w - - 0 1"}`)
+	ok := postJSON(t, h, "/api/tablebase/probe", `{"fen":"4k3/8/8/8/8/8/8/4K3 w - - 0 1"}`)
 	if ok.Code != http.StatusOK {
 		t.Fatalf("unsupported tablebase status %d: %s", ok.Code, ok.Body.String())
 	}

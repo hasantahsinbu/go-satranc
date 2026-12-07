@@ -17,11 +17,13 @@ var webAssetFiles = []string{
 	"editor.html", "archive.html", "settings.html", "endgame.html", "account.html",
 	"lessons.html", "explorer.html", "leaderboard.html", "studio.html", "articles.html", "battle.html", "simul.html", "openings.html", "favicon.ico", "shared.css", "shared.js",
 	"shared-shell.js", "analysis.js", "endgame.js", "account.js", "review.js", "openings.js", "charts.js", "sharing.js", "sw.js", "battle.js", "simul.js", "opening-drill.js", "manifest.json", "icons/icon-192.svg", "icons/icon-512.svg",
+	"tv.html", "tv.js", "coordinates.html", "coordinates.js", "studies.html", "studies.js", "core/blindfold.js",
 	"board/render.js", "core/dom.js", "core/api.js",
 	"core/storage.js", "core/events.js", "core/notifier.js", "core/timers.js", "core/difficulty.js",
 	"pages/play.js", "pages/puzzles.js", "pages/tournaments.js", "pages/editor.js",
 	"pages/archive.js", "pages/settings.js", "pages/analysis.js", "pages/endgame.js", "pages/account.js",
 	"pages/lessons.js", "pages/explorer.js", "pages/leaderboard.js", "pages/studio.js", "pages/articles.js", "pages/battle.js", "pages/simul.js", "pages/openings.js", "pages/export.js",
+	"pages/tv.js", "pages/coordinates.js", "pages/studies.js",
 }
 
 func assetManifest(fsys fs.FS) (map[string]any, error) {
@@ -79,6 +81,12 @@ var pageRoutes = map[string]string{
 	"/simul.html":       "simul.html",
 	"/openings":         "openings.html",
 	"/openings.html":    "openings.html",
+	"/tv":               "tv.html",
+	"/tv.html":          "tv.html",
+	"/coordinates":      "coordinates.html",
+	"/coordinates.html": "coordinates.html",
+	"/studies":          "studies.html",
+	"/studies.html":     "studies.html",
 }
 
 // NewWebRouter serves the embedded web/ directory. The caller provides the

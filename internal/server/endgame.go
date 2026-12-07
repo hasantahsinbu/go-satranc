@@ -15,6 +15,10 @@ func handleEndgameDrills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	variant := strings.TrimSpace(r.URL.Query().Get("variant"))
+	if variant != "" && !chess.IsVariantValid(variant) {
+		writeJSON(w, http.StatusBadRequest, EndgameDrillsResponse{Error: "unknown variant", Drills: []EndgameDrillDTO{}})
+		return
+	}
 	out := EndgameDrillsResponse{OK: true, Drills: []EndgameDrillDTO{}}
 	for _, d := range ai.EndgameDrills {
 		if variant != "" && chess.NormalizeVariant(d.Variant) != chess.NormalizeVariant(variant) {

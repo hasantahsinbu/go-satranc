@@ -1,17 +1,20 @@
 # go-satranc
 
-A standard-library-only Go chess platform with an independently written engine, five variants, realtime multiplayer, tournaments, analysis tools and a dependency-free frontend.
+A standard-library-only Go chess platform with an independently written engine, seven variants, realtime multiplayer, tournaments, live TV, analysis tools and a dependency-free frontend.
 
 ## Features
 
 - **Chess core:** 0x88 board, full legal move generation, make/unmake, FEN/SAN/PGN import and export, Zobrist hashing, perft-tested rules.
-- **Variants:** Standard, Chess960 (SP-ID 0–959), Three-Check, King of the Hill, Atomic and Crazyhouse, each with variant-aware terminal rules. Crazyhouse supports pocket capture, promoted-piece reversion, `P@e4` drops, pocket FEN/SAN and search-aware drops.
+- **Variants:** Seven variants: Standard, Chess960 (SP-ID 0–959), Three-Check, King of the Hill, Atomic, Crazyhouse and Antichess (Yemece). Each has variant-aware terminal rules. Crazyhouse supports pocket capture, promoted-piece reversion, `P@e4` drops, pocket FEN/SAN and search-aware drops. Antichess enforces mandatory captures, allows king captures and wins on material loss or a moveless side to move.
 - **Engine:** iterative deepening alpha-beta with transposition table, PVS, aspiration windows, null-move pruning, LMR, quiescence with SEE, killers/history, MultiPV, tapered evaluation, Lazy SMP workers (`1..4`, capped to CPU cores) and a 3–4 piece endgame tablebase with exact three-piece retrograde analysis and cached four-piece DTM proofs. No external engine dependency.
+- **UCI engine:** `./go-satranc --uci` is a standalone stdin/stdout UCI engine with Hash, Threads, OwnBook, UCI_Variant and UCI_Chess960 options; it never opens storage or starts the HTTP server.
+- **Opening book:** pure-Go Polyglot hashing and a committed embedded `book_default.bin`, external `GO_SATRANC_BOOK` loading, weighted move bars in `/openings` and `/analysis`, and legacy line/ECO fallback.
 - **Play:** local games against the AI, public/private rooms with seat tokens, reconnect, spectators, chat, reactions, gifts, best-of-3/5 series and SSE realtime sync (optional Ably transport). Multi-premove queues (up to 3, numbered and colour-coded) make bullet play responsive.
 - **Competitive modes:** 3-minute deterministic 1v1 Puzzle Battle with live opponent scores/strikes and a post-match summary; simultaneous exhibitions with 4–8 boards, active-turn alerts and instant board switching.
-- **Tournaments:** arena, true round-robin (circle method) and Swiss (ADR-TOURNEY-001) with Sonneborn–Berger/Buchholz tiebreaks, crosstable, byes and forfeits; leaderboards, streaks, host controls, server-enforced berserk eligibility.
-- **Analysis and training:** MultiPV arrows, evaluation graph with ply jump, branching move tree with NAGs and comments, move classification v2, opening explorer, replayable mistakes queue, engine-verified puzzle bank and variant-aware endgame drills.
-- **Training and study:** server-persisted opening repertoires with PGN branches, SM-2 rehearsal with gated hints, verified tactical motif tags with Turkish terminology, puzzle rating/streak progression, and multi-chapter studies with NAGs, arrows, comments and read-only share links.
+- **Tournaments:** arena, true round-robin (circle method) and Swiss (ADR-TOURNEY-001) with Sonneborn–Berger/Buchholz tiebreaks, crosstable, byes and forfeits; leaderboards, streaks, host controls, server-enforced berserk eligibility. Arena scoring uses the Fire rule (4/2 points while on a 2+ win streak, reset on draw/loss) plus exactly +1 for a Berserk win.
+- **Live TV:** `/tv` and the home-page live card select the strongest ongoing public game, stream featured/tick/reaction frames over SSE, and offer ephemeral, rate-limited spectator reactions without touching player clocks, state or chat.
+- **Analysis and training:** MultiPV arrows, evaluation graph with ply jump, branching move tree with NAGs and comments, move classification v2, opening explorer, replayable mistakes queue, engine-verified puzzle bank, automatically generated tactical puzzles from reviewed games, and variant-aware endgame drills.
+- **Training and study:** server-persisted opening repertoires with PGN branches, SM-2 rehearsal with gated hints, verified tactical motif tags with Turkish terminology, puzzle rating/streak progression, and a multi-chapter `/studies` notebook with branching variations, NAGs, arrows, comments, playback and read-only share links. `/coordinates` adds a 30-second coordinate speed trainer, and blindfold mode hides piece glyphs while keeping every square and input path usable.
 - **Opening rehearsal:** `/openings` teaches the first five moves (10 plies) of 12 curated lines with a 30-second timer and concise Turkish “Ana Fikir” plan cards instead of deep theory trees.
 - **Fair play:** post-game and tournament reports combine move-time consistency, top-1 engine agreement, critical evaluation spikes and tab-visibility telemetry into an advisory clean/watch/review verdict. It never auto-bans.
 - **PWA / offline:** `web/manifest.json`, 192/512 SVG icons and a hashed service worker cache make the app installable and keep the shell/assets available offline. The header shows online/offline state; API-backed play resumes when the host server is reachable.
@@ -81,6 +84,7 @@ make ci             # all of the above + race + benchmarks
 CGO_ENABLED=0 go test ./...
 go vet ./...
 node --check web/shared.js   # or any other JS file
+make js-smoke       # every page/feature VM smoke script, including TV, coordinates, studies and blindfold
 ```
 
 Benchmarks and recorded capacity metrics live in `docs/BENCHMARKS.md`. The Go stdlib static audit (`make static-audit`) checks asset references and DOM IDs across `web/*.html`, `web/**/*.js` and `scripts/*.js`; no Python runtime is required.
@@ -103,8 +107,41 @@ Environment variables:
 | `CHESS_THREADS` | Lazy SMP worker count, clamped to `1..min(4,NumCPU)` |
 | `CHESS_TT_MB` | Transposition-table memory budget (default 16 MB) |
 | `GO_SATRANC_TB_DIR` | Optional tablebase cache directory (defaults under `GO_SATRANC_DATA_DIR`) |
+| `GO_SATRANC_BOOK` | Optional external Polyglot `.bin`; corrupt or missing files fall back to the embedded book without crashing |
 
-Pages: `/` (play), `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`, `/endgame`, `/account`, `/lessons`, `/explorer`, `/leaderboard`, `/studio`, `/articles`, `/openings`, `/battle` and `/simul`. The export controller (`web/pages/export.js`) is exposed through the authenticated `/api/export` endpoint.
+Pages: `/` (play), `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`, `/endgame`, `/account`, `/lessons`, `/explorer`, `/leaderboard`, `/studio`, `/articles`, `/openings`, `/battle`, `/simul`, `/tv`, `/coordinates` and `/studies`. The export controller (`web/pages/export.js`) is exposed through the authenticated `/api/export` endpoint.
+
+### UCI engine
+
+```sh
+./go-satranc --uci
+```
+
+A minimal session:
+
+```
+uci
+isready
+position startpos moves e2e4 e7e5
+go depth 8
+stop
+quit
+```
+
+Supported options are `Hash` (MB, 1..1024), `Threads` (1..4, clamped to CPU), `OwnBook` (true/false), `UCI_Variant` (standard, chess960, threecheck, kingofthehill/koth, atomic, crazyhouse, antichess) and `UCI_Chess960`. `go` accepts `depth`, `movetime`, `nodes`, `wtime`/`btime`/`winc`/`binc`, `infinite`, `ponder` and `searchmoves`. Diagnostics go to stderr only; stdout is protocol-only.
+
+### Opening book
+
+A compact Polyglot book is embedded in the binary. Point `GO_SATRANC_BOOK` at a readable `.bin` to override it; malformed, truncated or missing files are ignored with a warning and the embedded book remains active. `OwnBook` in UCI toggles the same process-wide switch. Weighted move probabilities appear in `/openings` and in the `#analysisBook` panel on `/analysis`; API responses add an optional `book` object to `/api/openings/lookup`, `/api/analyze/position`, `/api/analysis/move` and `/api/opening/explorer`.
+
+### Phase 9 features
+
+- **Puzzles from games:** completed reviews can generate owner-scoped, engine-verified puzzles with a motif, estimated difficulty and a “Maçtan üretildi” badge. Filter them in `/puzzles` with the source selector; the same server-side move/hint validation applies to generated and bank puzzles.
+- **Arena Fire + Berserk:** a win is 2 points, 4 while the player is on a 2+ win streak; a draw is 1, 2 while on fire. A Berserk win adds exactly +1, and a draw or loss resets the streak.
+- **Live TV:** `/api/tv/featured`, `/api/tv/events` (SSE `tv_featured`, `tv_tick`, `tv_reaction`) and `POST /api/tv/reaction` power `/tv` and the home card. Reactions are ephemeral and rate-limited per client.
+- **Blindfold:** persisted `blindfoldMode` hides glyphs on the play and analysis boards while keeping squares, coordinates, drag/click input, keyboard entry and the move list usable; Peek has a three-use budget per game.
+- **Coordinate trainer:** `/coordinates` runs a 30-second orientation-aware drill with hits, misses, accuracy, average reaction time and per-orientation best scores stored locally.
+- **Studies:** `/api/study/get`, `/api/study/share` and `/api/study/shared` complement the existing owner-scoped notebook API. Trees use `internal/chess.TreeNode` with bounded validation and read-only share links.
 
 Additional Phase 8 endpoints: `/api/battle/{create,join,start,answer,state,events}`, `/api/simul/{create,join,start,move,state,events}`, `/api/tablebase/probe`, `/api/openings/drills` (+ `/verify`), `/api/game/{id}/fairplay`, `/api/game/{id}/telemetry` and `/api/arena/{id}/fairplay`. PWA icons are served from `/icons/`.
 

@@ -79,6 +79,10 @@ func coachPosition(req coachRequest) (chess.Position, string, error) {
 			pos = chess.NewThreeCheckGame()
 		case string(chess.VariantChess960):
 			pos = chess.Chess960StartPosition(518)
+		case string(chess.VariantCrazyhouse):
+			pos = chess.NewCrazyhouseGame()
+		case string(chess.VariantAntichess):
+			pos = chess.NewAntichessGame()
 		default:
 			pos = chess.NewGame()
 		}

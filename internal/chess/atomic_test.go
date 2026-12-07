@@ -20,11 +20,15 @@ func TestAtomicAdjacentKings(t *testing.T) {
 			t.Fatalf("spurious check suffix in Atomic SAN: %s", san)
 		}
 	}
-	// The same geometry under standard rules still gives check.
-	std, err := FromFEN("8/8/8/8/8/8/5k2/4K3 w - - 0 1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The same geometry under standard rules still gives check. Adjacent
+	// kings are not a legal strict-FEN position, so build it directly.
+	var std Position
+	std.Board[squareAt(4, 0)] = WK
+	std.Board[squareAt(5, 1)] = BK
+	std.STM = White
+	std.KingSq[colorIndex(White)] = squareAt(4, 0)
+	std.KingSq[colorIndex(Black)] = squareAt(5, 1)
+	std.Hash = std.ComputeHash()
 	if !InCheck(&std) {
 		t.Fatal("standard adjacent kings must give check")
 	}

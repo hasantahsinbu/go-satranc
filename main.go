@@ -5,6 +5,8 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -40,6 +42,27 @@ const manifestJSON = `{
 }`
 
 func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// run keeps the process entry point testable: --uci and --help never open
+// storage or start HTTP, while every other invocation keeps the server path.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	for _, arg := range args {
+		switch arg {
+		case "--uci", "-uci":
+			return ai.RunUCI(stdin, stdout, stderr)
+		case "--help", "-h", "help":
+			fmt.Fprint(stderr, "go-satranc "+ai.Version+"\n\n"+
+				"Usage:\n"+
+				"  go-satranc            start the HTTP server\n"+
+				"  go-satranc --uci      run the UCI engine on stdin/stdout\n"+
+				"  go-satranc --help     show this help\n\n"+
+				"Server environment: ADDR, GO_SATRANC_DATA_DIR, TRANSPORT_MODE,\n"+
+				"GO_SATRANC_BOOK. See README.md for details.\n")
+			return 0
+		}
+	}
 	mgr := server.NewManager()
 	store, err := storage.Open(storage.DataDir())
 	if err != nil {
@@ -84,6 +107,7 @@ func main() {
 	if err := mgr.Flush(); err != nil {
 		log.Printf("shutdown flush: %v", err)
 	}
+	return 0
 }
 
 // newHTTPServer bounds slow-header and idle connections. WriteTimeout stays at

@@ -246,4 +246,18 @@ func TTFill() uint64 {
 // check accounting consistency without walking every shard.
 func TTTotalFill() uint64 { return atomic.LoadUint64(&ttTotalFill) }
 
+// ttHashFullPermill reports table occupancy in UCI permill units (0..1000).
+func ttHashFullPermill() int {
+	shards, bits := TTConfig()
+	total := uint64(shards) << uint(bits)
+	if total == 0 {
+		return 0
+	}
+	full := TTFill() * 1000 / total
+	if full > 1000 {
+		full = 1000
+	}
+	return int(full)
+}
+
 func TTGeneration() uint32 { return atomic.LoadUint32(&ttGen) }

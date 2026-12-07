@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Canlı TV · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="tv">
+<div id="sharedShell"></div>
+<div class="app tv-app">
+  <main id="mainContent" class="view">
+    <div class="tv-heading">
+      <h1>Canlı Satranç TV</h1>
+      <a id="tvRoomLink" class="pill" href="/" hidden>Masaya git →</a>
+    </div>
+    <p class="muted">En yüksek dereceli herkese açık maç otomatik seçilir. Tepkiler oyuncuların saatini veya sohbetini etkilemez.</p>
+
+    <div id="tvEmpty" class="panel tv-empty" hidden>
+      <h2>Şu anda canlı maç yok</h2>
+      <p class="muted">Herkese açık bir masa başladığında yayın otomatik burada görünür.</p>
+      <a class="pill" href="/">Yeni oyun kur</a>
+    </div>
+
+    <div id="tvContent" class="tv-layout" hidden>
+      <section class="tv-main">
+        <div class="tv-player-row">
+          <span id="tvWhiteName" class="tv-player-name">Beyaz</span>
+          <span id="tvWhiteRating" class="pill">1500</span>
+          <span id="tvWhiteBerserk" class="tv-berserk" hidden>⚡</span>
+          <span id="tvWhiteClock" class="clock tv-clock">3:00</span>
+        </div>
+        <div class="board-wrap tv-board-wrap">
+          <div id="tvBoard" class="board" aria-label="Canlı maç tahtası"></div>
+          <div id="tvReactions" class="tv-reactions" aria-hidden="true"></div>
+        </div>
+        <div class="tv-player-row">
+          <span id="tvBlackName" class="tv-player-name">Siyah</span>
+          <span id="tvBlackRating" class="pill">1500</span>
+          <span id="tvBlackBerserk" class="tv-berserk" hidden>⚡</span>
+          <span id="tvBlackClock" class="clock tv-clock">3:00</span>
+        </div>
+        <div class="tv-meta-row">
+          <span id="tvStatus" class="muted" aria-live="polite">Canlı</span>
+          <span id="tvSpectators" class="pill">0 izleyici</span>
+        </div>
+        <div id="tvReactionBar" class="tv-reaction-bar" role="group" aria-label="İzleyici tepkileri" hidden>
+          <button type="button" class="tv-reaction-btn" data-tv-emoji="🔥" aria-label="Ateş tepkisi gönder" title="Ateş">🔥</button>
+          <button type="button" class="tv-reaction-btn" data-tv-emoji="👏" aria-label="Alkış tepkisi gönder" title="Alkış">👏</button>
+          <button type="button" class="tv-reaction-btn" data-tv-emoji="😱" aria-label="Şaşkınlık tepkisi gönder" title="Şaşkınlık">😱</button>
+          <button type="button" class="tv-reaction-btn" data-tv-emoji="🤔" aria-label="Düşünüyor tepkisi gönder" title="Düşünüyor">🤔</button>
+          <button type="button" class="tv-reaction-btn" data-tv-emoji="👑" aria-label="Kral tepkisi gönder" title="Kral">👑</button>
+        </div>
+        <div id="tvLiveSummary" class="muted tv-live-summary" role="status" aria-live="polite">İzleyici tepkileri hazır</div>
+      </section>
+
+      <aside class="tv-side">
+        <section class="panel">
+          <h2>Hamleler</h2>
+          <div id="tvMoves" class="tv-move-list history" aria-live="off"></div>
+        </section>
+        <section class="panel tv-info-card">
+          <h2>Yayın bilgisi</h2>
+          <div class="hrow"><span class="muted">Varyant</span><span id="tvVariant">standard</span></div>
+          <div class="hrow"><span class="muted">Süre</span><span id="tvTimeControl">—</span></div>
+          <div class="hrow"><span class="muted">Durum</span><span id="tvStatusSide">—</span></div>
+        </section>
+        <section class="panel">
+          <h2>İzleyici olarak</h2>
+          <p class="muted">Tepkiler yayın sahibine değil yalnızca TV yayınına gider. Maç durumu ve oyuncu saatleri değişmez.</p>
+          <a class="pill" href="/puzzles">Bulmacalara göz at</a>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/tv.js"></script>
+<script defer src="/pages/tv.js"></script>
+</body>
+</html>

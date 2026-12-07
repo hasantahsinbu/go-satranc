@@ -45,6 +45,14 @@
         <button id="coachRefutationBtn" class="secondary small" aria-label="En iyi karşılığı göster">Karşılık</button>
         <button id="coachTurningBtn" class="secondary small" aria-label="Dönüm noktalarını göster">Dönüm Noktaları</button>
       </div>
+      <div class="blindfold-head analysis-blindfold">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--muted)">
+          <input id="analysisBlindfoldToggle" type="checkbox" style="width:auto"> Körle oyna
+        </label>
+        <button id="analysisPeekBtn" class="secondary small" type="button">Göz at (3)</button>
+        <span id="analysisBlindfoldStatus" class="muted" role="status" aria-live="polite">Kör mod kapalı</span>
+      </div>
+      <div id="blindfoldMoves" class="history blindfold-moves" hidden aria-label="Cebirsel hamle listesi"></div>
       <section id="coachPanel" class="panel" hidden aria-live="polite">
         <h2>Koç Paneli</h2>
         <div id="coachOutput" class="muted">Tahmini analiz sonuçları burada görünür.</div>
@@ -101,6 +109,11 @@
         <span id="openingExplorerMeta" class="muted">ECO + kaydedilmiş oyunlar</span>
       </div>
       <div id="openingExplorerList" class="history" style="margin-top:6px"></div>
+      <section id="analysisBook" class="panel book-card" hidden aria-labelledby="analysisBookTitle" style="margin-top:8px">
+        <h2 id="analysisBookTitle" style="margin:0 0 6px">Kitap</h2>
+        <div id="analysisBookMeta" class="muted"></div>
+        <div id="analysisBookBody" class="book-body"></div>
+      </section>
       <div class="row" style="margin-top:8px">
         <button id="mistakesReviewBtn" class="secondary small">Hataları Gözden Geçir</button>
         <span id="mistakesReviewMeta" class="muted">Oyun analizinden hata kuyruğu</span>
@@ -117,6 +130,7 @@
 <script defer src="/core/events.js"></script>
 <script defer src="/core/notifier.js"></script>
 <script defer src="/core/timers.js"></script>
+<script defer src="/core/blindfold.js"></script>
 <script defer src="/board/render.js"></script>
 <script defer src="/shared.js"></script>
 <script defer src="/openings.js"></script>

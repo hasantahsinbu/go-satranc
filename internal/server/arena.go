@@ -22,7 +22,10 @@ const (
 	arenaGracePeriod = 5 * time.Minute
 	arenaWinPoints   = 2
 	arenaDrawPoints  = 1
-	arenaStreakBonus = 1
+	// arenaFireWinPoints/arenaFireDrawPoints apply when the player already
+	// carried a 2+ win streak into the result ("on fire").
+	arenaFireWinPoints  = 4
+	arenaFireDrawPoints = 2
 )
 
 var (
@@ -63,6 +66,8 @@ type arenaPairing struct {
 	RoomID        string
 	Result        string
 	Finished      bool
+	BerserkWhite  bool
+	BerserkBlack  bool
 }
 
 func (p *arenaPairing) seatFor(playerID string) (clientID, token string) {
@@ -873,14 +878,21 @@ func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.C
 	black := a.Players[pair.Black]
 	pair.Finished = true
 	pair.Result = "1/2-1/2"
+	// Points are decided from the streak carried into this result. A win
+	// extends it; a draw or loss resets it. Berserk adds exactly one point on
+	// a win, never on a draw or loss.
 	if winner == chess.White {
 		pair.Result = "1-0"
 		if white != nil {
-			white.Score += arenaWinPoints
-			white.Streak++
+			points := arenaWinPoints
 			if white.Streak >= 2 {
-				white.Score += arenaStreakBonus
+				points = arenaFireWinPoints
 			}
+			if pair.BerserkWhite {
+				points++
+			}
+			white.Score += points
+			white.Streak++
 		}
 		if black != nil {
 			black.Streak = 0
@@ -888,22 +900,34 @@ func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.C
 	} else if winner == chess.Black {
 		pair.Result = "0-1"
 		if black != nil {
-			black.Score += arenaWinPoints
-			black.Streak++
+			points := arenaWinPoints
 			if black.Streak >= 2 {
-				black.Score += arenaStreakBonus
+				points = arenaFireWinPoints
 			}
+			if pair.BerserkBlack {
+				points++
+			}
+			black.Score += points
+			black.Streak++
 		}
 		if white != nil {
 			white.Streak = 0
 		}
 	} else {
 		if white != nil {
-			white.Score += arenaDrawPoints
+			if white.Streak >= 2 {
+				white.Score += arenaFireDrawPoints
+			} else {
+				white.Score += arenaDrawPoints
+			}
 			white.Streak = 0
 		}
 		if black != nil {
-			black.Score += arenaDrawPoints
+			if black.Streak >= 2 {
+				black.Score += arenaFireDrawPoints
+			} else {
+				black.Score += arenaDrawPoints
+			}
 			black.Streak = 0
 		}
 	}
@@ -920,6 +944,38 @@ func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.C
 
 // recordRoomResult eagerly credits an arena pairing as soon as a room's game
 // ends, so an immediate Leave/abort cannot lose the points.
+// collectBerserkFlags reads a finished room game's berserk flags without
+// holding the arena mutex. The room lock is always taken before Game.mu.
+func roomBerserkFlags(room *Room) (white, black bool) {
+	if room == nil {
+		return false, false
+	}
+	room.mu.Lock()
+	g := room.Game
+	room.mu.Unlock()
+	if g == nil {
+		return false, false
+	}
+	g.mu.Lock()
+	white, black = g.berserkWhite, g.berserkBlack
+	g.mu.Unlock()
+	return white, black
+}
+
+// copyPairBerserk stores the game's flags on the pairing before scoring. It
+// never publishes while holding the arena lock.
+func (m *ArenaManager) copyPairBerserk(pair *arenaPairing, white, black bool) {
+	if pair == nil {
+		return
+	}
+	m.mu.Lock()
+	if !pair.Finished {
+		pair.BerserkWhite = white
+		pair.BerserkBlack = black
+	}
+	m.mu.Unlock()
+}
+
 func (m *ArenaManager) recordRoomResult(roomID string, result chess.Result) {
 	m.mu.RLock()
 	var targetArena *Arena
@@ -942,6 +998,11 @@ func (m *ArenaManager) recordRoomResult(roomID string, result chess.Result) {
 	if targetArena == nil || targetPair == nil {
 		return
 	}
+	whiteBerserk, blackBerserk := false, false
+	if room, ok := m.rooms.Get(roomID); ok {
+		whiteBerserk, blackBerserk = roomBerserkFlags(room)
+	}
+	m.copyPairBerserk(targetPair, whiteBerserk, blackBerserk)
 	winner := chess.Color(0)
 	if result.Over && result.Winner != 0 {
 		winner = result.Winner
@@ -984,8 +1045,10 @@ func (m *ArenaManager) Tick(now time.Time) {
 			}
 			room.Game.mu.Lock()
 			over, winner := room.Game.result.Over, room.Game.result.Winner
+			whiteBerserk, blackBerserk := room.Game.berserkWhite, room.Game.berserkBlack
 			room.Game.mu.Unlock()
 			if over {
+				m.copyPairBerserk(snap.pair, whiteBerserk, blackBerserk)
 				m.RecordResult(a, snap.pair, winner, "game")
 			}
 		}
@@ -1050,9 +1113,36 @@ func (m *ArenaManager) broadcastLeaderboardLocked(a *Arena) {
 }
 
 func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
+	pairings := make([]ArenaPairingJSON, 0, len(a.Pairings))
+	berserkPlayers := make(map[string]bool, len(a.Players))
+	for _, p := range a.Pairings {
+		pairings = append(pairings, ArenaPairingJSON{
+			ID: p.ID, White: p.White, Black: p.Black, RoomID: p.RoomID,
+			Result: p.Result, Finished: p.Finished,
+			BerserkWhite: p.BerserkWhite, BerserkBlack: p.BerserkBlack,
+		})
+		if p.Finished {
+			continue
+		}
+		if p.BerserkWhite {
+			berserkPlayers[p.White] = true
+		}
+		if p.BerserkBlack {
+			berserkPlayers[p.Black] = true
+		}
+	}
 	players := make([]ArenaPlayerJSON, 0, len(a.Players))
 	for _, p := range a.Players {
-		players = append(players, ArenaPlayerJSON{ID: p.ID, Name: p.Name, Score: p.Score, Streak: p.Streak, Status: p.Status, GamesPlayed: p.GamesPlayed})
+		onFire := p.Streak >= 2
+		pointsPerWin := arenaWinPoints
+		if onFire {
+			pointsPerWin = arenaFireWinPoints
+		}
+		players = append(players, ArenaPlayerJSON{
+			ID: p.ID, Name: p.Name, Score: p.Score, Streak: p.Streak,
+			Status: p.Status, GamesPlayed: p.GamesPlayed,
+			OnFire: onFire, PointsPerWin: pointsPerWin, Berserk: berserkPlayers[p.ID],
+		})
 	}
 	var sb map[string]float64
 	var bh map[string]int
@@ -1074,10 +1164,6 @@ func (m *ArenaManager) StateLocked(a *Arena) ArenaStateJSON {
 		}
 		return players[i].GamesPlayed < players[j].GamesPlayed
 	})
-	pairings := make([]ArenaPairingJSON, 0, len(a.Pairings))
-	for _, p := range a.Pairings {
-		pairings = append(pairings, ArenaPairingJSON{ID: p.ID, White: p.White, Black: p.Black, RoomID: p.RoomID, Result: p.Result, Finished: p.Finished})
-	}
 	return ArenaStateJSON{
 		ID: a.ID, Code: a.Code, Name: a.Name, DurationMin: int(a.Duration / time.Minute),
 		EndsAt: a.EndsAt.UnixMilli(), Variant: a.Settings.Variant, Status: a.Status,

@@ -39,6 +39,17 @@ func TestEmbeddedManifest(t *testing.T) {
 	if m["display"] != "standalone" || m["theme_color"] == nil || m["background_color"] == nil {
 		t.Fatalf("missing PWA fields: %+v", m)
 	}
+	fileData, err := webFS.ReadFile("web/manifest.json")
+	if err != nil {
+		t.Fatalf("embedded manifest file missing: %v", err)
+	}
+	var fileManifest map[string]any
+	if err := json.Unmarshal(fileData, &fileManifest); err != nil {
+		t.Fatalf("invalid web/manifest.json: %v", err)
+	}
+	if fileManifest["display"] != "standalone" {
+		t.Fatalf("file manifest display: %+v", fileManifest["display"])
+	}
 	icons, ok := m["icons"].([]any)
 	if !ok || len(icons) == 0 {
 		t.Fatal("missing PWA icon")
@@ -46,6 +57,20 @@ func TestEmbeddedManifest(t *testing.T) {
 	icon := icons[0].(map[string]any)
 	if !strings.HasPrefix(icon["src"].(string), "data:image/svg+xml,") {
 		t.Fatal("icon is not an embedded SVG")
+	}
+	fileIcons, _ := fileManifest["icons"].([]any)
+	if len(fileIcons) < 3 {
+		t.Fatalf("manifest file needs file icons, got %d", len(fileIcons))
+	}
+	for _, raw := range fileIcons[1:] {
+		entry, _ := raw.(map[string]any)
+		src, _ := entry["src"].(string)
+		if !strings.HasPrefix(src, "/icons/") {
+			t.Fatalf("unexpected icon source %q", src)
+		}
+		if _, err := webFS.ReadFile("web" + src); err != nil {
+			t.Fatalf("missing embedded icon %s: %v", src, err)
+		}
 	}
 }
 
@@ -85,8 +110,12 @@ func TestReleaseHTTPSmoke(t *testing.T) {
 		"/", "/index.html", "/analysis", "/analysis.html", "/puzzles", "/puzzles.html",
 		"/tournaments", "/tournaments.html", "/editor", "/editor.html",
 		"/archive", "/archive.html", "/settings", "/settings.html", "/endgame", "/endgame.html",
+		"/openings", "/openings.html", "/battle", "/battle.html", "/simul", "/simul.html",
+		"/tv", "/tv.html", "/coordinates", "/coordinates.html", "/studies", "/studies.html",
 		"/shared.css", "/shared.js", "/shared-shell.js", "/analysis.js", "/endgame.js",
 		"/account.js", "/core/dom.js", "/board/render.js", "/pages/analysis.js", "/pages/endgame.js",
+		"/tv.js", "/coordinates.js", "/studies.js", "/core/blindfold.js",
+		"/pages/tv.js", "/pages/coordinates.js", "/pages/studies.js",
 		"/sw.js", "/puzzles.json", "/manifest.json", "/assets-manifest.json",
 		"/api/config", "/api/ratings?username=nobody", "/api/endgame/drills?variant=koth",
 		"/healthz", "/api/metrics",

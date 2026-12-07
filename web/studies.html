@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Çalışma Defteri · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+</head>
+<body data-page="studies">
+<div id="sharedShell"></div>
+<div class="app studies-app">
+  <main id="mainContent" class="view">
+    <h1>Çalışma Defteri</h1>
+    <p class="muted">Çok bölümlü çalışmalar, dallanan varyantlar, notlar, oklar ve kare vurguları. Paylaşım bağlantıları salt okunurdur.</p>
+
+    <section class="panel" aria-label="Çalışma kontrolleri">
+      <div class="studies-toolbar">
+        <label for="studiesList">Çalışma
+          <select id="studiesList"><option value="">Yükleniyor…</option></select>
+        </label>
+        <button id="studiesNewBtn" type="button" class="small">Yeni</button>
+        <button id="studiesRenameBtn" type="button" class="secondary small">Adlandır</button>
+        <button id="studiesDeleteBtn" type="button" class="secondary small">Sil</button>
+        <button id="studiesSaveBtn" type="button" class="small">Kaydet</button>
+        <button id="studiesShareBtn" type="button" class="secondary small">Paylaş</button>
+      </div>
+      <div id="studiesReadOnly" class="studies-readonly" hidden>Salt okunur paylaşılan çalışma · düzenleme kapalı</div>
+      <div id="studiesShareRow" class="studies-share" hidden>
+        <input id="studiesShareLink" type="text" readonly aria-label="Paylaşım bağlantısı">
+        <button id="studiesCopyShareBtn" type="button" class="secondary small">Kopyala</button>
+      </div>
+      <div id="studiesStatus" class="muted studies-status" role="status" aria-live="polite"></div>
+    </section>
+
+    <div class="studies-tabs" role="tablist" aria-label="Çalışma panelleri">
+      <button id="studiesTabChapters" type="button" role="tab" aria-selected="false" aria-controls="studiesChaptersPane">Bölümler</button>
+      <button id="studiesTabBoard" type="button" role="tab" aria-selected="true" aria-controls="studiesBoardPane">Tahta</button>
+      <button id="studiesTabTree" type="button" role="tab" aria-selected="false" aria-controls="studiesTreePane">Ağaç</button>
+    </div>
+
+    <div class="studies-layout">
+      <section id="studiesChaptersPane" class="panel studies-pane" data-tab="chapters" aria-label="Bölümler">
+        <h2>Bölümler</h2>
+        <div id="studiesChapters" class="studies-chapters"></div>
+        <div class="row" style="margin-top:8px">
+          <button id="studiesAddChapterBtn" type="button" class="secondary small">Bölüm Ekle</button>
+          <button id="studiesRenameChapterBtn" type="button" class="secondary small">Adlandır</button>
+          <button id="studiesDeleteChapterBtn" type="button" class="secondary small">Sil</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button id="studiesChapterUpBtn" type="button" class="secondary small" aria-label="Bölümü yukarı taşı">↑ Yukarı</button>
+          <button id="studiesChapterDownBtn" type="button" class="secondary small" aria-label="Bölümü aşağı taşı">↓ Aşağı</button>
+        </div>
+        <label for="studiesChapterName">Bölüm adı</label>
+        <input id="studiesChapterName" type="text" maxlength="80">
+        <label for="studiesStartFen">Başlangıç FEN</label>
+        <input id="studiesStartFen" type="text" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">
+        <label for="studiesPgn">PGN</label>
+        <textarea id="studiesPgn" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 …"></textarea>
+        <div class="row" style="margin-top:6px">
+          <button id="studiesImportBtn" type="button" class="small">PGN Yükle</button>
+          <button id="studiesFenBtn" type="button" class="secondary small">FEN Uygula</button>
+        </div>
+      </section>
+
+      <section id="studiesBoardPane" class="panel studies-pane active" data-tab="board" aria-label="Tahta ve oynatma">
+        <h2>Tahta</h2>
+        <div class="studies-board-wrap">
+          <div id="studiesBoard" class="board" aria-label="Çalışma tahtası"></div>
+          <svg id="studiesOverlay" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="studies-playback" role="group" aria-label="Hamle gezinme">
+          <button id="studiesFirstBtn" type="button" class="secondary small" title="Başlangıç">|&lt;</button>
+          <button id="studiesPrevBtn" type="button" class="secondary small" title="Önceki">&lt;</button>
+          <button id="studiesNextBtn" type="button" class="secondary small" title="Sonraki">&gt;</button>
+          <button id="studiesLastBtn" type="button" class="secondary small" title="Son hamle">&gt;|</button>
+          <select id="studiesJump" aria-label="Düğüme git"><option value="-1">Başlangıç</option></select>
+        </div>
+        <div class="studies-editor">
+          <label for="studiesNewMove">Yeni hamle (SAN)</label>
+          <input id="studiesNewMove" type="text" maxlength="12" placeholder="örn. Nf3" spellcheck="false">
+          <div class="row">
+            <button id="studiesAddMainBtn" type="button" class="small">Ana varyant</button>
+            <button id="studiesAddVarBtn" type="button" class="secondary small">Yan varyant</button>
+            <button id="studiesDeleteNodeBtn" type="button" class="secondary small">Düğümü sil</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="studiesTreePane" class="panel studies-pane" data-tab="tree" aria-label="Hamle ağacı ve düzenleme">
+        <h2>Ağaç ve düzenleme</h2>
+        <div id="studiesTree" class="studies-tree" role="tree" aria-label="Hamle ağacı"></div>
+        <div class="studies-editor">
+          <label for="studiesNodeComment">Düğüm notu</label>
+          <textarea id="studiesNodeComment" maxlength="4000" placeholder="Bu hamle için düz metin not…"></textarea>
+          <div id="studiesNagRow" class="studies-nag-row" role="group" aria-label="Hamle değerlendirmesi">
+            <button type="button" data-nag="!" aria-pressed="false" class="secondary small">!</button>
+            <button type="button" data-nag="?" aria-pressed="false" class="secondary small">?</button>
+            <button type="button" data-nag="!!" aria-pressed="false" class="secondary small">!!</button>
+            <button type="button" data-nag="??" aria-pressed="false" class="secondary small">??</button>
+            <button type="button" data-nag="!?" aria-pressed="false" class="secondary small">!?</button>
+            <button type="button" data-nag="?!" aria-pressed="false" class="secondary small">?!</button>
+          </div>
+          <div class="studies-arrow-row">
+            <label>Ok başlangıç<input id="studiesArrowFrom" type="text" maxlength="2" spellcheck="false" placeholder="e2"></label>
+            <label>Ok bitiş<input id="studiesArrowTo" type="text" maxlength="2" spellcheck="false" placeholder="e4"></label>
+            <label>Renk
+              <select id="studiesArrowColor">
+                <option value="orange">Turuncu</option>
+                <option value="blue">Mavi</option>
+                <option value="green">Yeşil</option>
+                <option value="red">Kırmızı</option>
+                <option value="purple">Mor</option>
+                <option value="grey">Gri</option>
+              </select>
+            </label>
+            <button id="studiesArrowAddBtn" type="button" class="secondary small">Ok ekle</button>
+          </div>
+          <div id="studiesArrowList" class="studies-arrow-list" aria-label="Ekli oklar"></div>
+          <div class="studies-arrow-row">
+            <label>Vurgu karesi<input id="studiesHighlight" type="text" maxlength="2" spellcheck="false" placeholder="e4"></label>
+            <button id="studiesHighlightAddBtn" type="button" class="secondary small">Vurgu ekle</button>
+            <button id="studiesHighlightRemoveBtn" type="button" class="secondary small">Vurgu kaldır</button>
+          </div>
+          <div id="studiesHighlightList" class="studies-arrow-list" aria-label="Ekli vurgular"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/board/render.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/studies.js"></script>
+<script defer src="/pages/studies.js"></script>
+</body>
+</html>

@@ -195,3 +195,31 @@ post-game fair-play panel after an online resignation, and offline reload with
 the service worker plus the header offline pill. Screenshots were not retained;
 the isolated server, browser session, cache and temporary data directories were
 removed after verification.
+
+## Phase 9 — Features and Full Audit
+
+| ID | Severity | Subsystem | Root Cause | Fix Applied | Verification Test | Status |
+|---|---|---|---|---|---|---|
+| AUD-P9-001 | P0 | Chess PGN export | `ExportPGN` emitted `[FEN]`/`SetUp` only when the caller supplied one, so a bare Crazyhouse export lost pockets and could not replay `N@c3`. | Infer the variant start FEN for non-orthodox starts and emit `[Variant]`, `[SetUp "1"]` and `[FEN ...]`; keep caller-supplied FENs authoritative. | `TestAuditCrazyhousePGNKeepsPockets`, `TestExportPGNInfersVariantStartFEN` | Fixed |
+| AUD-P9-002 | P1 | HTTP game state | Pocket drops have `From == NoSquare`; `stateForLocked` and the deep-eval best-move projection called `squareString` and leaked the off-board square `"h0"`. | Added one `moveJSONFor` projection that emits an empty `from` plus a `drop` letter for drops; used for last move and evaluation best move. | `TestDropStateHasNoOffBoardFrom` | Fixed |
+| AUD-P9-003 | P1 | FEN validation | `FromFEN` accepted values that `ValidateFEN` rejected (side not to move in check, >8 pawns, >16 pieces) because structural checks were split. | Shared piece-structure validation is now applied by both entry points; Atomic and Antichess terminal shapes remain explicitly exempt. | `TestFromFENMatchesValidateFENStructure` | Fixed |
+| AUD-P9-004 | P1 | Arena scoring | Fire win points used `Streak >= 1` while `OnFire`/`PointsPerWin` used `Streak >= 2`, so a second consecutive win was scored as a 4-point Fire win before the UI considered the player on fire. | Win points now use `Streak >= 2`, matching draws and the state projection; Berserk +1 remains win-only. | `TestArenaFireScoringTable`, `TestArenaBerserkBonusOnlyOnWin`, `TestArenaFireStateAndPersistence` | Fixed |
+| AUD-P9-005 | P2 | Test isolation | The expanded Polyglot book can answer the opening FEN used by `TestShutdownLateCallbacks`, so `/api/new` played a synchronous book move and the test intermittently observed one ply instead of an in-flight cancelled search. | The fixture now uses a quiet middlegame position with no book entry and explicitly disables the book before the search path assertion. | `TestShutdownLateCallbacks` (20 consecutive runs) | Fixed |
+
+Phase 9 also replaced structurally illegal FEN fixtures in Atomic/perft/MultiPV tests that the stricter validator correctly rejected; coverage was preserved with legal equivalent positions. The Polyglot specification's fourth vector (`0x662fafb965db29d4`) is labelled “after e4 d5 exd5” but is the canonical value after `1.e4 d5 2.e5`; the implementation asserts the canonical values for both sequences and documents the label typo rather than weakening the vectors. Generated puzzles intentionally skip terminal plies, so a very short game whose only tactic is the final mating move can complete a review with zero generated puzzles; this is a bounded-generation limitation, not an unverified stored puzzle.
+
+### Phase 9 verification (2026-12-07)
+
+| Gate | Command | Result |
+|---|---|---|
+| Formatting | `gofmt -l .` | PASS — no output |
+| Full tests | `CGO_ENABLED=0 go test -count=1 ./...` | PASS — all 9 packages |
+| Vet | `go vet ./...` | PASS — no diagnostics |
+| Frontend | `make js-check js-smoke static-audit` | PASS — including TV, coordinates, studies, blindfold, generated-puzzle and Polyglot smoke scripts |
+| Aggregate | `make check` | PASS — test, vet, JS syntax/smoke, static audit and build |
+| Build | `CGO_ENABLED=0 go build -o go-satranc .` | PASS |
+| Coverage | `bash scripts/cover_gate.sh` | PASS — root 55.4% (floor 53), ai 87.2% (87), chess 88.8% (86), matchmaking 87.7% (87), rating 75.0% (75), realtime 72.3% (58), server 78.1% (78), storage 59.6% (38) |
+| Race | `CGO_ENABLED=1 go test -race -count=1 ./internal/chess` | BLOCKED by environment — `FATAL: ThreadSanitizer: unsupported VMA range / Found 39 - Supported 48`. Normal suite and vet are green; the Ubuntu CI race job remains authoritative. |
+| UCI process | `printf 'uci\nisready\nposition startpos moves e2e4 e7e5\ngo depth 2\nquit\n' \| ./go-satranc --uci` | PASS — one `uciok`, one `readyok`, one `bestmove`, protocol-only stdout, empty stderr |
+
+Real-browser evidence used the rebuilt binary on `127.0.0.1:8191`, `TRANSPORT_MODE=internal`, `CHESS_THREADS=1`, and a fresh `/tmp/opencode/p9-data` directory. Twenty routes (`/`, `/analysis`, `/puzzles`, `/tournaments`, `/editor`, `/archive`, `/settings`, `/endgame`, `/account`, `/lessons`, `/explorer`, `/leaderboard`, `/studio`, `/articles`, `/battle`, `/simul`, `/openings`, `/tv`, `/coordinates`, `/studies`) were loaded at `390x844` and `1280x800` (40 loads) with per-view clearing of console, page errors and network logs: zero uncaught JS exceptions, zero `console.error`, zero unexpected 4xx/5xx, and `document.documentElement.scrollWidth === window.innerWidth` on every load. Feature checks covered blindfold toggle/peek persistence and 64 preserved squares, coordinate start/correct/wrong target behaviour, study creation, mainline moves, save, share link and read-only reopen, TV featured board/card/single EventSource/reaction bursts/rate-limit `429` with `Retry-After`, Polyglot weighted bars on `/openings` and `/analysis`, generated-puzzle source filter, Antichess mandatory-capture rejection plus legal capture, and UCI handshake/search from the built binary. The isolated server, browser session, data directory and logs were removed after the sweep.

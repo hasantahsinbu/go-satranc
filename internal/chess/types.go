@@ -191,6 +191,7 @@ type Undo struct {
 	PrevWhiteChecks int
 	PrevBlackChecks int
 	PrevPockets     [2][6]int8
+	PrevKingSq      [2]Square
 	PromotedFrom    bool
 	PromotedTo      bool
 	exploded        []explodedCell

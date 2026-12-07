@@ -374,6 +374,33 @@
     }
     renderAnalysisResultLabel();
     if(evalGraphData.length) renderEvalGraph(evalGraphData,cur?cur.ply:0);
+    renderAnalysisBlindfoldMoves();
+  }
+  function renderAnalysisBlindfoldMoves(){
+    const host=$('blindfoldMoves');
+    if(!host) return;
+    const enabled=!!(window.GSBlindfold&&window.GSBlindfold.enabled);
+    host.hidden=!enabled;
+    const live=$('liveAnalysisMoves');
+    if(live) live.hidden=enabled;
+    if(!enabled){ host.textContent=''; return; }
+    const line=analysisMainLine();
+    host.textContent='';
+    if(!line.length){
+      const empty=document.createElement('div');
+      empty.className='muted';
+      empty.textContent='Kör modda cebirsel hamle listesi burada görünür.';
+      host.appendChild(empty);
+      return;
+    }
+    const fmt=(window.GS&&window.GS.formatSanTR)||(s=>String(s==null?'':s));
+    for(let i=0;i<line.length;i+=2){
+      const row=document.createElement('div'); row.className='hrow';
+      const num=document.createElement('span'); num.className='num'; num.textContent=(i/2+1)+'.';
+      const white=document.createElement('span'); white.textContent=fmt(line[i]&&line[i].san||'');
+      const black=document.createElement('span'); black.textContent=fmt(line[i+1]&&line[i+1].san||'');
+      row.append(num,white,black); host.appendChild(row);
+    }
   }
   function updateAnalysisEval(cp,mate){
     const label=evalLabel(cp,mate);
@@ -1010,6 +1037,17 @@
     });
     on('analysisPgnImportBtn','click',importAnalysisPGN);
     on('analysisPgnExportBtn','click',exportAnalysisPGN);
+    const blindToggle=$('analysisBlindfoldToggle');
+    if(blindToggle) blindToggle.addEventListener('change',()=>{
+      if(window.GS&&window.GS.syncBlindfoldUI) window.GS.syncBlindfoldUI();
+      renderAnalysisBlindfoldMoves();
+    });
+    const peekBtn=$('analysisPeekBtn');
+    if(peekBtn) peekBtn.addEventListener('click',()=>{
+      if(window.GS&&window.GS.peekBlindfold) window.GS.peekBlindfold();
+      renderAnalysisBlindfoldMoves();
+      setTimeout(renderAnalysisBlindfoldMoves,1600);
+    });
   }
   async function initAnalysis(){
     if(!document.body||document.body.dataset.page!=='analysis') return;

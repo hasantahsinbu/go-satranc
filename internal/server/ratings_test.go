@@ -74,7 +74,7 @@ func TestRatingsAPIExposure(t *testing.T) {
 	if err := json.Unmarshal(me.Body.Bytes(), &own); err != nil {
 		t.Fatal(err)
 	}
-	if !own.OK || len(own.Ratings) != 6 || own.UserID != auth.User.ID || own.Username != "carol" {
+	if !own.OK || len(own.Ratings) != 7 || own.UserID != auth.User.ID || own.Username != "carol" {
 		t.Fatalf("bad own ratings: %+v", own)
 	}
 	seen := map[string]bool{}
@@ -84,7 +84,7 @@ func TestRatingsAPIExposure(t *testing.T) {
 			t.Fatalf("bad rating row: %+v", r)
 		}
 	}
-	for _, v := range []string{"standard", "chess960", "threecheck", "koth", "atomic", "crazyhouse"} {
+	for _, v := range []string{"standard", "chess960", "threecheck", "koth", "atomic", "crazyhouse", "antichess"} {
 		if !seen[v] {
 			t.Fatalf("missing variant %s in %+v", v, own.Ratings)
 		}
@@ -108,7 +108,7 @@ func TestRatingsAPIExposure(t *testing.T) {
 	if err := json.NewDecoder(pubResp.Body).Decode(&pub); err != nil {
 		t.Fatal(err)
 	}
-	if pubResp.StatusCode != http.StatusOK || !pub.OK || len(pub.Ratings) != 6 {
+	if pubResp.StatusCode != http.StatusOK || !pub.OK || len(pub.Ratings) != 7 {
 		t.Fatalf("bad public ratings: %d %+v", pubResp.StatusCode, pub)
 	}
 	missing := authRequest(t, srv.Config.Handler, "/api/ratings/me", `{"token":""}`)

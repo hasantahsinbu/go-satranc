@@ -1,5 +1,7 @@
 package chess
 
+import "strings"
+
 // Variant identifies the ruleset of a position or game.
 type Variant string
 
@@ -10,6 +12,7 @@ const (
 	VariantKOTH       Variant = "koth"
 	VariantAtomic     Variant = "atomic"
 	VariantCrazyhouse Variant = "crazyhouse"
+	VariantAntichess  Variant = "antichess"
 )
 
 const (
@@ -24,7 +27,18 @@ var KOTHCenterSquares = [4]Square{
 // IsVariantValid reports whether v is a supported variant name.
 func IsVariantValid(v string) bool {
 	switch Variant(v) {
-	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic, VariantCrazyhouse:
+	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic,
+		VariantCrazyhouse, VariantAntichess:
+		return true
+	}
+	return false
+}
+
+// Antichess aliases used by UCI clients and PGN exporters.
+func isAntichessAlias(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "antichess", "anti-chess", "anti_chess", "anti", "giveaway", "give-away", "give_away",
+		"loser", "losing", "suicide":
 		return true
 	}
 	return false
@@ -33,11 +47,19 @@ func IsVariantValid(v string) bool {
 // NormalizeVariant returns the canonical variant string, treating empty as
 // standard.
 func NormalizeVariant(v string) string {
+	v = strings.TrimSpace(v)
 	if v == "" {
 		return string(VariantStandard)
 	}
 	if IsVariantValid(v) {
 		return v
+	}
+	lower := strings.ToLower(v)
+	if IsVariantValid(lower) {
+		return lower
+	}
+	if isAntichessAlias(v) {
+		return string(VariantAntichess)
 	}
 	return string(VariantStandard)
 }
@@ -183,7 +205,85 @@ func VariantWinner(p *Position) Color {
 	if w := ThreeCheckResult(p); w != 0 {
 		return w
 	}
+	if p.IsAntichess() {
+		return p.AntichessWinner()
+	}
 	return 0
+}
+
+// NewAntichessGame returns the standard board with Antichess rules. There are
+// no castling rights: kings are ordinary capturable pieces.
+func NewAntichessGame() Position {
+	p := NewGame()
+	p.Variant = string(VariantAntichess)
+	p.Castling = 0
+	p.RookFrom = [2][2]Square{}
+	p.Hash = computeHash(&p)
+	return p
+}
+
+// IsAntichess reports whether the position uses Antichess (giveaway) rules.
+func (p *Position) IsAntichess() bool { return p.Variant == string(VariantAntichess) }
+
+// IsAntichess is the package-level predicate; the method form is used by most
+// callers.
+func IsAntichess(p *Position) bool { return p.IsAntichess() }
+
+// AntichessPieceCount counts all pieces of color c that remain on the board.
+// Kings are counted exactly like any other piece.
+func AntichessPieceCount(p *Position, c Color) int {
+	n := 0
+	for sq := Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 {
+			continue
+		}
+		pc := p.Board[sq]
+		if pc != Empty && pieceColor(pc) == c {
+			n++
+		}
+	}
+	return n
+}
+
+// AntichessWinner is the package-level form used by the HTTP/analysis layer.
+func AntichessWinner(p *Position) Color { return p.AntichessWinner() }
+
+// AntichessWinner reports the side that lost all its pieces, or 0 when both
+// sides still have material (or, rarely, both are empty). It deliberately does
+// not generate moves, so it is safe to call from move generation and search.
+func (p *Position) AntichessWinner() Color {
+	white := AntichessPieceCount(p, White)
+	black := AntichessPieceCount(p, Black)
+	switch {
+	case white == 0 && black == 0:
+		return 0
+	case white == 0:
+		return Black
+	case black == 0:
+		return White
+	default:
+		return 0
+	}
+}
+
+// refreshKingSquares records the first remaining king of each colour, or
+// NoSquare when a side has none. Antichess can contain zero or several kings;
+// the tracked square is informational and never used for legality there.
+func (p *Position) refreshKingSquares() {
+	for _, c := range []Color{White, Black} {
+		king := makePiece(King, c)
+		ci := colorIndex(c)
+		p.KingSq[ci] = NoSquare
+		for sq := Square(0); sq < 128; sq++ {
+			if sq&0x88 != 0 {
+				continue
+			}
+			if p.Board[sq] == king {
+				p.KingSq[ci] = sq
+				break
+			}
+		}
+	}
 }
 
 // castleRight returns the castling-right bit for color c and side (true=kingside).

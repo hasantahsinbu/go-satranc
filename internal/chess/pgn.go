@@ -104,18 +104,57 @@ func findSANMove(p *Position, san string) (Move, bool) {
 // pgnStartPosition constructs the standard initial position for variants whose
 // setup is completely described by their Variant tag. Chess960 additionally
 // needs a FEN because its back rank cannot be inferred from the variant name.
-func pgnStartPosition(variant string) (Position, error) {
+func canonicalPGNVariant(variant string) string {
 	switch strings.ToLower(strings.TrimSpace(variant)) {
 	case "", string(VariantStandard):
+		return string(VariantStandard)
+	case string(VariantAtomic):
+		return string(VariantAtomic)
+	case string(VariantCrazyhouse), "crazy-house", "crazy_house":
+		return string(VariantCrazyhouse)
+	case string(VariantThreeCheck), "three-check", "three_check":
+		return string(VariantThreeCheck)
+	case string(VariantKOTH), "kingofthehill", "king-of-the-hill", "king of the hill":
+		return string(VariantKOTH)
+	case string(VariantChess960), "fischerandom", "fischer-random", "fischer random":
+		return string(VariantChess960)
+	}
+	if isAntichessAlias(variant) {
+		return string(VariantAntichess)
+	}
+	return ""
+}
+
+// pgnVariantMarker returns the FEN suffix that selects a variant whose
+// relaxed terminal rules cannot be inferred from a six-field FEN.
+func pgnVariantMarker(variant string) string {
+	switch canonicalPGNVariant(variant) {
+	case string(VariantAntichess):
+		return "+antichess"
+	case string(VariantAtomic):
+		return "+atomic"
+	case string(VariantKOTH):
+		return "+koth"
+	case string(VariantCrazyhouse):
+		return "+crazyhouse"
+	}
+	return ""
+}
+
+func pgnStartPosition(variant string) (Position, error) {
+	switch canonicalPGNVariant(variant) {
+	case string(VariantStandard):
 		return NewGame(), nil
 	case string(VariantAtomic):
 		return NewAtomicGame(), nil
-	case string(VariantCrazyhouse), "crazy-house", "crazy_house":
+	case string(VariantCrazyhouse):
 		return NewCrazyhouseGame(), nil
-	case string(VariantThreeCheck), "three-check", "three_check":
+	case string(VariantThreeCheck):
 		return NewThreeCheckGame(), nil
-	case string(VariantKOTH), "kingofthehill", "king-of-the-hill", "king of the hill":
+	case string(VariantKOTH):
 		return NewKOTHGame(), nil
+	case string(VariantAntichess):
+		return NewAntichessGame(), nil
 	case string(VariantChess960):
 		return Position{}, fmt.Errorf("Chess960 PGN requires a starting FEN")
 	default:
@@ -161,7 +200,32 @@ func ParsePGN(pgn string) (PGNGame, error) {
 	if fen := strings.TrimSpace(game.Tags["FEN"]); fen != "" {
 		parsed, err := FromFEN(fen)
 		if err != nil {
+			// A variant tag may describe a position that is illegal under the
+			// orthodox side-not-to-move check (Antichess/Atomic). Retry once
+			// with the marker so the variant's relaxed rules apply.
+			if marker := pgnVariantMarker(game.Variant); marker != "" && len(strings.Fields(fen)) == 6 {
+				if retried, retryErr := FromFEN(fen + " " + marker); retryErr == nil {
+					parsed, err = retried, nil
+				}
+			}
+		}
+		if err != nil {
 			return game, fmt.Errorf("invalid PGN FEN: %w", err)
+		}
+		// Older exporters sometimes omit the variant marker from the FEN and
+		// rely on the Variant tag alone. Apply it when the FEN itself is
+		// orthodox, without overriding an explicit marker.
+		if tagVariant := canonicalPGNVariant(game.Variant); tagVariant != string(VariantStandard) &&
+			(parsed.Variant == "" || parsed.Variant == string(VariantStandard)) {
+			parsed.Variant = tagVariant
+			switch tagVariant {
+			case string(VariantAntichess):
+				parsed.Castling = 0
+				parsed.RookFrom = [2][2]Square{}
+			case string(VariantChess960):
+				parsed.DeriveChess960Rooks()
+			}
+			parsed.Hash = parsed.ComputeHash()
 		}
 		start = parsed
 	} else {

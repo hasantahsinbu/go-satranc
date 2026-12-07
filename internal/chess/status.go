@@ -36,6 +36,10 @@ func Win(c Color, reason string) Result { return Result{Winner: c, Reason: reaso
 // counted per colour: a K+B against a K+N is live, for example, while two
 // bishops of the same colour square on opposite sides is a dead position.
 func InsufficientMaterial(p *Position) bool {
+	if p.IsAntichess() {
+		// Material is the win condition, not a draw condition.
+		return false
+	}
 	if p.IsAtomic() {
 		return atomicInsufficientMaterial(p)
 	}

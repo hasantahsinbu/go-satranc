@@ -101,7 +101,9 @@ func TestChessEdgeCases(t *testing.T) {
 	})
 
 	t.Run("castling through attacked square rejected", func(t *testing.T) {
-		p, err := FromFEN("5r1k/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+		// The black king is on g8 so the position is legal for strict FEN
+		// validation; f8 still attacks the f1 transit square.
+		p, err := FromFEN("5rk1/8/8/8/8/8/8/R3K2R w KQ - 0 1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +122,9 @@ func TestChessEdgeCases(t *testing.T) {
 	})
 
 	t.Run("cannot castle out of check", func(t *testing.T) {
-		p, err := FromFEN("4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+		// Black's king is not on the a1/h1 rook files, making the FEN legal
+		// while White is still in check from the e8 rook.
+		p, err := FromFEN("4r1k1/8/8/8/8/8/8/R3K2R w KQ - 0 1")
 		if err != nil {
 			t.Fatal(err)
 		}

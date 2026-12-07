@@ -1,9 +1,11 @@
 package server
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"go-satranc/internal/ai"
@@ -20,13 +22,17 @@ const (
 // Keys are stable English identifiers; labels are the exact Turkish names
 // required by the Turkish-first UI.
 var TurkishMotifs = map[string]string{
-	ai.MotifFork:            "Çatal",
-	ai.MotifPin:             "Açmaz",
-	ai.MotifSkewer:          "Şiş",
-	ai.MotifDiscoveredCheck: "Ara şah",
-	ai.MotifSmotheredMate:   "Boğmaca matı",
-	ai.MotifCorridorMate:    "Koridor matı",
-	ai.MotifSacrificialMate: "Fedalı mat",
+	ai.MotifFork:             "Çatal",
+	ai.MotifPin:              "Açmaz",
+	ai.MotifSkewer:           "Şiş",
+	ai.MotifDiscoveredCheck:  "Ara şah",
+	ai.MotifSmotheredMate:    "Boğmaca matı",
+	ai.MotifCorridorMate:     "Koridor matı",
+	ai.MotifSacrificialMate:  "Fedalı mat",
+	ai.MotifBackRank:         "Arka sıra matı",
+	ai.MotifMateInN:          "Mat ağı",
+	ai.MotifDiscoveredAttack: "Açılış saldırısı",
+	ai.MotifTactic:           "Taktik",
 }
 
 type MotifDTO struct {
@@ -36,10 +42,13 @@ type MotifDTO struct {
 }
 
 type TacticsResponse struct {
-	OK      bool        `json:"ok"`
-	Error   string      `json:"error,omitempty"`
-	Motifs  []MotifDTO  `json:"motifs,omitempty"`
-	Puzzles []ai.Puzzle `json:"puzzles,omitempty"`
+	OK        bool         `json:"ok"`
+	Error     string       `json:"error,omitempty"`
+	Source    string       `json:"source,omitempty"`
+	Motifs    []MotifDTO   `json:"motifs,omitempty"`
+	Puzzles   []ai.Puzzle  `json:"puzzles,omitempty"`
+	Meta      []PuzzleMeta `json:"meta,omitempty"`
+	Generated bool         `json:"generated,omitempty"`
 }
 
 // verifiedPuzzles returns only puzzle-bank entries that passed engine
@@ -141,17 +150,24 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, PuzzleProgressResponse{Error: "invalid JSON"})
 		return
 	}
-	puzzle, ok := ai.PuzzleByID(req.PuzzleID)
-	if !ok {
+	puzzle, record, resolveErr := resolvePuzzleRecord(mgr, r, req.PuzzleID)
+	if resolveErr != nil {
+		if errors.Is(resolveErr, errPuzzleForbidden) {
+			writeJSON(w, http.StatusForbidden, PuzzleProgressResponse{Error: resolveErr.Error()})
+			return
+		}
 		writeJSON(w, http.StatusNotFound, PuzzleProgressResponse{Error: "puzzle not found"})
 		return
 	}
-	outcome, err := verifyPuzzleEvent(req.PuzzleID, req.FEN, req.From, req.To, req.Promo)
+	outcome, err := verifyPuzzleEventFor(puzzle, req.FEN, req.From, req.To, req.Promo)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, PuzzleProgressResponse{Error: err.Error()})
 		return
 	}
 	owner := repertoireOwner(r, mgr, req.SessionToken)
+	if record != nil && record.OwnerID != "" {
+		owner = record.OwnerID
+	}
 	progress, found, err := store.GetPuzzleProgress(owner)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, PuzzleProgressResponse{Error: "storage error"})
@@ -209,6 +225,12 @@ func handleTacticsMotifs(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			counts[p.Motif]++
 		}
 	}
+	_, generated := generatedPuzzleRecords(r, mgr)
+	for _, rec := range generated {
+		if rec.Motif != "" {
+			counts[rec.Motif]++
+		}
+	}
 	out := make([]MotifDTO, 0, len(TurkishMotifs))
 	for key, label := range TurkishMotifs {
 		out = append(out, MotifDTO{Key: key, Label: label, Count: counts[key]})
@@ -218,18 +240,62 @@ func handleTacticsMotifs(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 }
 
 func handleTacticsPuzzles(w http.ResponseWriter, r *http.Request, mgr *Manager) {
-	motif := r.URL.Query().Get("motif")
+	motif := strings.TrimSpace(r.URL.Query().Get("motif"))
 	if motif != "" {
 		if _, ok := TurkishMotifs[motif]; !ok {
 			writeJSON(w, http.StatusBadRequest, TacticsResponse{Error: "unknown motif"})
 			return
 		}
 	}
+	source := strings.TrimSpace(r.URL.Query().Get("source"))
+	if source == "" {
+		source = "all"
+	}
+	switch source {
+	case "bank", "generated", "all":
+	default:
+		writeJSON(w, http.StatusBadRequest, TacticsResponse{Error: "invalid source"})
+		return
+	}
+	owner, generated := generatedPuzzleRecords(r, mgr)
+	includeBank := source == "bank" || (source == "all" && owner == "")
+	if source == "all" && owner != "" {
+		includeBank = true
+	}
+	// A generated-only request without an identity falls back to the bank so
+	// offline/guest clients still get a playable list.
+	if source == "generated" && owner == "" {
+		source, includeBank = "bank", true
+	}
 	out := []ai.Puzzle{}
-	for _, p := range verifiedPuzzles() {
-		if motif == "" || p.Motif == motif {
+	meta := []PuzzleMeta{}
+	if includeBank {
+		for _, p := range verifiedPuzzles() {
+			if motif != "" && p.Motif != motif {
+				continue
+			}
 			out = append(out, p)
+			meta = append(meta, PuzzleMeta{ID: p.ID, Source: "bank", Motif: p.Motif, Rating: p.Rating})
 		}
 	}
-	writeJSON(w, http.StatusOK, TacticsResponse{OK: true, Puzzles: out})
+	if source != "bank" && owner != "" {
+		for _, rec := range generated {
+			if motif != "" && rec.Motif != motif {
+				continue
+			}
+			p, ok := puzzleRecordToAI(rec)
+			if !ok {
+				continue
+			}
+			out = append(out, p)
+			meta = append(meta, PuzzleMeta{
+				ID: rec.ID, Generated: true, Source: generatedPuzzleSource, Badge: "generated",
+				GameID: rec.GameID, Title: rec.Title, Motif: rec.Motif, Rating: rec.Rating, Variant: rec.Variant,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, TacticsResponse{
+		OK: true, Source: source, Puzzles: out, Meta: meta,
+		Generated: source != "bank" && owner != "",
+	})
 }

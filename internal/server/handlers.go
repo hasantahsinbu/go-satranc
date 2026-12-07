@@ -247,6 +247,8 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handlePuzzleProgress(w, r, mgr)
 		case r.URL.Path == "/api/study" && r.Method == http.MethodGet:
 			handleStudyList(w, r, mgr)
+		case r.URL.Path == "/api/study/get" && r.Method == http.MethodGet:
+			handleStudyGet(w, r, mgr)
 		case r.URL.Path == "/api/study" && r.Method == http.MethodPost:
 			handleStudySave(w, r, mgr)
 		case r.URL.Path == "/api/study/share" && r.Method == http.MethodPost:
@@ -375,11 +377,15 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 		case r.URL.Path == "/api/custom-puzzle/delete" && r.Method == http.MethodPost:
 			handleCustomPuzzleDelete(w, r, mgr)
 		case r.URL.Path == "/api/puzzles/random" && r.Method == http.MethodGet:
-			handleRandomPuzzle(w, r)
+			handleRandomPuzzle(w, r, mgr)
+		case r.URL.Path == "/api/puzzles/generated" && r.Method == http.MethodGet:
+			handleGeneratedPuzzles(w, r, mgr)
+		case r.URL.Path == "/api/puzzles/generated" && r.Method == http.MethodDelete:
+			handleGeneratedPuzzleDelete(w, r, mgr)
 		case r.URL.Path == "/api/puzzle/move" && r.Method == http.MethodPost:
-			handlePuzzleMove(w, r)
+			handlePuzzleMove(w, r, mgr)
 		case r.URL.Path == "/api/puzzle/hint" && r.Method == http.MethodPost:
-			handlePuzzleHint(w, r)
+			handlePuzzleHint(w, r, mgr)
 		case r.URL.Path == "/api/arenas" && r.Method == http.MethodGet:
 			handleArenaList(w, r, mgr)
 		case r.URL.Path == "/api/arena/create" && r.Method == http.MethodPost:
@@ -449,6 +455,12 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleBerserk(w, r, mgr)
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
 			handleConfig(w, r, mgr)
+		case r.URL.Path == "/api/tv/featured" && r.Method == http.MethodGet:
+			handleTVFeatured(w, r, mgr)
+		case r.URL.Path == "/api/tv/events" && r.Method == http.MethodGet:
+			handleTVEvents(w, r, mgr)
+		case r.URL.Path == "/api/tv/reaction" && r.Method == http.MethodPost:
+			handleTVReaction(w, r, mgr)
 		case r.URL.Path == "/api/metrics" && r.Method == http.MethodGet:
 			handleMetrics(w, r, mgr)
 		case r.URL.Path == "/api/ably-token" && r.Method == http.MethodGet:

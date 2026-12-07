@@ -1,5 +1,5 @@
 let CACHE='go-satranc-legacy';
-let PRECACHE=['/','/favicon.ico','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/lessons','/explorer','/leaderboard','/studio','/articles','/articles/new','/shared.css','/shared.js','/shared-shell.js','/review.js','/openings.js','/charts.js','/sharing.js','/analysis.js','/endgame.js','/account.js','/core/dom.js','/board/render.js','/manifest.json','/sw.js','/puzzles.json'];
+let PRECACHE=['/','/favicon.ico','/analysis','/puzzles','/tournaments','/editor','/archive','/settings','/account','/endgame','/lessons','/explorer','/leaderboard','/studio','/articles','/articles/new','/tv','/tv.html','/coordinates','/coordinates.html','/studies','/studies.html','/shared.css','/shared.js','/shared-shell.js','/review.js','/openings.js','/charts.js','/sharing.js','/analysis.js','/endgame.js','/account.js','/core/dom.js','/core/blindfold.js','/board/render.js','/tv.js','/coordinates.js','/studies.js','/pages/tv.js','/pages/coordinates.js','/pages/studies.js','/manifest.json','/sw.js','/puzzles.json'];
 self.addEventListener('install',e=>{
   e.waitUntil((async()=>{
     let cacheName=CACHE, assets=PRECACHE.slice();

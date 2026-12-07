@@ -10,7 +10,7 @@ const pagesDir = path.join(root, 'web', 'pages');
 const expected = [
   'play', 'analysis', 'puzzles', 'endgame', 'tournaments',
   'editor', 'archive', 'account', 'settings', 'export', 'lessons', 'explorer', 'leaderboard', 'studio', 'articles',
-  'battle', 'simul', 'openings',
+  'battle', 'simul', 'openings', 'tv', 'coordinates', 'studies',
 ];
 
 const initNames = {
@@ -19,6 +19,7 @@ const initNames = {
   archive: 'initArchivePage', account: 'initAccountPage', settings: 'initSettingsPage',
   export: 'initExportPage', lessons: 'initLessonsPage', explorer: 'initExplorerPage', leaderboard: 'initLeaderboardPage', studio: 'initStudioPage', articles: 'initArticlesPage',
   battle: 'initBattlePage', simul: 'initSimulPage', openings: 'initOpeningsPage',
+  tv: 'initTVPage', coordinates: 'initCoordinatesPage', studies: 'initStudiesPage',
 };
 
 const files = fs.readdirSync(pagesDir).filter(f => f.endsWith('.js')).sort();

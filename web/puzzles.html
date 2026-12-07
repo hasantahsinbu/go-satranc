@@ -23,6 +23,32 @@
         </select>
         <button id="puzzleSurvivalBtn" type="button">Hayatta Kalma (3 hak)</button>
       </div>
+      <div class="puzzle-filter-row" role="group" aria-label="Bulmaca kaynağı ve motifi">
+        <label for="puzzleSource">Kaynak
+          <select id="puzzleSource">
+            <option value="all" selected>Tümü</option>
+            <option value="bank">Doğrulanmış banka</option>
+            <option value="generated">Maçtan üretilen</option>
+          </select>
+        </label>
+        <label for="puzzleMotif">Motif
+          <select id="puzzleMotif">
+            <option value="">Tüm motifler</option>
+            <option value="fork">Çatal</option>
+            <option value="pin">Açmaz</option>
+            <option value="skewer">Şiş</option>
+            <option value="discoveredCheck">Ara şah</option>
+            <option value="discoveredAttack">Açılış saldırısı</option>
+            <option value="backRankMate">Arka sıra matı</option>
+            <option value="smotheredMate">Boğmaca matı</option>
+            <option value="corridorMate">Koridor matı</option>
+            <option value="sacrificialMate">Fedalı mat</option>
+            <option value="mateInN">Mat ağı</option>
+            <option value="tactic">Taktik</option>
+          </select>
+        </label>
+        <span id="puzzleSourceBadge" class="source-badge" role="status" aria-live="polite" hidden></span>
+      </div>
       <div class="board-area"><div class="board-wrap">
         <div id="board" class="board"></div><svg id="boardOverlay" viewBox="0 0 8 8" preserveAspectRatio="none"></svg>
       </div></div>

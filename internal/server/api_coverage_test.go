@@ -30,9 +30,11 @@ var apiRouteCases = []apiRouteCase{
 	{"POST /api/rematch", "handleRematch(w, r, mgr)", "TestRematchClearsBerserkFlags"},
 	{"POST /api/abort", "handleAbort(w, r, mgr)", "TestAbortEndpoint"},
 	{"POST /api/claim", "handleClaimDraw(w, r, mgr)", "TestThreefoldIsClaimableFivefoldAutomatic"},
-	{"GET /api/puzzles/random", "handleRandomPuzzle(w, r)", "TestRandomPuzzleEndpointServesVerifiedPuzzle"},
-	{"POST /api/puzzle/move", "handlePuzzleMove(w, r)", "TestPuzzleEndpoints"},
-	{"POST /api/puzzle/hint", "handlePuzzleHint(w, r)", "TestPuzzleEndpoints"},
+	{"GET /api/puzzles/random", "handleRandomPuzzle(w, r, mgr)", "TestRandomPuzzleEndpointServesVerifiedPuzzle"},
+	{"GET /api/puzzles/generated", "handleGeneratedPuzzles(w, r, mgr)", "TestGeneratedPuzzleEndpoints"},
+	{"DELETE /api/puzzles/generated", "handleGeneratedPuzzleDelete(w, r, mgr)", "TestGeneratedPuzzleEndpoints"},
+	{"POST /api/puzzle/move", "handlePuzzleMove(w, r, mgr)", "TestPuzzleEndpoints"},
+	{"POST /api/puzzle/hint", "handlePuzzleHint(w, r, mgr)", "TestPuzzleEndpoints"},
 	{"GET /api/arenas", "handleArenaList(w, r, mgr)", "TestArenasListEndpoint"},
 	{"POST /api/arena/create", "handleArenaCreate(w, r, mgr)", "TestArenaCreateStateAndLeaveEndpoints"},
 	{"POST /api/arena/join", "handleArenaJoin(w, r, mgr)", "TestArenaSeatHTTPRequiresIdentity"},
@@ -101,6 +103,7 @@ var apiRouteCases = []apiRouteCase{
 	{"GET /api/repertoire/review", "handleReviewList(w, r, mgr)", "TestAPIRouteCoverageRequests"},
 	{"GET /api/repertoire/hint", "handleReviewHint(w, r, mgr)", "TestAPIRouteCoverageRequests"},
 	{"GET /api/study", "handleStudyList(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/study/get", "handleStudyGet(w, r, mgr)", "TestStudyGetChapterTreeAndBounds"},
 	{"POST /api/study", "handleStudySave(w, r, mgr)", "TestAPIRouteCoverageRequests"},
 	{"POST /api/study/share", "handleStudyShare(w, r, mgr)", "TestAPIRouteCoverageRequests"},
 	{"GET /api/study/shared", "handleStudyShared(w, r, mgr)", "TestAPIRouteCoverageRequests"},
@@ -108,6 +111,9 @@ var apiRouteCases = []apiRouteCase{
 	{"POST /api/room/premove", "handleRoomPremove(w, r, mgr, false)", "TestAPIRouteCoverageRequests"},
 	{"POST /api/room/premove/cancel", "handleRoomPremove(w, r, mgr, true)", "TestAPIRouteCoverageRequests"},
 	{"POST /api/room/takeback", "handleRoomTakeback(w, r, mgr)", "TestAPIRouteCoverageRequests"},
+	{"GET /api/tv/featured", "handleTVFeatured(w, r, mgr)", "TestTVSelectionAndSnapshotPrivacy"},
+	{"GET /api/tv/events", "handleTVEvents(w, r, mgr)", "TestTVSSEFramesAndReactionIsolation"},
+	{"POST /api/tv/reaction", "handleTVReaction(w, r, mgr)", "TestTVSSEFramesAndReactionIsolation"},
 }
 
 var reTestFunc = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
@@ -134,6 +140,7 @@ func TestAPIRouteCoverageRequests(t *testing.T) {
 		{http.MethodGet, "/api/repertoire/review", ""},
 		{http.MethodGet, "/api/repertoire/hint", ""},
 		{http.MethodGet, "/api/study", ""},
+		{http.MethodGet, "/api/study/get?id=x", ""},
 		{http.MethodPost, "/api/study", `{}`},
 		{http.MethodPost, "/api/study/share", `{}`},
 		{http.MethodGet, "/api/study/shared", ""},
@@ -141,6 +148,10 @@ func TestAPIRouteCoverageRequests(t *testing.T) {
 		{http.MethodPost, "/api/room/premove", `{}`},
 		{http.MethodPost, "/api/room/premove/cancel", `{}`},
 		{http.MethodPost, "/api/room/takeback", `{}`},
+		{http.MethodGet, "/api/tv/featured", ""},
+		{http.MethodGet, "/api/puzzles/generated", ""},
+		{http.MethodDelete, "/api/puzzles/generated?id=x", ""},
+		{http.MethodPost, "/api/tv/reaction", `{}`},
 	}
 	for _, tc := range requests {
 		var rec *httptest.ResponseRecorder

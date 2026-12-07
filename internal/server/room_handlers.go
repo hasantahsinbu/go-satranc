@@ -15,11 +15,17 @@ import (
 )
 
 func handleConfig(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	book := ai.OpeningBookInfo()
 	writeJSON(w, http.StatusOK, ConfigResponse{
 		TransportMode:     mgr.Mode(),
 		AblyKeyConfigured: mgr.AblyKeyConfigured(),
 		Registered:        AuthenticatedUserID(mgr, r, "") != "",
 		Threads:           ai.ConfiguredSearchWorkers(ai.Level{}),
+		BookSource:        book.Source,
+		BookEntries:       book.Entries,
+		OwnBook:           book.Enabled,
+		Variants:          append([]string(nil), ratedVariants...),
+		TVEnabled:         mgr.TV() != nil,
 	})
 }
 

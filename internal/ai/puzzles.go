@@ -3,6 +3,7 @@ package ai
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,11 @@ const (
 	MotifSmotheredMate   = "smotheredMate"
 	MotifCorridorMate    = "corridorMate"
 	MotifSacrificialMate = "sacrificialMate"
+	// Motifs produced by the automatic game-review puzzle generator.
+	MotifBackRank         = "backRankMate"
+	MotifDiscoveredAttack = "discoveredAttack"
+	MotifMateInN          = "mateInN"
+	MotifTactic           = "tactic"
 )
 
 type Puzzle struct {
@@ -33,9 +39,27 @@ type Puzzle struct {
 	Rating   int      `json:"rating"`
 	Solution []string `json:"solution"`
 	States   []string `json:"states"`
+	// Variant is additive: empty means standard chess.
+	Variant string `json:"variant,omitempty"`
 }
 
 func puzzleMove(pos *chess.Position, uci string) (chess.Move, bool) {
+	if at := strings.IndexByte(uci, '@'); at > 0 {
+		if len(uci) != at+3 {
+			return chess.Move{}, false
+		}
+		piece := chess.PieceFromLetter(uci[:at])
+		to := chess.ParseSquare(uci[at+1:])
+		if piece == chess.Empty || piece == chess.King || !to.Valid() {
+			return chess.Move{}, false
+		}
+		for _, m := range chess.GenerateLegalMoves(pos) {
+			if m.IsDrop() && m.To == to && m.Promo == piece {
+				return m, true
+			}
+		}
+		return chess.Move{}, false
+	}
 	if len(uci) < 4 {
 		return chess.Move{}, false
 	}
@@ -54,6 +78,8 @@ func puzzleMove(pos *chess.Position, uci string) (chess.Move, bool) {
 			promo = chess.Bishop
 		case 'n':
 			promo = chess.Knight
+		case 'k':
+			promo = chess.King // Antichess promotion
 		}
 	}
 	for _, m := range chess.GenerateLegalMoves(pos) {
@@ -231,7 +257,8 @@ func VerifyPuzzleSolution(p Puzzle) error {
 		}
 		chess.MakeMove(&pos, mv)
 	}
-	if p.Theme == "mateIn1" || p.Theme == "backRankMate" || p.Theme == "queenMate" {
+	if !pos.IsAntichess() &&
+		(p.Theme == "mateIn1" || p.Theme == "backRankMate" || p.Theme == "queenMate") {
 		if !chess.InCheck(&pos) || !pos.NoLegalMoves() {
 			return fmt.Errorf("%s: solution is not checkmate", p.ID)
 		}

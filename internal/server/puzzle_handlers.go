@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"math/rand"
 	"net/http"
 	"strings"
@@ -8,7 +9,34 @@ import (
 	"go-satranc/internal/ai"
 )
 
-func handleRandomPuzzle(w http.ResponseWriter, r *http.Request) {
+func handleRandomPuzzle(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	if id := strings.TrimSpace(r.URL.Query().Get("id")); id != "" {
+		problem, _, err := resolvePuzzleRecord(mgr, r, id)
+		if err != nil {
+			status := http.StatusNotFound
+			if errors.Is(err, errPuzzleForbidden) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, status, PuzzleRandomResponse{Error: err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, PuzzleRandomResponse{OK: true, Puzzle: &problem})
+		return
+	}
+	if source := strings.TrimSpace(r.URL.Query().Get("source")); source == "generated" {
+		_, records := generatedPuzzleRecords(r, mgr)
+		playable := make([]ai.Puzzle, 0, len(records))
+		for _, rec := range records {
+			if p, ok := puzzleRecordToAI(rec); ok {
+				playable = append(playable, p)
+			}
+		}
+		if len(playable) > 0 {
+			p := playable[rand.Intn(len(playable))]
+			writeJSON(w, http.StatusOK, PuzzleRandomResponse{OK: true, Puzzle: &p})
+			return
+		}
+	}
 	verified := make([]ai.Puzzle, 0, len(ai.Puzzles))
 	for _, p := range ai.Puzzles {
 		if _, ok := ai.PuzzleByID(p.ID); ok {
@@ -23,15 +51,19 @@ func handleRandomPuzzle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, PuzzleRandomResponse{OK: true, Puzzle: &p})
 }
 
-func handlePuzzleMove(w http.ResponseWriter, r *http.Request) {
+func handlePuzzleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req PuzzleMoveRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, PuzzleMoveResponse{Error: "invalid JSON"})
 		return
 	}
-	problem, ok := ai.PuzzleByID(req.ID)
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, PuzzleMoveResponse{Error: "unknown puzzle"})
+	problem, _, resolveErr := resolvePuzzleRecord(mgr, r, req.ID)
+	if resolveErr != nil {
+		status := http.StatusBadRequest
+		if errors.Is(resolveErr, errPuzzleForbidden) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, PuzzleMoveResponse{Error: resolveErr.Error()})
 		return
 	}
 	ply, err := ai.PuzzlePly(problem, strings.TrimSpace(req.FEN))
@@ -69,15 +101,19 @@ func handlePuzzleMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func handlePuzzleHint(w http.ResponseWriter, r *http.Request) {
+func handlePuzzleHint(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req PuzzleMoveRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, PuzzleMoveResponse{Error: "invalid JSON"})
 		return
 	}
-	problem, ok := ai.PuzzleByID(req.ID)
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, PuzzleMoveResponse{Error: "unknown puzzle"})
+	problem, _, resolveErr := resolvePuzzleRecord(mgr, r, req.ID)
+	if resolveErr != nil {
+		status := http.StatusBadRequest
+		if errors.Is(resolveErr, errPuzzleForbidden) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, PuzzleMoveResponse{Error: resolveErr.Error()})
 		return
 	}
 	ply, err := ai.PuzzlePly(problem, strings.TrimSpace(req.FEN))

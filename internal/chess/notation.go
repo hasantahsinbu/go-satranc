@@ -11,13 +11,15 @@ import (
 func MoveToSAN(p *Position, m Move) string {
 	if m.Flags.Has(FlagDrop) {
 		san := PieceLetter(m.Promo) + "@" + squareName(m.To)
-		tmp := p.Clone()
-		MakeMove(&tmp, m)
-		if InCheck(&tmp) {
-			if tmp.NoLegalMoves() {
-				san += "#"
-			} else {
-				san += "+"
+		if !p.IsAntichess() {
+			tmp := p.Clone()
+			MakeMove(&tmp, m)
+			if InCheck(&tmp) {
+				if tmp.NoLegalMoves() {
+					san += "#"
+				} else {
+					san += "+"
+				}
 			}
 		}
 		return san
@@ -77,13 +79,15 @@ func MoveToSAN(p *Position, m Move) string {
 		}
 	}
 
-	tmp := p.Clone()
-	MakeMove(&tmp, m)
-	if InCheck(&tmp) {
-		if tmp.NoLegalMoves() {
-			san += "#"
-		} else {
-			san += "+"
+	if !p.IsAntichess() {
+		tmp := p.Clone()
+		MakeMove(&tmp, m)
+		if InCheck(&tmp) {
+			if tmp.NoLegalMoves() {
+				san += "#"
+			} else {
+				san += "+"
+			}
 		}
 	}
 	return san
@@ -101,7 +105,7 @@ type PGNInfo struct {
 	Moves       []string
 	StartMove   int
 	StartBlack  bool
-	Variant     string // non-empty for chess960 / threecheck
+	Variant     string // non-empty for any non-standard variant
 	FEN         string // starting FEN (Shredder-FEN for chess960)
 	ECO         string // opening code
 	Opening     string
@@ -112,7 +116,80 @@ type PGNInfo struct {
 	Annotations map[string]PGNAnnotation `json:"annotations,omitempty"`
 }
 
-// ExportPGN renders a seven-tag PGN with wrapped movetext.
+// pgnDropPiece extracts the dropped piece type from a Crazyhouse SAN token.
+func pgnDropPiece(san string) (Piece, bool) {
+	s := normalizeSAN(san)
+	if len(s) < 3 || s[1] != '@' {
+		return Empty, false
+	}
+	t := PieceFromLetter(s[:1])
+	if t == Empty || t == King {
+		return Empty, false
+	}
+	return t, true
+}
+
+// inferPGNStartFEN reconstructs the initial FEN for a library-only export.
+// The server always supplies the authoritative FEN, but a bare ExportPGN call
+// must still produce a replayable file: variant state (pockets, no castling,
+// Chess960 placement) cannot be inferred from the Variant tag alone.
+func inferPGNStartFEN(variant string, moves []string, startBlack bool, startMove int) string {
+	canonical := canonicalPGNVariant(variant)
+	if canonical == "" {
+		return ""
+	}
+	if canonical == string(VariantStandard) && !startBlack {
+		return ""
+	}
+	var p Position
+	switch canonical {
+	case string(VariantAtomic):
+		p = NewAtomicGame()
+	case string(VariantCrazyhouse):
+		p = NewCrazyhouseGame()
+	case string(VariantThreeCheck):
+		p = NewThreeCheckGame()
+	case string(VariantKOTH):
+		p = NewKOTHGame()
+	case string(VariantAntichess):
+		p = NewAntichessGame()
+	case string(VariantChess960):
+		// SP 518 is the orthodox arrangement and the only sensible default
+		// when no explicit FEN was supplied.
+		p = Chess960StartPosition(518)
+	default:
+		p = NewGame()
+	}
+	if canonical == string(VariantCrazyhouse) {
+		// A bare export that starts with (or contains) drops must seed those
+		// pocket pieces; otherwise the movetext cannot be replayed. The server
+		// path never relies on this fallback because it passes the real FEN.
+		for i, san := range moves {
+			t, ok := pgnDropPiece(san)
+			if !ok {
+				continue
+			}
+			white := (i%2 == 0) != startBlack
+			color := Black
+			if white {
+				color = White
+			}
+			p.AddPocket(color, t, 1)
+		}
+	}
+	if startBlack {
+		p.STM = Black
+	}
+	if startMove > 0 {
+		p.Fullmove = startMove
+	}
+	p.Hash = p.ComputeHash()
+	return p.FEN()
+}
+
+// ExportPGN renders a seven-tag PGN with wrapped movetext. For non-standard
+// variants it infers and records the starting position even when the caller
+// did not supply FEN, so Crazyhouse pockets and variant markers survive.
 func ExportPGN(info PGNInfo) string {
 	var b strings.Builder
 	write := func(k, v string) {
@@ -151,8 +228,13 @@ func ExportPGN(info PGNInfo) string {
 	if info.Variant != "" && info.Variant != string(VariantStandard) {
 		write("Variant", info.Variant)
 	}
-	if info.FEN != "" {
-		write("FEN", info.FEN)
+	fen := info.FEN
+	if strings.TrimSpace(fen) == "" {
+		fen = inferPGNStartFEN(info.Variant, info.Moves, info.StartBlack, info.StartMove)
+	}
+	if fen != "" {
+		write("SetUp", "1")
+		write("FEN", fen)
 	}
 	if info.TimeControl != "" {
 		write("TimeControl", info.TimeControl)

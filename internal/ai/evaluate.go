@@ -652,9 +652,72 @@ func personaEvaluationAdjustment(p *chess.Position, cfg Profile) int {
 	return whiteAdjustment
 }
 
+// antichessPieceValue values pieces for material shedding. A king is a
+// capturable piece here, not a royal worth the usual pseudo-infinite score.
+func antichessPieceValue(pc chess.Piece) int {
+	switch pieceTypeOf(pc) {
+	case chess.Pawn:
+		return 100
+	case chess.Knight:
+		return 300
+	case chess.Bishop:
+		return 320
+	case chess.Rook:
+		return 500
+	case chess.Queen:
+		return 900
+	case chess.King:
+		return 1000
+	}
+	return 0
+}
+
+// antichessEval scores from the side-to-move perspective. In Antichess your
+// own material is a liability and the opponent's material is the objective,
+// so the main term is (opponentMaterial - ownMaterial). A small mobility term
+// rewards forcing positions without deliberately steering into a stalemate
+// loss; the terminal no-move win is scored by the search, not here.
+func antichessEval(p *chess.Position) int {
+	var material [2]int
+	var pieces [2]int
+	for sq := chess.Square(0); sq < 128; sq++ {
+		if sq&0x88 != 0 || p.Board[sq] == chess.Empty {
+			continue
+		}
+		pc := p.Board[sq]
+		ci := colorIndex(pieceColorOf(pc))
+		material[ci] += antichessPieceValue(pc)
+		pieces[ci]++
+	}
+	own, opp := colorIndex(p.STM), colorIndex(p.STM.Opponent())
+	score := (material[opp] - material[own]) * 8 / 5
+	// Mobility is a cautious secondary signal: having very few legal moves is
+	// often good (it forces the opponent), but it must never dominate material.
+	moves := len(chess.GenerateLegalMoves(p))
+	if moves == 0 {
+		score += 15000
+	} else if moves < 8 {
+		score += (8 - moves) * 4
+	}
+	if pieces[own] == 1 && pieces[opp] > 1 {
+		// With a single piece left, every loss is terminal; do not chase a
+		// pseudo-win by voluntarily reducing material.
+		score -= 200
+	}
+	if score > 19000 {
+		score = 19000
+	} else if score < -19000 {
+		score = -19000
+	}
+	return score
+}
+
 // evaluateForSearch is the leaf evaluation used by the search. It folds in
 // variant-specific terms so profiles and callers share the same scoring.
 func evaluateForSearch(p *chess.Position, cfg Profile) int {
+	if p.IsAntichess() {
+		return antichessEval(p)
+	}
 	if p.IsThreeCheck() {
 		score := evaluateWithVariant(p, true, string(chess.VariantThreeCheck))
 		if cfg.Weights.TempoBonus != 0 {

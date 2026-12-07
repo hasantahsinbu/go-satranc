@@ -44,6 +44,7 @@ type OpeningsLookupResponse struct {
 	Black         int                         `json:"black"`
 	Rates         OpeningRates                `json:"rates"`
 	Continuations []OpeningLookupContinuation `json:"continuations"`
+	Book          *BookInfoDTO                `json:"book,omitempty"`
 }
 
 func openingRates(games, white, draw, black int) OpeningRates {
@@ -77,7 +78,10 @@ func handleOpeningsLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pos.Variant != "" && pos.Variant != string(chess.VariantStandard) {
-		writeJSON(w, http.StatusUnprocessableEntity, OpeningsLookupResponse{Status: "unsupported_variant", Error: "ECO reference supports standard chess only"})
+		writeJSON(w, http.StatusUnprocessableEntity, OpeningsLookupResponse{
+			Status: "unsupported_variant", Error: "ECO reference supports standard chess only",
+			Book: &BookInfoDTO{Source: "none", Found: false, Reason: "polyglot book supports standard chess only"},
+		})
 		return
 	}
 	ref := ai.OpeningLookup(fen)
@@ -97,5 +101,6 @@ func handleOpeningsLookup(w http.ResponseWriter, r *http.Request) {
 			Rates: openingRates(move.Games, move.White, move.Draw, move.Black), ECOCode: move.Code, Name: move.Name,
 		})
 	}
+	response.Book = bookInfoFor(&pos)
 	writeJSON(w, http.StatusOK, response)
 }

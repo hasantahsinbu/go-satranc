@@ -62,6 +62,9 @@
     <div class="theme-sec">
       <h3>Klavye ve mobil</h3>
       <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
+        <input type="checkbox" id="blindfoldToggle" style="width:auto"> Körle oyna (taşlar gizlenir, varsayılan)
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
         <input type="checkbox" id="keyboardEntryToggle" style="width:auto"> Cebirsel hamle girişi (Ş, V, K, F, A / UCI)
       </label>
       <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
@@ -95,6 +98,7 @@
 <script defer src="/core/events.js"></script>
 <script defer src="/core/notifier.js"></script>
 <script defer src="/core/timers.js"></script>
+<script defer src="/core/blindfold.js"></script>
 <script defer src="/board/render.js"></script>
 <script defer src="/shared.js"></script>
 <script defer src="/pages/settings.js"></script>

@@ -296,11 +296,15 @@ func handleGameReview(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusOK, GameReviewResponse{OK: true, Status: "pending", GameID: id, Revision: revision})
 		return
 	}
-	job := mgr.startReview(data, revision)
+	job := mgr.startReview(data, revision, identity)
 	writeJSON(w, http.StatusAccepted, reviewResponseFromJob(id, job))
 }
 
-func (m *Manager) startReview(data reviewGameData, revision string) *reviewJob {
+func (m *Manager) startReview(data reviewGameData, revision string, reviewers ...string) *reviewJob {
+	owner := data.ownerID
+	if len(reviewers) > 0 && reviewers[0] != "" {
+		owner = reviewers[0]
+	}
 	m.reviewsMu.Lock()
 	if existing := m.reviews[revision]; existing != nil && existing.status != "failed" {
 		m.reviewsMu.Unlock()
@@ -315,30 +319,66 @@ func (m *Manager) startReview(data reviewGameData, revision string) *reviewJob {
 		defer m.reviewsWG.Done()
 		defer close(job.done)
 		review, err := generateGameReview(ctx, data, revision)
-		m.reviewsMu.Lock()
-		defer m.reviewsMu.Unlock()
 		if err != nil {
+			m.reviewsMu.Lock()
 			job.status = "failed"
 			job.err = err.Error()
+			m.reviewsMu.Unlock()
 			return
 		}
 		if m.store != nil {
 			payload, marshalErr := json.Marshal(review)
 			if marshalErr != nil {
+				m.reviewsMu.Lock()
 				job.status, job.err = "failed", "could not encode review"
+				m.reviewsMu.Unlock()
 				return
 			}
 			if persistErr := m.store.AppendGameEvent(storage.GameEvent{
 				GameID: data.id, Type: "review.complete", Payload: string(payload), CreatedAt: time.Now().UTC(),
 			}); persistErr != nil {
+				m.reviewsMu.Lock()
 				job.status, job.err = "failed", "could not persist review"
+				m.reviewsMu.Unlock()
 				return
 			}
 		}
+		m.reviewsMu.Lock()
 		job.status = "complete"
 		job.review = review
+		m.reviewsMu.Unlock()
+		// Puzzle generation starts strictly after review.complete is durable,
+		// and is tracked by the same wait group so shutdown joins it.
+		m.startPuzzleGeneration(ctx, data, review, owner)
 	}()
 	return job
+}
+
+// startPuzzleGeneration queues the bounded post-review generator. At most two
+// generators run concurrently; cancellation and WaitGroup joining are shared
+// with the review workers so shutdown never leaves a writer after store close.
+func (m *Manager) startPuzzleGeneration(ctx context.Context, data reviewGameData, review *GameReview, owner string) {
+	if m == nil || m.Store() == nil || owner == "" || review == nil {
+		return
+	}
+	if m.generatedSlots == nil {
+		return
+	}
+	m.reviewsWG.Add(1)
+	go func() {
+		defer m.reviewsWG.Done()
+		select {
+		case m.generatedSlots <- struct{}{}:
+			defer func() { <-m.generatedSlots }()
+		case <-ctx.Done():
+			return
+		}
+		records := detectGeneratedPuzzles(ctx, data, review, owner)
+		if ctx.Err() != nil || len(records) == 0 {
+			return
+		}
+		persistGeneratedPuzzles(ctx, m, owner, records)
+	}()
 }
 
 var gameReviewSearch = func(pos chess.Position, cfg ai.Level, deadline time.Time, cancel <-chan struct{}) (ai.Evaluation, ai.SearchResult) {

@@ -231,6 +231,10 @@ func verifyPuzzleEvent(puzzleID, fen, from, to, promo string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown puzzle")
 	}
+	return verifyPuzzleEventFor(problem, fen, from, to, promo)
+}
+
+func verifyPuzzleEventFor(problem ai.Puzzle, fen, from, to, promo string) (string, error) {
 	fen = strings.TrimSpace(fen)
 	ply, err := ai.PuzzlePly(problem, fen)
 	if err != nil || ply >= len(problem.Solution) {

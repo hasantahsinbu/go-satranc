@@ -69,7 +69,7 @@ func (m *SimulManager) Create(hostName string, boards int, variant string, base,
 	if strings.TrimSpace(hostName) == "" {
 		hostName = "Exhibitor"
 	}
-	if variant == "" {
+	if variant == "" || !chess.IsVariantValid(variant) {
 		variant = string(chess.VariantStandard)
 	}
 	id := randomToken(12)

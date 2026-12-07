@@ -61,8 +61,8 @@ func TestPieceActivityFeatures(t *testing.T) {
 		t.Fatalf("bishop pair not rewarded: pair=%d single=%d", pmg, smg)
 	}
 
-	open := mustPosition(t, "4k3/8/8/8/8/8/8/4R2K w - - 0 1")
-	closed := mustPosition(t, "4k3/8/8/8/8/8/4P3/4R2K w - - 0 1")
+	open := mustPosition(t, "k7/8/8/8/8/8/8/4R2K w - - 0 1")
+	closed := mustPosition(t, "k7/8/8/8/8/8/4P3/4R2K w - - 0 1")
 	omg, _ := pieceActivity(&open, chess.White, true)
 	cmg, _ := pieceActivity(&closed, chess.White, true)
 	if omg <= cmg {

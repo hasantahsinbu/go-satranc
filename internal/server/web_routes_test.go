@@ -16,9 +16,11 @@ func TestWebRouterServesAllPagesAndAssets(t *testing.T) {
 		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive", "/settings", "/endgame", "/account",
 		"/index.html", "/analysis.html", "/puzzles.html", "/tournaments.html",
 		"/editor.html", "/archive.html", "/settings.html", "/endgame.html", "/account.html",
+		"/tv", "/tv.html", "/coordinates", "/coordinates.html", "/studies", "/studies.html",
 		"/shared.css", "/shared.js", "/analysis.js", "/endgame.js",
-		"/account.js", "/core/dom.js", "/core/api.js", "/core/timers.js",
+		"/account.js", "/core/dom.js", "/core/api.js", "/core/timers.js", "/core/blindfold.js",
 		"/board/render.js", "/pages/analysis.js", "/pages/endgame.js", "/pages/puzzles.js", "/pages/account.js",
+		"/pages/tv.js", "/pages/coordinates.js", "/pages/studies.js", "/tv.js", "/coordinates.js", "/studies.js",
 	}
 	for _, route := range routes {
 		rec := httptest.NewRecorder()
@@ -98,13 +100,18 @@ func TestEndgamePageLoadsSharedBoardAssets(t *testing.T) {
 	if len(got) < len(shared) {
 		t.Fatalf("endgame loads %d scripts, want at least %d shared scripts", len(got), len(shared))
 	}
-	for i := range shared {
-		// The Analysis-only opening explorer is not required by Endgame.
-		if shared[i] == "/openings.js" {
+	have := make(map[string]bool, len(got))
+	for _, src := range got {
+		have[src] = true
+	}
+	for _, src := range shared {
+		// Optional shared controllers may be omitted by a page that has no use
+		// for them, but every core board asset must still be present.
+		if src == "/openings.js" || src == "/core/blindfold.js" {
 			continue
 		}
-		if got[i] != shared[i] {
-			t.Fatalf("script %d = %q, want %q", i, got[i], shared[i])
+		if !have[src] {
+			t.Fatalf("endgame is missing shared script %q", src)
 		}
 	}
 	css := read("shared.css")

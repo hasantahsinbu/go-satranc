@@ -22,6 +22,7 @@
     const targets=selected?legal.filter(m=>m.from===selected).map(m=>m.to):[];
     try{GSBoard.renderSquares(host,flat,{orientation:orientation(),selected:selected,targets:targets,lastMove:null},GS.makePieceEl);}catch(e){}
     if(window.GSBoard.drawArrows)GSBoard.drawArrows($("drillOverlay"),[],orientation());
+    if(window.GSOpenings&&window.GSOpenings.lookup) window.GSOpenings.lookup(fen);
   }
   function showDrill(d){
     drill=d; fen=d.startFen||"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";

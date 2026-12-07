@@ -335,7 +335,14 @@ func analysisPositionResult(pos *chess.Position) (status, result, reason string)
 	if winner := chess.ThreeCheckResult(pos); winner != 0 {
 		return win(winner, "three checks")
 	}
-	if pos.NoLegalMoves() {
+	if pos.IsAntichess() {
+		if winner := chess.AntichessWinner(pos); winner != 0 {
+			return win(winner, "antichess material")
+		}
+		if pos.NoLegalMoves() {
+			return win(pos.STM, "antichess stalemate")
+		}
+	} else if pos.NoLegalMoves() {
 		if chess.InCheck(pos) {
 			return win(pos.STM.Opponent(), "checkmate")
 		}
@@ -356,6 +363,7 @@ func fillAnalysisMoveMetadata(resp *AnalysisMoveResponse, pos *chess.Position) {
 	resp.Turn = colorName(pos.STM)
 	resp.InCheck = chess.InCheck(pos)
 	resp.Status, resp.Result, resp.ResultReason = analysisPositionResult(pos)
+	resp.Book = bookInfoFor(pos)
 	if resp.Variant == string(chess.VariantStandard) {
 		if opening, ok := ai.LookupOpening(resp.FEN); ok {
 			resp.EcoCode, resp.OpeningName = opening.Code, opening.Name
@@ -384,6 +392,8 @@ func handleAnalysisMove(w http.ResponseWriter, r *http.Request) {
 		pos = chess.Chess960StartPosition(518)
 	case string(chess.VariantCrazyhouse):
 		pos = chess.NewCrazyhouseGame()
+	case string(chess.VariantAntichess):
+		pos = chess.NewAntichessGame()
 	}
 	if fen != "" {
 		p, err := chess.FromFEN(fen)
@@ -473,6 +483,8 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 			pos = chess.Chess960StartPosition(518)
 		case string(chess.VariantCrazyhouse):
 			pos = chess.NewCrazyhouseGame()
+		case string(chess.VariantAntichess):
+			pos = chess.NewAntichessGame()
 		default:
 			pos = chess.NewGame()
 		}
@@ -499,7 +511,7 @@ func handleAnalyzePosition(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, AnalyzePositionResponse{
 		OK: true, EvalCp: result.EvalCp, MateIn: result.MateIn, Depth: result.CompletedDepth, Lines: result.Lines,
-		Tablebase: analysisTablebase(&pos),
+		Tablebase: analysisTablebase(&pos), Book: bookInfoFor(&pos),
 	})
 }
 
@@ -578,6 +590,10 @@ func analyzeGame(r *http.Request, req AnalyzeRequest) (AnalyzeResponse, int) {
 		start = chess.NewThreeCheckGame()
 	case string(chess.VariantChess960):
 		start = chess.Chess960StartPosition(518)
+	case string(chess.VariantCrazyhouse):
+		start = chess.NewCrazyhouseGame()
+	case string(chess.VariantAntichess):
+		start = chess.NewAntichessGame()
 	}
 	if fen != "" {
 		p, err := chess.FromFEN(fen)

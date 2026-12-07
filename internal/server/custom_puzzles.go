@@ -151,7 +151,7 @@ func handleCustomPuzzleCreate(w http.ResponseWriter, r *http.Request, mgr *Manag
 	record := storage.CustomPuzzle{
 		ID: "cp-" + puzzleCodeID(canonical), OwnerID: owner, FEN: fen,
 		Solution: strings.Join(solution, ","), Canonical: canonical,
-		Public: req.Public, CreatedAt: time.Now().UTC(),
+		Public: req.Public, CreatedAt: time.Now().UTC(), Source: "manual",
 	}
 	if err := mgr.Store().PutCustomPuzzle(record); err != nil {
 		writeJSON(w, http.StatusInternalServerError, customPuzzleResponse{Error: err.Error()})

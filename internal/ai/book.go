@@ -14,7 +14,26 @@ type bookLine struct {
 	weight int
 }
 
-var bookLines = []bookLine{
+// DefaultBookLines is the deterministic opening theory used by both the
+// embedded Polyglot generator and the legacy line book.
+func DefaultBookLines() []OpeningLine {
+	out := make([]OpeningLine, len(defaultOpeningLines))
+	for i := range defaultOpeningLines {
+		out[i] = OpeningLine{
+			Moves:  append([]string(nil), defaultOpeningLines[i].Moves...),
+			Weight: defaultOpeningLines[i].Weight,
+		}
+	}
+	return out
+}
+
+// OpeningLine is one weighted UCI line used to build the default book.
+type OpeningLine struct {
+	Moves  []string
+	Weight int
+}
+
+var defaultOpeningLines = []OpeningLine{
 	// Sicilian, Najdorf.
 	{[]string{"e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"}, 4},
 	// Sicilian, Dragon.
@@ -35,7 +54,31 @@ var bookLines = []bookLine{
 	{[]string{"d2d4", "d7d5", "c2c4", "d5c4", "g1f3", "g8f6", "e2e3", "e7e6", "f1c4", "c7c5"}, 2},
 	// Slav Defence.
 	{[]string{"d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "d5c4"}, 2},
+	// English, four knights.
+	{[]string{"c2c4", "e7e5", "g1f3", "b8c6", "b1c3", "g8f6", "d2d4", "e5d4", "f3d4", "f8b4"}, 3},
+	// Reti / Queen's Gambit transposition.
+	{[]string{"g1f3", "d7d5", "d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8e7", "c1g5", "e8g8"}, 3},
+	// London System.
+	{[]string{"d2d4", "d7d5", "g1f3", "g8f6", "c1f4", "c7c5", "e2e3", "b8c6", "c2c3", "e7e6"}, 2},
+	// Queen's Gambit, classical development.
+	{[]string{"c2c4", "e7e6", "b1c3", "d7d5", "d2d4", "g8f6", "c1g5", "f8e7", "e2e3", "e8g8"}, 3},
+	// Scotch Game.
+	{[]string{"e2e4", "e7e5", "g1f3", "b8c6", "d2d4", "e5d4", "f3d4", "g8f6", "b1c3", "f8b4"}, 3},
+	// Sicilian, closed.
+	{[]string{"e2e4", "c7c5", "g1f3", "b8c6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "e7e5"}, 2},
 }
+
+// bookLines mirrors DefaultBookLines in the legacy struct shape. Keeping one
+// source of truth means the embedded Polyglot book and the line fallback can
+// never drift apart.
+var bookLines = func() []bookLine {
+	lines := DefaultBookLines()
+	out := make([]bookLine, len(lines))
+	for i, line := range lines {
+		out[i] = bookLine{moves: line.Moves, weight: line.Weight}
+	}
+	return out
+}()
 
 type bookChoice struct {
 	move   chess.Move
@@ -132,6 +175,14 @@ func BookMove(p chess.Position) (chess.Move, bool) { return BookMoveWithHistory(
 func BookMoveWithHistory(p chess.Position, history map[uint64]int) (chess.Move, bool) {
 	if p.Variant != "" && p.Variant != string(chess.VariantStandard) {
 		return chess.Move{}, false
+	}
+	if !BookEnabled() {
+		return chess.Move{}, false
+	}
+	// Prefer the (embedded or external) Polyglot book; fall back to the legacy
+	// line/ECO data when the position is not covered.
+	if move, ok := polyglotBookMove(p, history); ok {
+		return move, true
 	}
 	choices := book[p.Hash]
 	if len(choices) == 0 {

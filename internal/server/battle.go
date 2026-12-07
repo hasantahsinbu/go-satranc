@@ -139,7 +139,7 @@ func (m *BattleManager) Create(variant string, duration int) (id string, hostTok
 	if duration <= 0 || duration > 600 {
 		duration = BattleDefaultDuration
 	}
-	if variant == "" {
+	if variant == "" || !chess.IsVariantValid(variant) {
 		variant = string(chess.VariantStandard)
 	}
 	id = randomToken(12)

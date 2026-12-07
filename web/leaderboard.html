@@ -17,14 +17,14 @@
     <label for="leaderboardVariant">Varyant</label>
     <select id="leaderboardVariant">
       <option value="standard">Standart</option><option value="chess960">Chess960</option>
-      <option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option>
+      <option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option><option value="antichess">Antichess (Yemece)</option>
     </select>
     <table id="leaderboardTable"><thead><tr><th>#</th><th>Oyuncu</th><th>Derece</th><th>Sapma</th><th>Durum</th></tr></thead><tbody></tbody></table>
     <section id="progressCharts" class="panel charts-panel" aria-labelledby="progressTitle">
       <h2 id="progressTitle">Derece ve Performans</h2>
       <div id="progressStatus" class="muted" role="status" aria-live="polite">Grafikler yükleniyor…</div>
       <label for="progressVariant">Derece grafiği varyantı</label>
-      <select id="progressVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomic</option></select>
+      <select id="progressVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomic</option><option value="antichess">Antichess (Yemece)</option></select>
       <h3>Derece gelişimi</h3><svg id="ratingChart" class="progress-chart" role="img" aria-label="Derece gelişim grafiği"></svg><div id="ratingChartTable" class="chart-table"></div>
       <h3>Galibiyet / Beraberlik / Yenilgi</h3><svg id="wdlChart" class="progress-chart" role="img" aria-label="Galibiyet beraberlik yenilgi dağılımı"></svg><div id="wdlChartTable" class="chart-table"></div>
       <h3>Varyant bazında kazanma oranı</h3><svg id="variantChart" class="progress-chart" role="img" aria-label="Varyant kazanma oranları"></svg><div id="variantChartTable" class="chart-table"></div>
