@@ -172,6 +172,14 @@ func apiCredential(r *http.Request) string {
 func apiRateStrict(path string) bool {
 	switch {
 	case strings.HasPrefix(path, "/api/backup/"),
+		strings.HasPrefix(path, "/api/variant/"),
+		strings.HasPrefix(path, "/api/variant-game/"),
+		strings.HasPrefix(path, "/api/scanner/"),
+		strings.HasPrefix(path, "/api/tablebase/"),
+		strings.HasPrefix(path, "/api/leagues/"),
+		strings.HasPrefix(path, "/api/quests/"),
+		strings.HasPrefix(path, "/api/puzzle-studio/"),
+		strings.HasPrefix(path, "/api/cluster/"),
 		strings.HasPrefix(path, "/api/analyze"),
 		strings.HasPrefix(path, "/api/auth/"),
 		path == "/api/eval",

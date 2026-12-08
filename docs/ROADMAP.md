@@ -3106,3 +3106,13 @@ Gates: `make ci` (including the new `js-smoke` and `v3-gates` targets),
 `internal/{chess,server}`, and `scripts/backup_verify.sh verify-json`.
 The annotated version tags remain planned, not created; no remote push was
 made and device-only checks are recorded as UNVERIFIED in `docs/A11Y_CHECKLIST.md`.
+
+## Phase 10 status
+
+Shipped: TB5 package/format/probe/CLI scaffolding, custom/fairy variant engine
+and builder, framed search cluster, LAN discovery, deterministic Turkish coach
+and printable report, scanner/voice, leagues/quests/puzzle studio, and the
+500-player stress/pprof harness. TB5 all-material exact generation is open on
+this device because promotion edges need additional four-piece retrograde
+tables (AUD-P10-015); no incomplete table is published. Scanner piece-type
+accuracy and browser speech remain documented heuristics.

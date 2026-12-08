@@ -533,6 +533,72 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleGameTelemetry(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/arena/") && strings.HasSuffix(r.URL.Path, "/fairplay") && r.Method == http.MethodGet:
 			handleArenaFairPlay(w, r, mgr)
+		// Phase 10 additive routes. Every arm is exact-method; the route
+		// inventory test keeps each one wired and covered.
+		case r.URL.Path == "/api/tablebase/tb5/status" && r.Method == http.MethodGet:
+			HandleTB5Status(w, r)
+		case r.URL.Path == "/api/tablebase/tb5/generate" && r.Method == http.MethodPost:
+			HandleTB5Generate(w, r)
+		case r.URL.Path == "/api/variant/validate" && r.Method == http.MethodPost:
+			HandleVariantValidate(w, r)
+		case r.URL.Path == "/api/variant/create" && r.Method == http.MethodPost:
+			HandleVariantCreate(w, r, mgr)
+		case r.URL.Path == "/api/variant/get" && r.Method == http.MethodGet:
+			HandleVariantGet(w, r, mgr)
+		case r.URL.Path == "/api/variants" && r.Method == http.MethodGet:
+			HandleVariantsList(w, r, mgr)
+		case r.URL.Path == "/api/variant/delete" && r.Method == http.MethodPost:
+			HandleVariantDelete(w, r, mgr)
+		case r.URL.Path == "/api/variant/encode" && r.Method == http.MethodPost:
+			HandleVariantEncode(w, r)
+		case r.URL.Path == "/api/variant/decode" && r.Method == http.MethodPost:
+			HandleVariantDecode(w, r)
+		case r.URL.Path == "/api/variant-game/new" && r.Method == http.MethodPost:
+			HandleVariantGameNew(w, r, mgr)
+		case r.URL.Path == "/api/variant-game/move" && r.Method == http.MethodPost:
+			HandleVariantGameMove(w, r, mgr)
+		case r.URL.Path == "/api/variant-game/state" && r.Method == http.MethodGet:
+			HandleVariantGameState(w, r, mgr)
+		case r.URL.Path == "/api/cluster/status" && r.Method == http.MethodGet:
+			HandleClusterStatus(mgr.Cluster())(w, r)
+		case r.URL.Path == "/api/cluster/jobs" && r.Method == http.MethodGet:
+			if mgr.Cluster() == nil {
+				writeJSON(w, http.StatusNotFound, APIError{Error: "cluster disabled"})
+			} else {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "jobs": []any{}, "status": mgr.Cluster().Status()})
+			}
+		case r.URL.Path == "/api/lan/peers" && r.Method == http.MethodGet:
+			HandleLANPeers(mgr.LAN())(w, r)
+		case r.URL.Path == "/api/lan/status" && r.Method == http.MethodGet:
+			HandleLANStatus(mgr.LAN())(w, r)
+		case r.URL.Path == "/api/coach/report" && r.Method == http.MethodPost:
+			HandleCoachReport(mgr)(w, r)
+		case r.URL.Path == "/api/scanner/classify" && r.Method == http.MethodPost:
+			HandleScannerClassify(w, r)
+		case r.URL.Path == "/api/leagues/me" && r.Method == http.MethodGet:
+			HandleLeagueMe(mgr)(w, r)
+		case r.URL.Path == "/api/leagues/standings" && r.Method == http.MethodGet:
+			HandleLeagueStandings(mgr)(w, r)
+		case r.URL.Path == "/api/leagues/join" && r.Method == http.MethodPost:
+			HandleLeagueJoin(mgr)(w, r)
+		case r.URL.Path == "/api/leagues/history" && r.Method == http.MethodGet:
+			HandleLeagueHistory(mgr)(w, r)
+		case r.URL.Path == "/api/leagues/config" && r.Method == http.MethodGet:
+			HandleLeagueConfig(mgr)(w, r)
+		case r.URL.Path == "/api/quests/today" && r.Method == http.MethodGet:
+			HandleQuestsToday(mgr)(w, r)
+		case r.URL.Path == "/api/quests/claim" && r.Method == http.MethodPost:
+			HandleQuestsClaim(mgr)(w, r)
+		case r.URL.Path == "/api/puzzle-studio/validate" && r.Method == http.MethodPost:
+			HandleStudioValidate(mgr)(w, r)
+		case r.URL.Path == "/api/puzzle-studio/publish" && r.Method == http.MethodPost:
+			HandleStudioPublish(mgr)(w, r)
+		case r.URL.Path == "/api/puzzle-studio/mine" && r.Method == http.MethodGet:
+			HandleStudioMine(mgr)(w, r)
+		case r.URL.Path == "/api/puzzle-studio/get" && r.Method == http.MethodGet:
+			HandleStudioGet(mgr)(w, r)
+		case r.URL.Path == "/api/puzzle-studio/delete" && r.Method == http.MethodPost:
+			HandleStudioDelete(mgr)(w, r)
 		default:
 			writeJSON(w, http.StatusNotFound, APIError{Error: "unknown endpoint"})
 		}
@@ -604,7 +670,16 @@ func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	var progressOwner string
+	var progressColor chess.Color
+	var progressResult chess.Result
+	recordProgress := false
+	defer func() {
+		g.mu.Unlock()
+		if recordProgress && progressOwner != "" {
+			mgr.recordAccountProgress(progressOwner, progressColor, progressResult, "", false)
+		}
+	}()
 	if g.result.Over {
 		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "game is over", State: statePtr(g)})
 		return
@@ -628,7 +703,11 @@ func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "illegal move"})
 		return
 	}
+	wasOver := g.result.Over
 	g.applyMove(*chosen)
+	if !wasOver && g.result.Over && !g.multiplayer {
+		progressOwner, progressColor, progressResult, recordProgress = g.ownerID, g.playerColor, g.result, true
+	}
 	st := g.stateLocked()
 	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
 }

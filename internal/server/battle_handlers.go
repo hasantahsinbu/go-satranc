@@ -116,33 +116,29 @@ func handleBattleEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	_ = battle
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := ssePrepare(w)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	_, _ = w.Write([]byte(": connected\n\n"))
-	flusher.Flush()
 
 	events, cancel := mgr.transport.Subscribe(id)
 	defer cancel()
-	send := func(name string, payload any) {
+	send := func(name string, payload any) bool {
 		raw, err := jsonMarshalBattle(payload)
 		if err != nil {
-			return
+			return false
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
-		flusher.Flush()
+		return sseWrite(w, flusher, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw)) == nil
 	}
 	for _, ev := range mgr.transport.Replay(id, lastEventID(r)) {
-		send(ev.Type, ev)
+		if !send(ev.Type, ev) {
+			return
+		}
 	}
 	st, _ := mgr.Battles().Snapshot(id, token)
-	send("hello", st)
+	if !send("hello", st) {
+		return
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -151,13 +147,17 @@ func handleBattleEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !open {
 				return
 			}
-			send(ev.Type, ev)
+			if !send(ev.Type, ev) {
+				return
+			}
 		case <-ticker.C:
 			view, err := mgr.Battles().Snapshot(id, token)
 			if err != nil {
 				return
 			}
-			send("tick", map[string]any{"battleId": id, "state": view, "serverNow": time.Now().UnixMilli()})
+			if !send("tick", map[string]any{"battleId": id, "state": view, "serverNow": time.Now().UnixMilli()}) {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}

@@ -124,6 +124,10 @@ type ArenaManager struct {
 	rooms     *RoomManager
 	rng       *rand.Rand
 	store     storage.Store
+	// persistMu serialises snapshot writes and preserves their order without
+	// keeping ArenaManager.mu held during disk I/O. Lock order is always
+	// ArenaManager.mu -> persistMu; no path may take persistMu then mu.
+	persistMu sync.Mutex
 }
 
 func (m *ArenaManager) Count() int {
@@ -216,7 +220,15 @@ func (m *ArenaManager) persistLocked(a *Arena) {
 }
 
 func (m *ArenaManager) persistSnapshot(snap arenaSnapshot) error {
-	if m.store == nil {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	return m.persistSnapshotLocked(m.store, snap)
+}
+
+// persistSnapshotLocked writes a previously captured snapshot. The caller must
+// hold persistMu and must not hold ArenaManager.mu while the write blocks.
+func (m *ArenaManager) persistSnapshotLocked(store storage.Store, snap arenaSnapshot) error {
+	if store == nil {
 		return nil
 	}
 	settings, err := json.Marshal(snap.Settings)
@@ -228,7 +240,7 @@ func (m *ArenaManager) persistSnapshot(snap arenaSnapshot) error {
 		return err
 	}
 	now := time.Now().UTC()
-	return m.store.PutTournament(storage.TournamentRecord{
+	return store.PutTournament(storage.TournamentRecord{
 		ID: snap.ID, HostID: snap.HostID, Format: snap.Format,
 		Settings: string(settings), Status: snap.Status, Standings: string(standings),
 		CreatedAt: snap.StartedAt, UpdatedAt: now,
@@ -869,9 +881,8 @@ func (m *ArenaManager) pairIfNeeded(a *Arena) {
 
 func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.Color, reason string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	defer m.persistLocked(a)
 	if pair.Finished {
+		m.mu.Unlock()
 		return
 	}
 	white := a.Players[pair.White]
@@ -939,7 +950,26 @@ func (m *ArenaManager) RecordResult(a *Arena, pair *arenaPairing, winner chess.C
 		black.GamesPlayed++
 		black.Status = "waiting"
 	}
-	m.broadcastLeaderboardLocked(a)
+	// Capture the durable snapshot and the public leaderboard under the arena
+	// lock, then release it before fsync or network publication. persistMu is
+	// taken before releasing mu so snapshot order always matches write order.
+	m.persistMu.Lock()
+	store := m.store
+	var snap arenaSnapshot
+	if store != nil {
+		snap = snapshotArena(a)
+	}
+	state := m.StateLocked(a)
+	m.mu.Unlock()
+	if store != nil {
+		if err := m.persistSnapshotLocked(store, snap); err != nil {
+			log.Printf("persist tournament %s: %v", a.ID, err)
+		}
+	}
+	m.persistMu.Unlock()
+	if m.transport != nil {
+		m.transport.Publish("arena:"+a.ID, realtime.NewEvent("arena_leaderboard", "arena:"+a.ID, state))
+	}
 }
 
 // recordRoomResult eagerly credits an arena pairing as soon as a room's game

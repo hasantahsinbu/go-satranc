@@ -1,7 +1,7 @@
 GO ?= go
 NODE ?= node
 
-.PHONY: test vet build bench race js-check js-smoke static-audit cover sse-live observability tuning corpus check ci v3-gates
+.PHONY: test vet build build-go-satranc bench race js-check js-smoke static-audit cover sse-live observability tuning corpus check ci v3-gates
 
 test:
 	# Engine evaluations are wall-clock sensitive; serialise packages so a
@@ -13,6 +13,9 @@ vet:
 
 build:
 	CGO_ENABLED=0 $(GO) build -ldflags="-s -w" -o satranc .
+
+build-go-satranc:
+	CGO_ENABLED=0 $(GO) build -o go-satranc .
 
 bench:
 	CGO_ENABLED=0 $(GO) test -run '^$$' -bench=. -benchmem -benchtime=100x ./...
@@ -72,6 +75,18 @@ js-smoke:
 	@node scripts/puzzles_generated_smoke.js
 	@node scripts/studies_smoke.js
 	@node scripts/tv_smoke.js
+	@node scripts/_p10check.js
+	@node scripts/tb5_smoke.js
+	@node scripts/cluster_smoke.js
+	@node scripts/lan_smoke.js
+	@node scripts/coach_report_smoke.js
+	@node scripts/scanner_smoke.js
+	@node scripts/voice_smoke.js
+	@node scripts/variant_maker_smoke.js
+	@node scripts/leagues_smoke.js
+	@node scripts/quests_smoke.js
+	@node scripts/puzzle_studio_smoke.js
+	@node scripts/stress_smoke.js
 
 tuning:
 	CGO_ENABLED=0 $(GO) run ./cmd/match --games 1 --knobs LMRMinMove=2

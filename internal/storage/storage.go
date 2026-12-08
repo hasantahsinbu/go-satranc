@@ -270,6 +270,114 @@ type StudyRepository interface {
 	DeleteStudy(id string) error
 }
 
+// VariantRecord is a saved custom starting position or Puzzle Studio draft.
+// It is deliberately separate from CustomPuzzle: the studio needs owner-bound
+// sharing, tags and a reproducible soundness proof, while the legacy custom
+// puzzle catalog stays byte-compatible.
+type VariantRecord struct {
+	ID        string    `json:"id"`
+	OwnerID   string    `json:"ownerId"`
+	FEN       string    `json:"fen"`
+	Side      string    `json:"side"` // w | b, must match the FEN active colour
+	Variant   string    `json:"variant"`
+	Title     string    `json:"title"`
+	Theme     string    `json:"theme,omitempty"`
+	Tags      []string  `json:"tags,omitempty"`
+	Solution  []string  `json:"solution"`
+	Public    bool      `json:"public"`
+	ShareCode string    `json:"shareCode,omitempty"`
+	Canonical string    `json:"canonical,omitempty"`
+	Width     uint8     `json:"width,omitempty"`
+	Height    uint8     `json:"height,omitempty"`
+	Version   uint64    `json:"version,omitempty"`
+	Verified  bool      `json:"verified"`
+	Proof     string    `json:"proof,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// VariantRepository stores owner-bound custom positions and studio puzzles.
+type VariantRepository interface {
+	PutVariant(VariantRecord) error
+	GetVariant(id string) (VariantRecord, bool, error)
+	ListVariants(ownerID string, publicOnly bool, limit int) ([]VariantRecord, error)
+	DeleteVariant(id string) error
+	FindVariantByShareCode(code string) (VariantRecord, bool, error)
+}
+
+// LeagueMembership is one account's weekly league standing and the bounded
+// authoritative counters which enforce point caps. Points always belong to
+// WeekKey; SettledWeek records the last week whose promotion/demotion was
+// applied, making crash recovery idempotent.
+type LeagueMembership struct {
+	UserID           string         `json:"userId"`
+	Tier             int            `json:"tier"`
+	Points           int            `json:"points"`
+	WeekKey          string         `json:"weekKey"`
+	SettledWeek      string         `json:"settledWeek,omitempty"`
+	WeekWins         int            `json:"weekWins,omitempty"`
+	DayKey           string         `json:"dayKey,omitempty"`
+	DayRatedGames    int            `json:"dayRatedGames,omitempty"`
+	PuzzleWeekPoints int            `json:"puzzleWeekPoints,omitempty"`
+	WeekOpponents    map[string]int `json:"weekOpponents,omitempty"`
+	RecentGames      []string       `json:"recentGames,omitempty"`
+	RecentPuzzles    []string       `json:"recentPuzzles,omitempty"`
+	RecentQuests     []string       `json:"recentQuests,omitempty"`
+	JoinedAt         time.Time      `json:"joinedAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
+}
+
+// LeagueWeekEntry is one member's immutable settlement result.
+type LeagueWeekEntry struct {
+	UserID   string `json:"userId"`
+	Points   int    `json:"points"`
+	Wins     int    `json:"wins"`
+	Rank     int    `json:"rank"`
+	Promoted bool   `json:"promoted,omitempty"`
+	Demoted  bool   `json:"demoted,omitempty"`
+}
+
+// LeagueWeek is the unique settlement record for one (weekKey, tier) pair.
+// It is written before memberships are updated so a crash can be reconciled
+// from the record without settling the week twice.
+type LeagueWeek struct {
+	WeekKey     string            `json:"weekKey"`
+	Tier        int               `json:"tier"`
+	Entries     []LeagueWeekEntry `json:"entries"`
+	EntriesHash string            `json:"hash,omitempty"`
+	SettledAt   time.Time         `json:"settledAt"`
+}
+
+// LeagueRepository stores weekly memberships and immutable settlement weeks.
+type LeagueRepository interface {
+	PutLeagueMembership(LeagueMembership) error
+	GetLeagueMembership(userID string) (LeagueMembership, bool, error)
+	ListLeagueMemberships(tier int) ([]LeagueMembership, error)
+	PutLeagueWeek(LeagueWeek) error
+	GetLeagueWeek(weekKey string, tier int) (LeagueWeek, bool, error)
+	ListLeagueWeeks() ([]LeagueWeek, error)
+}
+
+// QuestProgress is one account's progress on one deterministic daily quest.
+// Progress is written only by authoritative server hooks.
+type QuestProgress struct {
+	UserID    string    `json:"userId"`
+	DayKey    string    `json:"dayKey"`
+	QuestID   string    `json:"questId"`
+	Progress  int       `json:"progress"`
+	Target    int       `json:"target"`
+	Claimed   bool      `json:"claimed"`
+	ClaimedAt time.Time `json:"claimedAt,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// QuestRepository stores per-day quest progress.
+type QuestRepository interface {
+	PutQuestProgress(QuestProgress) error
+	GetQuestProgress(userID, dayKey, questID string) (QuestProgress, bool, error)
+	ListQuestProgress(userID, dayKey string) ([]QuestProgress, error)
+}
+
 // Store groups all repositories. A file-backed implementation and a future
 // pure-Go SQL implementation can both satisfy it.
 type Store interface {

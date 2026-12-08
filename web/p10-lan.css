@@ -1,0 +1,7 @@
+.lan-peers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px;margin-top:10px}
+.lan-peer{border:1px solid var(--border,#2a3040);border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.lan-peer h3{margin:0 0 4px;font-size:1rem}
+.lan-peer .row{flex-wrap:wrap;gap:6px}
+.check-label{display:flex;align-items:center;gap:6px}
+#lanManualAddr{min-width:0;width:min(100%,320px);box-sizing:border-box}
+@media (max-width:480px){.lan-peers{grid-template-columns:1fr}}

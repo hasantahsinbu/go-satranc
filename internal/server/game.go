@@ -614,10 +614,15 @@ func (g *Game) maybeStartAI() {
 			}
 		}
 	}
-	gen := g.gen
 	if g.aiCancel != nil {
 		g.aiCancel() // cancel any previous search before starting a new one
+		g.aiCancel = nil
+		// Invalidate the previous callback. Cancellation alone is not enough:
+		// a search that already passed its stale check could still apply a move
+		// after a newer search was requested.
+		g.gen++
 	}
+	gen := g.gen
 	// Allocate from the engine side's authoritative clock. An expired clock
 	// gets no search: play an immediate legal move instead of flagging.
 	ci := colorIndex(g.clock.Active)

@@ -1,0 +1,17 @@
+const assert=require('assert');
+const V=require('../web/core/voice.js');
+const moves=['e2e4','g1f3','b1c3','e7e5','d8h4'];
+assert.equal(V.parse('e2 e4',moves).kind,'move');
+assert.equal(V.parse('e2e4',moves).from,'e2');
+assert.equal(V.parse('at f3',moves).from,'g1');
+assert.equal(V.parse('kısa rok',moves).kind,'castle');
+assert.equal(V.parse('uzun rok',moves).kind,'castle');
+assert.equal(V.parse('gereri al',moves).kind,'unknown');
+assert.equal(V.parse('geri al',moves).kind,'undo');
+assert.equal(V.parse('beraberlik',moves).kind,'draw');
+assert.equal(V.parse('istifa',moves).kind,'resign');
+assert.equal(V.parse('tahtayı çevir',moves).kind,'flip');
+assert.equal(V.parse('son hamleyi söyle',moves).kind,'repeatLast');
+assert.equal(V.parse('zz9 zz8',moves).kind,'unknown');
+assert.equal(V.supported,false);
+console.log('ok voice');

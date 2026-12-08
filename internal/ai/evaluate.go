@@ -182,13 +182,17 @@ func pawnStructure(p *chess.Position, c chess.Color) (mg, eg int) {
 		step = -1
 	}
 	var files [8]int
-	var pawns []chess.Square
+	var pawnSquares [64]chess.Square
+	pawnCount := 0
 	for sq := chess.Square(0); sq < 128; sq++ {
 		if !validSq(sq) || p.Board[sq] != us {
 			continue
 		}
 		files[fileOf(sq)]++
-		pawns = append(pawns, sq)
+		if pawnCount < len(pawnSquares) {
+			pawnSquares[pawnCount] = sq
+			pawnCount++
+		}
 	}
 	for _, count := range files {
 		if count > 1 {
@@ -196,7 +200,8 @@ func pawnStructure(p *chess.Position, c chess.Color) (mg, eg int) {
 			eg -= (count - 1) * 26
 		}
 	}
-	for _, sq := range pawns {
+	for pi := 0; pi < pawnCount; pi++ {
+		sq := pawnSquares[pi]
 		f, r := fileOf(sq), rankOf(sq)
 		if (f == 0 || files[f-1] == 0) && (f == 7 || files[f+1] == 0) {
 			mg -= 18
@@ -310,7 +315,7 @@ func mobilityCount(p *chess.Position, from chess.Square, t chess.Piece, c chess.
 	case chess.Rook:
 		dirs = rookDirs[:]
 	case chess.Queen:
-		dirs = []chess.Square{16, -16, 1, -1, 17, 15, -15, -17}
+		dirs = queenDirs[:]
 	}
 	for _, d := range dirs {
 		to := from + d
@@ -470,7 +475,8 @@ func pieceActivity(p *chess.Position, c chess.Color, full bool) (mg, eg int) {
 	if !full {
 		return mg, eg
 	}
-	for _, centre := range []chess.Square{square(3, 3), square(4, 3), square(3, 4), square(4, 4)} {
+	for ci := 0; ci < len(centreSquares); ci++ {
+		centre := centreSquares[ci]
 		control := countAttacks(p, centre, c)
 		if control > 4 {
 			control = 4
@@ -515,7 +521,11 @@ func evaluate(p *chess.Position, full bool) int {
 		}
 		phase += phaseInc[abs]
 	}
-	for _, c := range []chess.Color{chess.White, chess.Black} {
+	for ci := 0; ci < 2; ci++ {
+		c := chess.White
+		if ci == 1 {
+			c = chess.Black
+		}
 		sign := 1
 		if c == chess.Black {
 			sign = -1
@@ -523,17 +533,20 @@ func evaluate(p *chess.Position, full bool) int {
 		pMg, pEg := pawnStructure(p, c)
 		kMg, kEg := kingSafety(p, c)
 		aMg, aEg := pieceActivity(p, c, full)
-		for _, pair := range [][2]int{{pMg, pEg}, {kMg, kEg}, {aMg, aEg}} {
-			mg += sign * pair[0]
-			eg += sign * pair[1]
-		}
+		mg += sign * pMg
+		eg += sign * pEg
+		mg += sign * kMg
+		eg += sign * kEg
+		mg += sign * aMg
+		eg += sign * aEg
 	}
 	if phase > 24 {
 		phase = 24
 	}
 	if p.IsCrazyhouse() {
 		white, black := 0, 0
-		for _, t := range []chess.Piece{chess.Pawn, chess.Knight, chess.Bishop, chess.Rook, chess.Queen} {
+		for ti := 0; ti < len(pocketPieces); ti++ {
+			t := pocketPieces[ti]
 			v := pieceValue(t)
 			white += int(p.Pockets[0][t]) * v
 			black += int(p.Pockets[1][t]) * v
@@ -594,6 +607,10 @@ func atomicEvalBonus(p *chess.Position) int {
 	}
 	return (white - black) / 4
 }
+
+var queenDirs = [8]chess.Square{16, -16, 1, -1, 17, 15, -15, -17}
+var centreSquares = [4]chess.Square{square(3, 3), square(4, 3), square(3, 4), square(4, 4)}
+var pocketPieces = [5]chess.Piece{chess.Pawn, chess.Knight, chess.Bishop, chess.Rook, chess.Queen}
 
 const threeCheckCheckBonus = 60
 

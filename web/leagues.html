@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Ligler · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/p10-leagues.css">
+</head>
+<body data-page="leagues">
+<div id="sharedShell"></div>
+<div class="app">
+  <main id="mainContent" class="view">
+    <h2>Haftalık Ligler</h2>
+    <p class="muted">Altı kademe, UTC pazartesi 00:00’da sıfırlanır. İlk %20 terfi eder, son %20 düşer; sonuçlar tek seferlik ve sunucu tarafındadır.</p>
+    <section class="panel">
+      <p id="leagueStatus" class="muted" role="status" aria-live="polite">Yükleniyor…</p>
+      <p id="leagueCountdown" class="pill" aria-live="polite"></p>
+      <div class="row">
+        <button id="leagueJoinBtn" class="small" type="button">Lige katıl</button>
+        <label>Kademe
+          <select id="leagueTier">
+            <option value="0">Bronz</option><option value="1">Gümüş</option><option value="2">Altın</option>
+            <option value="3">Platin</option><option value="4">Zümrüt</option><option value="5">Elmas</option>
+          </select>
+        </label>
+        <button id="leagueRefreshBtn" class="secondary small" type="button">Yenile</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h3>Puan Durumu</h3>
+      <div id="leagueStandings" class="league-standings" aria-live="polite"></div>
+    </section>
+    <section class="panel">
+      <h3>Geçmiş</h3>
+      <div id="leagueHistory" class="muted">Henüz yerleşmiş hafta yok.</div>
+    </section>
+    <section id="leagueRules" class="panel">
+      <h3>Kurallar</h3>
+      <ul class="muted">
+        <li>Galibiyet 3, beraberlik 1, mağlubiyet 0 puan.</li>
+        <li>Günde en fazla 20 dereceli oyun ve haftada 50 bulmaca puanı sayılır.</li>
+        <li>Aynı rakiple tekrar oyunlar sınırlıdır; misafir hesaplar sıralamaya girmez.</li>
+        <li>Hafta anahtarı UTC pazartesi 00:00 ile belirlenir.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/pages/leagues.js"></script>
+</body>
+</html>

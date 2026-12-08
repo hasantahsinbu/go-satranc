@@ -30,6 +30,11 @@ type Evaluator struct {
 	stop     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+	// mu serialises submission against Stop. Without it a submission could
+	// observe a running evaluator, lose the race to Stop's drain, and leave an
+	// abandoned job (and its game's pending flag) behind forever.
+	mu      sync.Mutex
+	stopped bool
 }
 
 func newEvaluator(workers int) *Evaluator {
@@ -41,7 +46,10 @@ var defaultEvaluator = newEvaluator(2)
 // Stop cancels queued jobs and joins every worker. It is safe to call twice.
 func (e *Evaluator) Stop() {
 	e.stopOnce.Do(func() {
+		e.mu.Lock()
+		e.stopped = true
 		close(e.stop)
+		e.mu.Unlock()
 		for {
 			select {
 			case job := <-e.jobs:
@@ -74,11 +82,21 @@ func abandonJob(job evalJob) {
 }
 
 // Submit queues a job. When the queue is full the oldest pending job is
-// dropped and cancelled so the worker always prefers fresh positions.
+// dropped and cancelled so the worker always prefers fresh positions. The
+// whole enqueue decision is serialised with Stop: after Stop has set its
+// closed flag no job can be admitted, and a job admitted before the flag is
+// visible to the drainer.
 func (e *Evaluator) Submit(job evalJob) {
+	e.mu.Lock()
+	if e.stopped {
+		e.mu.Unlock()
+		abandonJob(job)
+		return
+	}
 	e.once.Do(e.start)
 	select {
 	case e.jobs <- job:
+		e.mu.Unlock()
 		return
 	default:
 	}
@@ -92,6 +110,7 @@ func (e *Evaluator) Submit(job evalJob) {
 	default:
 		abandonJob(job)
 	}
+	e.mu.Unlock()
 }
 
 func (e *Evaluator) start() {

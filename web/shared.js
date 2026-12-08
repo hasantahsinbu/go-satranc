@@ -2983,6 +2983,7 @@
       const btn=document.createElement('button');
       btn.className='secondary small'+(editorSelection===p.key?' active':'');
       btn.title=p.label||'Erase';
+      btn.setAttribute('aria-label',btn.title);
       if(!p.key){ btn.textContent='×'; }
       else{
         const pc=(p.key[0]==='w'?1:-1)*EDITOR_PIECE_VAL[p.key[1]];

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Bulmaca Atölyesi · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/p10-leagues.css">
+</head>
+<body data-page="puzzle-studio">
+<div id="sharedShell"></div>
+<div class="app">
+  <main id="mainContent" class="view">
+    <h2>Bulmaca Atölyesi</h2>
+    <p class="muted">FEN ve UCI çözüm hattıyla bulmaca kur. Yayınlamadan önce tek çözüm ve sesli kanıt doğrulanır; belirsiz bulmacalar reddedilir.</p>
+    <section class="panel">
+      <div class="row">
+        <label>Başlık <input id="studioTitle" maxlength="80" placeholder="Mat ağı"></label>
+        <label>Tema <input id="studioTheme" maxlength="40" placeholder="backRankMate"></label>
+        <label class="check-label"><input id="studioPublic" type="checkbox"> Herkese açık</label>
+      </div>
+      <label>FEN <textarea id="studioFen" rows="3" spellcheck="false"></textarea></label>
+      <label>Çözüm (UCI, boşlukla) <input id="studioSolution" placeholder="e1e8 g8f8"></label>
+      <label>Etiketler (virgülle) <input id="studioTags" placeholder="mat, kale"></label>
+      <div id="studioPreview" class="studio-preview" aria-label="Bulmaca önizlemesi"></div>
+      <div class="row">
+        <button id="studioValidateBtn" class="secondary small" type="button">Tek çözümü doğrula</button>
+        <button id="studioPublishBtn" class="small" type="button">Yayınla</button>
+        <button id="studioClearBtn" class="secondary small" type="button">Temizle</button>
+      </div>
+      <p id="studioStatus" class="muted" role="status" aria-live="polite"></p>
+      <label>Paylaşım kodu <input id="studioCode" readonly></label>
+    </section>
+    <section class="panel">
+      <h3>Bulmacalarım</h3>
+      <div id="studioMine" class="muted" aria-live="polite">Yükleniyor…</div>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/pages/puzzle-studio.js"></script>
+</body>
+</html>

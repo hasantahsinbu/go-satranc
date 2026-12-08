@@ -20,6 +20,7 @@ A standard-library-only Go chess platform with an independently written engine, 
 - **PWA / offline:** `web/manifest.json`, 192/512 SVG icons and a hashed service worker cache make the app installable and keep the shell/assets available offline. The header shows online/offline state; API-backed play resumes when the host server is reachable.
 - **Bots:** six independently configured personalities (Aggressive Gambiteer, Solid Positional, Tactical Hunter, Endgame Specialist, Fast Blitz, Adaptive Rating-Based) with clock-aware budgets and an always-move fallback.
 - **Accounts and ratings:** PBKDF2-HMAC-SHA256 password hashes, server-issued sessions, per-variant Glicko-2 ratings exposed via API and shown in the UI; guest play remains fully supported. Authenticated PGN/repertoire/analysis export and sample-labelled player analytics.
+- **Phase 10 pillars:** a TB5 tablebase package/CLI, dimension-aware custom/fairy variants (`/variant-maker`), a framed search cluster (`--worker`, `--master-listen`), zero-config LAN discovery (`/lan`), a deterministic Turkish coach and printable report (`/report`), a board-image scanner and browser voice mode (`/scanner`), weekly leagues/daily quests/puzzle studio (`/leagues`, `/puzzle-studio`), and a 500-player chaos/pprof harness (`--stress`). Every new page is embedded, precached, smoke-tested and rate-limited.
 - **Operations:** JSONL append-only storage with atomic snapshots and crash-safe compaction, verified backup/restore, graceful signal shutdown with durable flush, security headers/CSP, global rate limiting, redacted structured logs with a hash-chained audit log, `/healthz` and `/api/metrics`.
 
 ## Architecture
@@ -36,6 +37,14 @@ A standard-library-only Go chess platform with an independently written engine, 
 | Matchmaking | `internal/matchmaking/queue.go` | Rating-aware queue with wait-dependent range expansion |
 | Storage | `internal/storage/` | Repository interfaces and stdlib JSONL + snapshot implementation (`ADR-STORAGE-001`) |
 | Engine/ratings | `internal/ai/`, `internal/rating/` | Search, evaluation, books, puzzles, Glicko-2 |
+| Phase 10 tablebase | `internal/ai/tb5/` | Four-slot retrograde WDL/DTM tables, RLE/bitpacked file format, checksummed manifest, bounded probe cache |
+| Custom variants | `internal/chess/custom/`, `internal/ai/custom.go` | Separate width/height geometry, fairy movement, FEN/SAN/share code, bounded alpha-beta |
+| Cluster | `internal/ai/cluster/` | Length-prefixed JSON frames, HMAC challenge/response, root split, worker/drain lifecycle |
+| LAN | `internal/lan/` | Signed UDP beacons, TTL peer map, sanitized `/api/lan/*`; no server-side peer fetch |
+| Coach | `internal/coach/` | Deterministic feature extraction and Turkish templates; no LLM/network |
+| Scanner/voice | `internal/server/scanner*.go`, `web/core/voice.js` | Bounded stdlib image decode, editable FEN, browser-only speech enhancement |
+| Leagues/quests/studio | `internal/server/league*.go`, `quest*.go`, `puzzle_studio*.go` | UTC weekly settlement, deterministic daily quests, proven puzzle publishing |
+| Stress | `internal/stress/` | Isolated HTTP chaos campaign, CPU/heap/goroutine profiles, bounded shutdown |
 | Frontend | `web/` | Embedded HTML/CSS/JS modules, shared `window.GS` facade, service worker |
 
 All state is in memory during runtime; durable state is written through `internal/storage`. The binary embeds `web/*`, so no separate asset server is needed.
@@ -154,6 +163,91 @@ Operations endpoints:
 - `GET /assets-manifest.json` — hash of embedded assets used for service-worker versioning.
 
 SIGINT/SIGTERM triggers an orderly drain: HTTP requests (including SSE) finish, in-flight engine searches are cancelled, background tickers and evaluator workers stop, and all live games and tournaments are flushed and compacted before exit.
+
+## Phase 10 additions
+
+### Pages and routes
+
+New pages: `/variant-maker`, `/lan`, `/leagues`, `/scanner`, `/report`,
+`/puzzle-studio` (also `/puzzles/create`). They are registered in
+`pageRoutes`, `webAssetFiles`, the service-worker fallback precache and the
+top/mobile navigation. All scripts are `defer`red and all user strings are
+rendered with `textContent`.
+
+New API routes (all exact-method, body-limited and rate-limited):
+
+- `GET /api/tablebase/tb5/status`, `POST /api/tablebase/tb5/generate`
+  (loopback + local operator token only), extended
+  `POST /api/tablebase/probe`.
+- `/api/variant/*`, `/api/variants`, `/api/variant-game/*`.
+- `GET /api/cluster/status`, `GET /api/cluster/jobs`.
+- `GET /api/lan/peers`, `GET /api/lan/status`.
+- `POST /api/coach/report`.
+- `POST /api/scanner/classify`.
+- `/api/leagues/*`, `/api/quests/*`, `/api/puzzle-studio/*`.
+
+### CLI
+
+```
+go-satranc --gen-tb5 --tb5-dir /path --tb5-endgames KQvKP,KRvKP   --tb5-threads 2 --tb5-memory-mb 512 --tb5-verify
+go-satranc --worker --master 192.168.1.10:9090
+go-satranc --master-listen 127.0.0.1:9090 --master-token-file token
+go-satranc --stress --stress-players 500 --stress-duration 90s   --stress-cpu /tmp/cpu.pprof --stress-heap /tmp/heap.pprof
+```
+
+`--gen-tb5`, `--worker` and `--stress` never open the HTTP server or the
+user's data directory. The stress harness creates its own temp store and
+loopback server. All profiles are mode 0600 files; no pprof handler is ever
+mounted over HTTP.
+
+TB5 files use an explicit 136-byte little-endian header, 2-bit WDL blocks,
+uint16 DTM blocks, a SHA-256 checksum and an atomic manifest. The file name is
+always one of the five canonical material names inside `GO_SATRANC_TB_DIR`
+(fallback `GO_SATRANC_DATA_DIR/tablebase`). A missing or unverified table is
+reported as `proven:false`, never as a draw.
+
+**Compute limitation:** KQvKP/KRvKP generation resolves captures through exact
+three-piece tables, but pawn promotion leaves the material and requires
+additional four-piece retrograde tables. Building those tables exceeds the
+Phase 10 Termux campaign budget (the first one did not complete within a
+60-minute run), so no incomplete table is published and `--gen-tb5` exits
+non-zero for materials that need them. The generator, format, verifier and
+probe path are implemented and tested; the full all-material compute milestone
+is recorded as an environmental/compute limitation in
+`docs/PHASE10_BUG_ANALYSIS.md`.
+
+### Environment
+
+- `GO_SATRANC_TB_DIR` — tablebase directory (fallback data dir/tablebase).
+- `GO_SATRANC_LAN=0` — disable LAN advertising; `GO_SATRANC_LAN_SECRET`
+  enables signed beacons; `GO_SATRANC_LAN_NAME` sets the advertised device
+  name. Peer names/IPs are local-network data, never auto-trusted.
+- `GO_SATRANC_CLUSTER_TOKEN` — cluster HMAC secret. A non-loopback
+  `--master-listen` without a token refuses to start.
+- `GO_SATRANC_TB5_TOKEN` — local operator token for the loopback-only TB5
+  generate endpoint (the CLI is preferred).
+
+Camera/microphone are allowed only for `self` in Permissions-Policy, never
+wildcards. The scanner processes one bounded upload in memory and stores
+nothing. Voice mode uses the browser's own speech implementation, is opt-in,
+and the application itself sends no audio; a vendor-backed browser may process
+speech remotely. Camera requires HTTPS or localhost; upload remains the
+fallback.
+
+### Verification
+
+```
+make js-check js-smoke static-audit
+CGO_ENABLED=0 go test -count=1 ./...
+go vet ./...
+bash scripts/cover_gate.sh
+make sse-live observability
+```
+
+The new smoke scripts are `tb5_smoke.js`, `cluster_smoke.js`, `lan_smoke.js`,
+`coach_report_smoke.js`, `scanner_smoke.js`, `voice_smoke.js`,
+`variant_maker_smoke.js`, `leagues_smoke.js`, `quests_smoke.js`,
+`puzzle_studio_smoke.js` and `stress_smoke.js`.
 
 ## Release 2.1.0
 

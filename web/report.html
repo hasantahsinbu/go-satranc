@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Maç Raporu · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/p10-report.css">
+</head>
+<body data-page="report">
+<div class="app report-app">
+  <main id="reportMain" class="view">
+    <div class="report-actions no-print">
+      <button id="reportPrintBtn" class="small" type="button">Yazdır / PDF</button>
+      <a class="secondary small" href="/">Oyna</a>
+    </div>
+    <h1 id="reportTitle">Maç Raporu</h1>
+    <p id="reportMeta" class="muted"></p>
+    <p id="reportAccuracy" class="muted"></p>
+    <p id="reportError" class="report-error" role="alert" hidden></p>
+    <p id="reportEmpty" class="muted" hidden>Bu oyun için raporlanacak hamle bulunamadı. Bir oyun tamamlayıp tekrar deneyin.</p>
+    <section id="reportSummary" class="report-section"></section>
+    <section id="reportMoments" class="report-section"></section>
+    <section id="reportFeatures" class="report-section"></section>
+    <p class="muted report-foot">Rapor deterministik sunucu kurallarıyla üretilir; hiçbir yapay zekâ API’si veya dış servis kullanılmaz.</p>
+  </main>
+</div>
+<script defer src="/pages/report.js"></script>
+</body>
+</html>

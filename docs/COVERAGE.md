@@ -40,3 +40,12 @@ realtime 59.0%, server 78.6%, storage 39.0%. The floors above were lowered only
 where the observed value moved, so they remain floors rather than aspirational
 targets. `make cover` runs `scripts/cover_gate.sh`, which fails if a package
 disappears from the coverage output or drops below its recorded floor.
+
+## Phase 10 packages
+
+New packages are tracked without inventing floors: `internal/ai/cluster` 73.3%,
+`internal/ai/tb5` 12.2% (the heavy generation/codec paths are exercised by the
+real CLI milestone), `internal/chess/custom` 63.4%, `internal/coach` 81.5%,
+`internal/lan` 67.2%, `internal/stress` 86.3%. Existing floors were not lowered;
+the Phase 10 final run is root 74.8%, ai 87.4%, chess 88.8%, matchmaking 87.7%,
+rating 75.0%, realtime 72.3%, server 78.1%, storage 55.4%. `make cover` passes.

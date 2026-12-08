@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"go-satranc/internal/ai"
+	"go-satranc/internal/ai/cluster"
 	"go-satranc/internal/chess"
+	"go-satranc/internal/lan"
 	"go-satranc/internal/matchmaking"
 	"go-satranc/internal/realtime"
 	"go-satranc/internal/storage"
@@ -45,6 +47,10 @@ type Manager struct {
 	// generatedSlots bounds post-review puzzle generation to two jobs.
 	generatedSlots chan struct{}
 	generatedMu    sync.Mutex
+	league         *LeagueService
+	quests         *QuestService
+	lan            *lan.Service
+	cluster        *cluster.Master
 }
 
 func NewManager() *Manager {
@@ -81,6 +87,8 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		reviews:        make(map[string]*reviewJob),
 		generatedSlots: make(chan struct{}, 2),
 	}
+	m.league = NewLeagueService()
+	m.quests = NewQuestService(m.league)
 	m.rush = NewRushService(m)
 	m.battles = NewBattleManager(m)
 	m.simuls = NewSimulManager(m)
@@ -89,6 +97,7 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 	m.rematch = NewRematchService(m.rooms)
 	m.arenas = NewArenaManager(t, m.rooms)
 	m.rooms.SetGameOverHook(func(room *Room, result chess.Result) {
+		m.recordProgressForRoom(room, result)
 		m.arenas.recordRoomResult(room.ID, result)
 		// Result consumers must observe the colors used by the game that just
 		// ended; rematch/series transitions rotate them for the next game.
@@ -310,6 +319,59 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 	return g, nil
 }
 
+// recordProgressForRoom awards authoritative quest/league progress for a
+// finished room game. It copies identities under the room lock and does all
+// persistence after releasing it.
+func (m *Manager) recordProgressForRoom(room *Room, result chess.Result) {
+	if room == nil || !result.Over {
+		return
+	}
+	room.mu.Lock()
+	hostID, guestID := "", ""
+	if room.Host != nil {
+		hostID = room.Host.Identity
+	}
+	if room.Guest != nil {
+		guestID = room.Guest.Identity
+	}
+	hc := chess.White
+	if hostColor(room) == "b" {
+		hc = chess.Black
+	}
+	room.mu.Unlock()
+	m.recordAccountProgress(hostID, hc, result, guestID, true)
+	if guestID != "" {
+		m.recordAccountProgress(guestID, hc.Opponent(), result, hostID, true)
+	}
+}
+
+func (m *Manager) recordAccountProgress(userID string, color chess.Color, result chess.Result, opponent string, rated bool) {
+	if userID == "" || m.store == nil {
+		return
+	}
+	if u, ok, _ := m.store.GetUser(userID); !ok || u.ID == "" {
+		return // guests do not enter league/quest rankings
+	}
+	if m.quests != nil {
+		m.quests.RecordEvent(userID, "games", 1)
+		if result.Winner == color {
+			m.quests.RecordEvent(userID, "wins", 1)
+			if result.Reason == "checkmate" {
+				m.quests.RecordEvent(userID, "mates", 1)
+			}
+		}
+	}
+	if rated && m.league != nil {
+		outcome := "loss"
+		if result.Winner == color {
+			outcome = "win"
+		} else if result.Winner == 0 {
+			outcome = "draw"
+		}
+		_ = m.league.RecordRatedGame(userID, opponent, outcome)
+	}
+}
+
 // recordSeriesResult updates a best-of series when a game finishes and starts
 // the next game with swapped colors until the target number of wins is reached.
 func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
@@ -370,10 +432,17 @@ func (m *Manager) recordSeriesResult(room *Room, result chess.Result) {
 // CleanupGames aborts and evicts stale single-player games, whether finished or
 // abandoned in progress, so m.games and engine work cannot grow without bound.
 func (m *Manager) CleanupGames(now time.Time, ttl time.Duration) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	removed := 0
-	for id, g := range m.games {
+	// Phase 1: snapshot candidates under a short manager lock. Cleanup must
+	// never hold Manager.mu while locking each Game and fsyncing a durable
+	// transition: a slow disk used to block every game creation and lookup.
+	m.mu.RLock()
+	candidates := make([]*Game, 0, len(m.games))
+	for _, g := range m.games {
+		candidates = append(candidates, g)
+	}
+	m.mu.RUnlock()
+	removed := make([]*Game, 0)
+	for _, g := range candidates {
 		g.mu.Lock()
 		expired := ttl > 0 && now.Sub(g.LastActivityAt) > ttl
 		if expired {
@@ -381,12 +450,25 @@ func (m *Manager) CleanupGames(now time.Time, ttl time.Duration) int {
 				g.abort()
 			}
 			g.persistTransitionLocked()
-			delete(m.games, id)
-			removed++
+			removed = append(removed, g)
 		}
 		g.mu.Unlock()
 	}
-	return removed
+	// Phase 2: remove only identities that are still the same map entry. The
+	// game may have been replaced or already evicted while persistence ran.
+	if len(removed) == 0 {
+		return 0
+	}
+	count := 0
+	m.mu.Lock()
+	for _, g := range removed {
+		if current, ok := m.games[g.ID]; ok && current == g {
+			delete(m.games, g.ID)
+			count++
+		}
+	}
+	m.mu.Unlock()
+	return count
 }
 
 // TickClocks charges elapsed time to every active game and room so timeouts
@@ -493,15 +575,21 @@ func (m *Manager) GameCount() int {
 	return len(m.games)
 }
 
-func (m *Manager) RoomCount() int             { return m.rooms.Count() }
-func (m *Manager) ArenaCount() int            { return m.arenas.Count() }
-func (m *Manager) Store() storage.Store       { return m.store }
-func (m *Manager) Rush() *RushService         { return m.rush }
-func (m *Manager) Rematch() *RematchService   { return m.rematch }
-func (m *Manager) Battles() *BattleManager    { return m.battles }
-func (m *Manager) Simuls() *SimulManager      { return m.simuls }
-func (m *Manager) FairPlay() *FairPlayService { return m.fairplay }
-func (m *Manager) TV() *TVService             { return m.tv }
+func (m *Manager) RoomCount() int                    { return m.rooms.Count() }
+func (m *Manager) ArenaCount() int                   { return m.arenas.Count() }
+func (m *Manager) Store() storage.Store              { return m.store }
+func (m *Manager) Rush() *RushService                { return m.rush }
+func (m *Manager) Rematch() *RematchService          { return m.rematch }
+func (m *Manager) Battles() *BattleManager           { return m.battles }
+func (m *Manager) Simuls() *SimulManager             { return m.simuls }
+func (m *Manager) FairPlay() *FairPlayService        { return m.fairplay }
+func (m *Manager) TV() *TVService                    { return m.tv }
+func (m *Manager) League() *LeagueService            { return m.league }
+func (m *Manager) Quests() *QuestService             { return m.quests }
+func (m *Manager) SetLAN(svc *lan.Service)           { m.lan = svc }
+func (m *Manager) LAN() *lan.Service                 { return m.lan }
+func (m *Manager) SetCluster(master *cluster.Master) { m.cluster = master }
+func (m *Manager) Cluster() *cluster.Master          { return m.cluster }
 
 func (m *Manager) SetStore(store storage.Store) {
 	m.store = store
@@ -515,5 +603,11 @@ func (m *Manager) SetStore(store storage.Store) {
 		m.rooms.SetSessionManager(m.sessions)
 		m.rooms.SetStore(store)
 		m.arenas.SetStore(store)
+		if repo, ok := store.(LeagueRepository); ok {
+			m.league.SetRepository(repo)
+		}
+		if repo, ok := store.(QuestRepository); ok {
+			m.quests.SetRepository(repo)
+		}
 	}
 }

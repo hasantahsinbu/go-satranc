@@ -20,3 +20,16 @@ UNVERIFIED (device required, exact steps recorded):
 
 These steps were not run in this environment (no browser/device available), so
 they are NOT marked CONFIRMED.
+
+## Phase 10 pages
+
+- `/variant-maker`: dimension selects and palette buttons have names; board
+  squares are buttons with arrow-key navigation across the actual width.
+- `/scanner`: upload/camera controls are labelled; confidence is not conveyed by
+  colour alone (low-confidence cells get a warning and manual picker); camera
+  tracks stop on hide/pagehide/unload.
+- `/lan`: peer cards use textContent, action buttons have names, and manual
+  address errors are announced with `role=status`.
+- `/leagues`, `/puzzles` quests, `/puzzle-studio`, `/report`: headings, progress
+  elements, print CSS and focus-visible outlines; no horizontal overflow at
+  390x844. The editor palette now sets `aria-label` alongside its title.

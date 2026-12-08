@@ -146,34 +146,30 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		http.Error(w, "arena not found", http.StatusNotFound)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := ssePrepare(w)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	_, _ = w.Write([]byte(": connected\n\n"))
-	flusher.Flush()
 
 	events, cancel := mgr.Arenas().transport.Subscribe("arena:" + id)
 	defer cancel()
-	send := func(name string, payload any) {
+	send := func(name string, payload any) bool {
 		raw, _ := json.Marshal(payload)
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
-		flusher.Flush()
+		return sseWrite(w, flusher, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw)) == nil
 	}
 	for _, replayed := range mgr.Arenas().transport.Replay("arena:"+id, lastEventID(r)) {
 		payload := any(replayed)
 		if len(replayed.Data) > 0 {
 			payload = replayed.Data
 		}
-		send(replayed.Type, payload)
+		if !send(replayed.Type, payload) {
+			return
+		}
 	}
 	st, _ := mgr.Arenas().State(id)
-	send("arena_leaderboard", st)
+	if !send("arena_leaderboard", st) {
+		return
+	}
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -186,10 +182,13 @@ func handleArenaEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if len(ev.Data) > 0 {
 				payload = ev.Data
 			}
-			send(ev.Type, payload)
+			if !send(ev.Type, payload) {
+				return
+			}
 		case <-ticker.C:
-			_, _ = fmt.Fprint(w, ": keepalive\n\n")
-			flusher.Flush()
+			if err := sseWrite(w, flusher, ": keepalive\n\n"); err != nil {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}

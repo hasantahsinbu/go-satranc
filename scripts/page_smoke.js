@@ -11,6 +11,7 @@ const expected = [
   'play', 'analysis', 'puzzles', 'endgame', 'tournaments',
   'editor', 'archive', 'account', 'settings', 'export', 'lessons', 'explorer', 'leaderboard', 'studio', 'articles',
   'battle', 'simul', 'openings', 'tv', 'coordinates', 'studies',
+  'variant-maker', 'lan', 'leagues', 'scanner', 'report', 'puzzle-studio',
 ];
 
 const initNames = {
@@ -32,6 +33,9 @@ function makeElement(id) {
     addEventListener() {}, appendChild() {}, append() {}, setAttribute() {},
     querySelector() { return null; }, querySelectorAll() { return []; },
     classList: { add() {}, remove() {}, toggle() {} },
+    dataset: {}, files: [], width: 0, height: 0, src: '', srcObject: null,
+    getContext() { return { drawImage() {} }; }, toBlob() {}, play() { return Promise.resolve(); },
+    focus() {}, remove() {},
   };
 }
 
@@ -40,23 +44,32 @@ for (const page of expected) {
   const elements = new Map();
   const GS = {};
   for (const name of Object.values(initNames)) GS[name] = () => undefined;
+  GS.api = () => Promise.resolve({ ok: false });
+  const location = { href: '/', origin: 'http://localhost', search: '' };
   const window = {
-    GS, location: { href: '/' },
+    GS, location,
     addEventListener(type, fn) { listeners[type] = fn; },
     dispatchEvent() { return true; },
   };
   window.window = window;
+  window.GSBoardCustom = { toFEN: () => '8/8/8/8/8/8/8/8 w - - 0 1', parseFEN: () => Array.from({ length: 8 }, () => Array(8).fill('')), render() {} };
   const document = {
     body: { dataset: { page } },
+    readyState: 'complete',
     getElementById(id) { if (!elements.has(id)) elements.set(id, makeElement(id)); return elements.get(id); },
     querySelector() { return null; }, querySelectorAll() { return []; },
     createElement: () => makeElement('dynamic'),
+    addEventListener() {}, documentElement: makeElement('html'),
   };
   const sandbox = {
-    window, document, console, setTimeout, clearTimeout,
+    window, document, console, setTimeout, clearTimeout, setInterval, clearInterval,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    indexedDB: undefined, navigator: {},
+    indexedDB: undefined,
+    navigator: { clipboard: { writeText: () => Promise.resolve() }, mediaDevices: undefined },
+    Promise, URLSearchParams, URL, FormData: class { append() {} },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }),
+    confirm: () => false, location,
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);

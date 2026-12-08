@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,12 @@ type snapshotData struct {
 	ArticleComments  map[string]ArticleComment       `json:"articleComments"`
 	Challenges       map[string]time.Time            `json:"challenges,omitempty"`
 	SegmentGen       uint64                          `json:"segmentGen,omitempty"`
+	// Phase 10 additive repositories. Empty maps are omitted so snapshots
+	// written before these records existed keep their byte representation.
+	Variants          map[string]VariantRecord    `json:"variants,omitempty"`
+	LeagueMemberships map[string]LeagueMembership `json:"leagueMemberships,omitempty"`
+	LeagueWeeks       map[string]LeagueWeek       `json:"leagueWeeks,omitempty"`
+	QuestProgress     map[string]QuestProgress    `json:"questProgress,omitempty"`
 }
 
 func newSnapshotData() snapshotData {
@@ -60,7 +67,11 @@ func newSnapshotData() snapshotData {
 		RushSessions: make(map[string]RushSession), RushBests: make(map[string]RushBest),
 		CustomPuzzles: make(map[string]CustomPuzzle), Articles: make(map[string]Article),
 		ArticleReactions: make(map[string]ArticleReaction), ArticleComments: make(map[string]ArticleComment),
-		Challenges: make(map[string]time.Time),
+		Challenges:        make(map[string]time.Time),
+		Variants:          make(map[string]VariantRecord),
+		LeagueMemberships: make(map[string]LeagueMembership),
+		LeagueWeeks:       make(map[string]LeagueWeek),
+		QuestProgress:     make(map[string]QuestProgress),
 	}
 }
 
@@ -289,6 +300,18 @@ func (d *snapshotData) ensureMaps() {
 	if d.Challenges == nil {
 		d.Challenges = make(map[string]time.Time)
 	}
+	if d.Variants == nil {
+		d.Variants = make(map[string]VariantRecord)
+	}
+	if d.LeagueMemberships == nil {
+		d.LeagueMemberships = make(map[string]LeagueMembership)
+	}
+	if d.LeagueWeeks == nil {
+		d.LeagueWeeks = make(map[string]LeagueWeek)
+	}
+	if d.QuestProgress == nil {
+		d.QuestProgress = make(map[string]QuestProgress)
+	}
 }
 
 type replayOutcome struct {
@@ -441,6 +464,16 @@ func validateLogPayload(ev logEvent) error {
 		destination = new(RushBest)
 	case "customPuzzle.put":
 		destination = new(CustomPuzzle)
+	case "variant.put":
+		destination = new(VariantRecord)
+	case "variant.delete":
+		destination = new(string)
+	case "leagueMembership.put":
+		destination = new(LeagueMembership)
+	case "leagueWeek.put":
+		destination = new(LeagueWeek)
+	case "questProgress.put":
+		destination = new(QuestProgress)
 	case "article.put":
 		destination = new(Article)
 	case "articleReaction.put":
@@ -584,6 +617,31 @@ func (s *FileStore) apply(ev logEvent) error {
 		var id string
 		if json.Unmarshal(ev.Payload, &id) == nil {
 			delete(s.snap.CustomPuzzles, id)
+		}
+	case "variant.put":
+		var v VariantRecord
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.Variants[v.ID] = v
+		}
+	case "variant.delete":
+		var id string
+		if json.Unmarshal(ev.Payload, &id) == nil {
+			delete(s.snap.Variants, id)
+		}
+	case "leagueMembership.put":
+		var v LeagueMembership
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.LeagueMemberships[v.UserID] = v
+		}
+	case "leagueWeek.put":
+		var v LeagueWeek
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.LeagueWeeks[leagueWeekKey(v.WeekKey, v.Tier)] = v
+		}
+	case "questProgress.put":
+		var v QuestProgress
+		if json.Unmarshal(ev.Payload, &v) == nil {
+			s.snap.QuestProgress[questProgressKey(v.UserID, v.DayKey, v.QuestID)] = v
 		}
 	case "article.put":
 		var v Article
@@ -1147,6 +1205,146 @@ func (s *FileStore) DeleteCustomPuzzle(id string) error {
 	return s.commit("customPuzzle.delete", id, func() { delete(s.snap.CustomPuzzles, id) })
 }
 
+// --- Phase 10 repositories -------------------------------------------------
+
+func (s *FileStore) PutVariant(v VariantRecord) error {
+	return s.commit("variant.put", v, func() { s.snap.Variants[v.ID] = v })
+}
+
+func (s *FileStore) GetVariant(id string) (VariantRecord, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.snap.Variants[id]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListVariants(ownerID string, publicOnly bool, limit int) ([]VariantRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []VariantRecord{}
+	for _, v := range s.snap.Variants {
+		if publicOnly && !v.Public {
+			continue
+		}
+		if ownerID != "" && v.OwnerID != ownerID && !v.Public {
+			continue
+		}
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *FileStore) DeleteVariant(id string) error {
+	return s.commit("variant.delete", id, func() { delete(s.snap.Variants, id) })
+}
+
+func (s *FileStore) FindVariantByShareCode(code string) (VariantRecord, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, v := range s.snap.Variants {
+		if v.ShareCode != "" && v.ShareCode == code {
+			return v, true, nil
+		}
+	}
+	return VariantRecord{}, false, nil
+}
+
+func (s *FileStore) PutLeagueMembership(v LeagueMembership) error {
+	return s.commit("leagueMembership.put", v, func() { s.snap.LeagueMemberships[v.UserID] = v })
+}
+
+func (s *FileStore) GetLeagueMembership(userID string) (LeagueMembership, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.snap.LeagueMemberships[userID]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListLeagueMemberships(tier int) ([]LeagueMembership, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []LeagueMembership{}
+	for _, v := range s.snap.LeagueMemberships {
+		if tier < 0 || v.Tier == tier {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UserID < out[j].UserID })
+	return out, nil
+}
+
+func (s *FileStore) PutLeagueWeek(v LeagueWeek) error {
+	return s.commit("leagueWeek.put", v, func() {
+		s.snap.LeagueWeeks[leagueWeekKey(v.WeekKey, v.Tier)] = v
+	})
+}
+
+func (s *FileStore) GetLeagueWeek(weekKey string, tier int) (LeagueWeek, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.snap.LeagueWeeks[leagueWeekKey(weekKey, tier)]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListLeagueWeeks() ([]LeagueWeek, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []LeagueWeek{}
+	for _, v := range s.snap.LeagueWeeks {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].WeekKey == out[j].WeekKey {
+			return out[i].Tier < out[j].Tier
+		}
+		return out[i].WeekKey < out[j].WeekKey
+	})
+	return out, nil
+}
+
+func (s *FileStore) PutQuestProgress(v QuestProgress) error {
+	return s.commit("questProgress.put", v, func() {
+		s.snap.QuestProgress[questProgressKey(v.UserID, v.DayKey, v.QuestID)] = v
+	})
+}
+
+func (s *FileStore) GetQuestProgress(userID, dayKey, questID string) (QuestProgress, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v, ok := s.snap.QuestProgress[questProgressKey(userID, dayKey, questID)]
+	return v, ok, nil
+}
+
+func (s *FileStore) ListQuestProgress(userID, dayKey string) ([]QuestProgress, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := []QuestProgress{}
+	for _, v := range s.snap.QuestProgress {
+		if v.UserID == userID && v.DayKey == dayKey {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].QuestID < out[j].QuestID })
+	return out, nil
+}
+
+func leagueWeekKey(week string, tier int) string {
+	return week + "\x00" + strconv.Itoa(tier)
+}
+
+func questProgressKey(userID, dayKey, questID string) string {
+	return userID + "\x00" + dayKey + "\x00" + questID
+}
+
 func (s *FileStore) PutArticle(v Article) error {
 	return s.commit("article.put", v, func() { s.snap.Articles[v.ID] = v })
 }
@@ -1221,6 +1419,8 @@ const (
 	maxSessions      = 4096
 	maxRushSessions  = 4096
 	maxCustomPuzzles = 8192
+	maxVariants      = 8192
+	maxQuestProgress = 32768
 )
 
 func trimEvents(events []GameEvent) []GameEvent {
@@ -1258,6 +1458,34 @@ func (s *FileStore) trimMapsLocked() {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
 		for _, e := range entries[:len(entries)-maxRushSessions] {
 			delete(s.snap.RushSessions, e.key)
+		}
+	}
+	if len(s.snap.Variants) > maxVariants {
+		type entry struct {
+			key string
+			at  time.Time
+		}
+		entries := []entry{}
+		for key, variant := range s.snap.Variants {
+			entries = append(entries, entry{key: key, at: variant.UpdatedAt})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
+		for _, e := range entries[:len(entries)-maxVariants] {
+			delete(s.snap.Variants, e.key)
+		}
+	}
+	if len(s.snap.QuestProgress) > maxQuestProgress {
+		type entry struct {
+			key string
+			at  time.Time
+		}
+		entries := []entry{}
+		for key, progress := range s.snap.QuestProgress {
+			entries = append(entries, entry{key: key, at: progress.UpdatedAt})
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].at.Before(entries[j].at) })
+		for _, e := range entries[:len(entries)-maxQuestProgress] {
+			delete(s.snap.QuestProgress, e.key)
 		}
 	}
 }

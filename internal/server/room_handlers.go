@@ -427,19 +427,10 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	projectionID := canonicalRoomViewer(room, clientID)
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := ssePrepare(w)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	// Commit the headers and a comment immediately: no proxy or browser can
-	// buffer the stream waiting for the first real event.
-	_, _ = w.Write([]byte(": connected\n\n"))
-	flusher.Flush()
 
 	if spectatorID != "" {
 		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
@@ -447,19 +438,24 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	events, cancel := mgr.Transport().Subscribe(roomID)
 	defer cancel()
 
-	send := func(name string, payload any) {
+	send := func(name string, payload any) bool {
 		raw := filteredSSEData(name, payload, projectionID, spectatorID != "")
+		parts := []string{}
 		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
-			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
+			parts = append(parts, fmt.Sprintf("id: %d\n", ev.Seq))
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
-		flusher.Flush()
+		parts = append(parts, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw))
+		return sseWrite(w, flusher, parts...) == nil
 	}
 	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
-		send(replayed.Type, replayed)
+		if !send(replayed.Type, replayed) {
+			return
+		}
 	}
 	snap, _ := mgr.Rooms().Snapshot(roomID, projectionID)
-	send("hello", snap)
+	if !send("hello", snap) {
+		return
+	}
 
 	ticker := time.NewTicker(RoomStreamTick)
 	defer ticker.Stop()
@@ -469,10 +465,14 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !open {
 				return
 			}
-			send(ev.Type, ev)
+			if !send(ev.Type, ev) {
+				return
+			}
 		case <-ticker.C:
 			mgr.Rooms().TouchSpectator(roomID, spectatorID)
-			send("tick", map[string]any{"serverNow": time.Now().UnixMilli(), "roomId": room.ID})
+			if !send("tick", map[string]any{"serverNow": time.Now().UnixMilli(), "roomId": room.ID}) {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}
@@ -494,36 +494,36 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	projectionID := canonicalRoomViewer(room, clientID)
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := ssePrepare(w)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
 
 	events, cancel := mgr.Transport().Subscribe(roomID)
 	defer cancel()
 
-	send := func(name string, payload any) {
+	send := func(name string, payload any) bool {
 		raw := filteredSSEData(name, payload, projectionID, spectatorID != "")
+		parts := []string{}
 		if ev, ok := payload.(realtime.Event); ok && ev.Seq > 0 {
-			_, _ = fmt.Fprintf(w, "id: %d\n", ev.Seq)
+			parts = append(parts, fmt.Sprintf("id: %d\n", ev.Seq))
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
-		flusher.Flush()
+		parts = append(parts, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw))
+		return sseWrite(w, flusher, parts...) == nil
 	}
 
 	if spectatorID != "" {
 		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
 	}
 	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
-		send(replayed.Type, replayed)
+		if !send(replayed.Type, replayed) {
+			return
+		}
 	}
 	snap, _ := mgr.Rooms().Snapshot(roomID, projectionID)
-	send("hello", snap)
+	if !send("hello", snap) {
+		return
+	}
 	keepalive := time.NewTicker(RoomKeepaliveTick)
 	defer keepalive.Stop()
 	for {
@@ -532,11 +532,14 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !open {
 				return
 			}
-			send(ev.Type, ev)
+			if !send(ev.Type, ev) {
+				return
+			}
 		case <-keepalive.C:
 			mgr.Rooms().TouchSpectator(roomID, spectatorID)
-			_, _ = fmt.Fprint(w, ": keepalive\n\n")
-			flusher.Flush()
+			if err := sseWrite(w, flusher, ": keepalive\n\n"); err != nil {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}

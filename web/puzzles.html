@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#0e1015">
 <title>Bulmacalar · go-satranc</title>
 <link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/p10-leagues.css">
 </head>
 <body data-page="puzzles">
 <div id="sharedShell"></div>
@@ -63,6 +64,11 @@
         <button id="puzzleNextBtn" class="small">Sonraki Bulmaca</button>
         <button id="puzzleRushBtn" class="small">Puzzle Rush</button>
     </div>
+    <section id="questPanel" class="panel" aria-labelledby="questTitle">
+      <h3 id="questTitle">Günün Görevleri</h3>
+      <p id="questStatus" class="muted" role="status" aria-live="polite">Görevler yükleniyor…</p>
+      <div id="questList" class="quest-list"></div>
+    </section>
   </main>
 </div>
 <script defer src="/shared-shell.js"></script>

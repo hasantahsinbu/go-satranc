@@ -277,3 +277,22 @@ checks request counters and redaction. Locally in Termux, `make ci` stops at the
 ## Pinned baseline metadata (V21-45)
 
 Commit, toolchain, platform and CPU metadata for the executed benchmark baseline are recorded in `docs/BENCHMARK_BASELINE.md`; CI archives the authoritative `bench-metadata.txt` and `bench-results.log` artifacts.
+
+## Phase 10 allocation work (2026-12-08, arm64)
+
+`go test -run '^$' -bench='BenchmarkIsSquareAttacked|BenchmarkMakeUnmake|BenchmarkGenerateLegalMoves|BenchmarkFENParse|BenchmarkEvaluatePosition|BenchmarkTTProbeStore' -benchmem -count=3 ./internal/chess ./internal/ai`
+
+| Benchmark | ns/op (range) | B/op | allocs/op |
+|---|---|---|---|
+| IsSquareAttacked | 170–188 | 0 | 0 |
+| MakeUnmake | 136–143 | 0 | 0 |
+| GenerateLegalMoves | 22,893–24,992 | 2,688 | 2 |
+| FENParse | 5,935–7,062 | 224 | 17 |
+| EvaluatePosition | 5,930–6,885 | 0 | 0 |
+| TTProbeStore | 157–168 | 0 | 0 |
+
+`Evaluate` was 2 allocs/op before replacing per-call slice literals with fixed
+arrays; attack detection, make/unmake and TT probe/store were already 0 allocs.
+`testing.AllocsPerRun` now fails on an attack/evaluation regression and on a
+legal-move allocation above 2/op. The 500-player stress CPU profile is dominated
+by syscalls and HTTP, with `GeneratePseudoMoves` the largest chess allocation.

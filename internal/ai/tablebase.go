@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"go-satranc/internal/ai/tb5"
 	"go-satranc/internal/chess"
 )
 
@@ -28,6 +29,10 @@ type TablebaseResult struct {
 	DTMPlies  int    `json:"dtmPlies,omitempty"`
 	DTMMoves  int    `json:"dtmMoves,omitempty"`
 	Source    string `json:"source,omitempty"`
+	// Phase 10 additive TB5 fields. Older clients ignore them.
+	BestMoveUCI string `json:"bestMoveUci,omitempty"`
+	DTZPlies    int    `json:"dtzPlies,omitempty"`
+	Material    string `json:"material,omitempty"`
 }
 
 const tbMate = 100000
@@ -47,6 +52,8 @@ var tbCache = struct {
 	dir     string
 }{entries: make(map[uint64]tbEntry)}
 
+var tbCacheLoadOnce sync.Once
+
 // TablebaseDir resolves the on-disk cache directory. GO_SATRANC_TB_DIR wins;
 // otherwise the data directory (or the OS temp directory) is used.
 func TablebaseDir() string {
@@ -60,27 +67,30 @@ func TablebaseDir() string {
 }
 
 func ensureTBCacheLoaded() {
-	tbCache.Lock()
-	defer tbCache.Unlock()
-	if tbCache.loaded {
-		return
-	}
-	tbCache.loaded = true
-	tbCache.dir = TablebaseDir()
-	f, err := os.Open(filepath.Join(tbCache.dir, "cache.jsonl"))
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 4096), 1<<20)
-	for scanner.Scan() {
-		var e tbEntry
-		if json.Unmarshal(scanner.Bytes(), &e) != nil || e.Checksum != tbChecksum(e) || e.Signature == "" {
-			continue
+	tbCacheLoadOnce.Do(func() {
+		dir := TablebaseDir()
+		loaded := make(map[uint64]tbEntry)
+		if f, err := os.Open(filepath.Join(dir, "cache.jsonl")); err == nil {
+			scanner := bufio.NewScanner(f)
+			scanner.Buffer(make([]byte, 0, 4096), 1<<20)
+			for scanner.Scan() {
+				var e tbEntry
+				if json.Unmarshal(scanner.Bytes(), &e) != nil || e.Checksum != tbChecksum(e) || e.Signature == "" {
+					continue
+				}
+				loaded[e.Key] = e
+			}
+			_ = f.Close()
 		}
-		tbCache.entries[e.Key] = e
-	}
+		// Disk I/O happened outside tbCache; the swap is a short locked merge.
+		tbCache.Lock()
+		tbCache.dir = dir
+		for k, v := range loaded {
+			tbCache.entries[k] = v
+		}
+		tbCache.loaded = true
+		tbCache.Unlock()
+	})
 }
 
 func tbChecksum(e tbEntry) uint64 {
@@ -108,13 +118,20 @@ func tbPersist(e tbEntry) {
 	if err != nil {
 		return
 	}
-	_, _ = f.Write(append(data, '\n'))
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		return
+	}
+	_ = f.Sync()
 }
 
 // TablebaseSignature returns a canonical material name for one of the seven
 // supported endgames, or "" when the position is out of scope.
 func TablebaseSignature(p *chess.Position) string {
-	if p == nil || p.Variant != "" && p.Variant != string(chess.VariantStandard) {
+	if p == nil {
+		return ""
+	}
+	if p.Variant != "" && p.Variant != string(chess.VariantStandard) &&
+		p.Variant != string(chess.VariantChess960) {
 		return ""
 	}
 	if p.Castling != 0 || p.EP.Valid() || p.IsCrazyhouse() {
@@ -229,18 +246,38 @@ func resultFromEntry(e tbEntry, source string) TablebaseResult {
 var tb4Jobs = struct {
 	sync.Mutex
 	running map[uint64]bool
-}{running: make(map[uint64]bool)}
+	closed  bool
+	slots   chan struct{}
+	wg      sync.WaitGroup
+}{running: make(map[uint64]bool), slots: make(chan struct{}, 2)}
+
+var tb4Ctx, tb4Cancel = context.WithCancel(context.Background())
+
+// StopTablebaseGeneration cancels and joins bounded four-piece generators.
+func StopTablebaseGeneration() {
+	tb4Jobs.Lock()
+	tb4Jobs.closed = true
+	tb4Jobs.Unlock()
+	tb4Cancel()
+	tb4Jobs.wg.Wait()
+}
 
 func startFourPieceGeneration(name string, p chess.Position) {
 	key := p.ComputeHash() ^ uint64(p.STM+2)*0x9E3779B97F4A7C15
 	tb4Jobs.Lock()
-	if tb4Jobs.running[key] {
+	if tb4Jobs.closed || tb4Jobs.running[key] || len(tb4Jobs.slots) >= cap(tb4Jobs.slots) {
 		tb4Jobs.Unlock()
 		return
 	}
 	tb4Jobs.running[key] = true
+	tb4Jobs.slots <- struct{}{}
+	tb4Jobs.wg.Add(1)
 	tb4Jobs.Unlock()
 	go func() {
+		defer func() {
+			<-tb4Jobs.slots
+			tb4Jobs.wg.Done()
+		}()
 		defer func() {
 			tb4Jobs.Lock()
 			delete(tb4Jobs.running, key)
@@ -250,7 +287,7 @@ func startFourPieceGeneration(name string, p chess.Position) {
 		if name == "KBBvK" {
 			timeout = 45 * time.Second
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(tb4Ctx, timeout)
 		defer cancel()
 		maxDepth := 80
 		if name == "KBBvK" {
@@ -282,6 +319,23 @@ func startFourPieceGeneration(name string, p chess.Position) {
 // the same distance-to-mate recurrence with a cycle-aware transposition table
 // and a hard deadline. Unsupported or timed-out positions return Proven=false.
 func TablebaseProbe(p *chess.Position, timeout time.Duration) TablebaseResult {
+	// Phase 10 TB5: the four-slot materials KQvKP/KRvKP (and the five-piece
+	// materials when their exact files exist) are probed before the legacy
+	// bounded path. A missing table is reported as unproven, never as a draw.
+	if _, ok := tb5.MaterialFor(p); ok {
+		if res, supported := tb5.Probe(p); supported {
+			out := TablebaseResult{Supported: true, Proven: res.Proven, WDL: int(res.WDL),
+				DTMPlies: res.DTMPlies, DTMMoves: (res.DTMPlies + 1) / 2, Source: res.Source,
+				Signature: string(res.Material), Material: string(res.Material),
+				BestMoveUCI: res.BestMoveUCI, DTZPlies: res.DTMPlies}
+			if res.Proven {
+				return out
+			}
+			if res.Source == "missing" {
+				return out
+			}
+		}
+	}
 	name := TablebaseSignature(p)
 	if !isSupportedTablebase(name) {
 		return TablebaseResult{Supported: false, Signature: name}

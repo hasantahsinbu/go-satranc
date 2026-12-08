@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e1015">
+<title>Varyant Atölyesi · go-satranc</title>
+<link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/p10-variant.css">
+</head>
+<body data-page="variant-maker">
+<div id="sharedShell"></div>
+<div class="app">
+  <main id="mainContent" class="view">
+    <h2>Varyant Atölyesi</h2>
+    <p class="muted">6x6, 8x8 ve 10x8 tahtalarda standart ve peri taşlarıyla kendi varyantını kur. Hamleler veriyle tanımlanır; kod çalıştırılmaz.</p>
+    <section class="panel">
+      <div class="row">
+        <label>Ad <input id="variantName" maxlength="80" value="10x8 Fairy War"></label>
+        <label>Tahta
+          <select id="variantWidth" aria-label="Tahta genişliği">
+            <option value="6">6 dosya</option><option value="8" selected>8 dosya</option><option value="10">10 dosya</option>
+          </select>
+        </label>
+        <label>Yükseklik
+          <select id="variantHeight" aria-label="Tahta yüksekliği">
+            <option value="6">6 sıra</option><option value="8" selected>8 sıra</option>
+          </select>
+        </label>
+        <label>Taraf
+          <select id="variantSide"><option value="white">Beyaz</option><option value="black">Siyah</option></select>
+        </label>
+        <label>Zorluk
+          <select id="variantDifficulty"><option value="1">1</option><option value="3" selected>3</option><option value="6">6</option><option value="8">8</option></select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span id="variantPalette" class="piece-palette" role="toolbar" aria-label="Taş paleti"></span>
+        <button id="variantEraseBtn" class="secondary small" type="button">Sil</button>
+      </div>
+      <div class="variant-board-wrap">
+        <div id="variantBoard" class="variant-board" role="grid" aria-label="Varyant tahtası"></div>
+      </div>
+      <label class="fen-label">Başlangıç FEN
+        <textarea id="variantFen" rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="row">
+        <button id="variantValidateBtn" class="secondary small" type="button">FEN'i doğrula</button>
+        <button id="variantSaveBtn" class="small" type="button">Sunucuya kaydet</button>
+        <button id="variantShareBtn" class="secondary small" type="button">Paylaşım kodunu üret</button>
+        <button id="variantCopyBtn" class="secondary small" type="button">Bağlantıyı kopyala</button>
+        <button id="variantPlayBtn" class="small" type="button">Yapay zekâya karşı oyna</button>
+      </div>
+      <p id="variantStatus" class="muted" role="status" aria-live="polite"></p>
+      <label>Paylaşım kodu / bağlantı <input id="variantFenOut" readonly></label>
+    </section>
+    <section class="panel">
+      <h3>Oyun</h3>
+      <div id="variantGameBoard" class="variant-board" role="grid" aria-label="Varyant oyun tahtası"></div>
+      <p id="variantTurn" class="muted" aria-live="polite">Yeni oyun bekleniyor.</p>
+      <div id="variantMoveList" class="history"></div>
+      <button id="variantNewBtn" class="secondary small" type="button">Yeni oyun</button>
+    </section>
+    <section class="panel">
+      <h3>Kurallar</h3>
+      <ul id="variantRules" class="muted">
+        <li>Şah mat, şahı olmayan tarafın kaybıdır.</li>
+        <li>Fairy taşları: A başpiskopos, C şansölye, M amazon, H gece binicisi.</li>
+        <li>Özel kurallar veri olarak saklanır ve sunucuda doğrulanır.</li>
+      </ul>
+      <p class="muted">Bu sayfa yalnızca yerel dosya ve API kullanır; dış servis çağırmaz.</p>
+    </section>
+  </main>
+</div>
+<script defer src="/shared-shell.js"></script>
+<script defer src="/core/dom.js"></script>
+<script defer src="/core/api.js"></script>
+<script defer src="/core/storage.js"></script>
+<script defer src="/core/events.js"></script>
+<script defer src="/core/notifier.js"></script>
+<script defer src="/core/timers.js"></script>
+<script defer src="/shared.js"></script>
+<script defer src="/board/custom.js"></script>
+<script defer src="/pages/variant-maker.js"></script>
+</body>
+</html>

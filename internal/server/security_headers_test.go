@@ -70,10 +70,13 @@ func TestSecurityHeadersOnAllPages(t *testing.T) {
 			t.Errorf("%s: Referrer-Policy = %q", path, got)
 		}
 		permissions := rec.Header().Get("Permissions-Policy")
-		for _, feature := range []string{"camera=()", "microphone=()", "geolocation=()", "payment=()"} {
+		for _, feature := range []string{"camera=(self)", "microphone=(self)", "geolocation=()", "payment=()"} {
 			if !strings.Contains(permissions, feature) {
 				t.Errorf("%s: Permissions-Policy missing %q: %s", path, feature, permissions)
 			}
+		}
+		if strings.Contains(permissions, "camera=*") || strings.Contains(permissions, "microphone=*") {
+			t.Errorf("%s: Permissions-Policy wildcard: %s", path, permissions)
 		}
 		if rec.Header().Get("Strict-Transport-Security") != "" {
 			t.Errorf("%s: HSTS set for plain HTTP", path)

@@ -92,3 +92,16 @@ Gates: `make ci`, `make js-smoke` (all VM smokes), `make v3-gates`,
 The annotated `v4.0.0` tag is **planned, not created** by this run; no push
 is performed. Device-only mobile checks are recorded as UNVERIFIED with exact
 steps rather than claimed as passed.
+
+## Phase 10 gate additions
+
+- [ ] `--gen-tb5` evidence (all requested materials complete/verified, or the
+  documented compute limitation with no incomplete file published).
+- [ ] `--stress` CI-safe and manual runs recorded; no unexpected 5xx/panic and
+  shutdown returns near baseline.
+- [ ] Two-viewport browser sweep including `/variant-maker`, `/lan`, `/leagues`,
+  `/scanner`, `/report`, `/puzzle-studio`, article/study/room flows.
+- [ ] Permissions-Policy is `camera=(self), microphone=(self)` exactly.
+- [ ] New smoke scripts are in `make js-smoke`; new assets are in
+  `webAssetFiles`, `pageRoutes`, service-worker precache and navigation.
+- [ ] `docs/PHASE10_BUG_ANALYSIS.md` and `docs/AUDIT_DEFECTS.md` updated.

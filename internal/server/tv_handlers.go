@@ -40,9 +40,8 @@ func handleTVEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		http.Error(w, "tv unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
+	flusher, ok := ssePrepare(w)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
 	// Compute the initial snapshot before subscribing so the first frame is
@@ -51,20 +50,16 @@ func handleTVEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	events, cancel := mgr.TV().Subscribe()
 	defer cancel()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	_, _ = w.Write([]byte(": connected\n\n"))
-	send := func(name string, payload any) {
+	send := func(name string, payload any) bool {
 		raw, err := json.Marshal(payload)
 		if err != nil {
-			return
+			return false
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
-		flusher.Flush()
+		return sseWrite(w, flusher, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw)) == nil
 	}
-	send("tv_featured", initial)
+	if !send("tv_featured", initial) {
+		return
+	}
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -74,14 +69,18 @@ func handleTVEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !open {
 				return
 			}
-			send(ev.Type, ev.Payload)
+			if !send(ev.Type, ev.Payload) {
+				return
+			}
 		case <-ticker.C:
 			snap := mgr.TV().Snapshot()
 			roomID := ""
 			if snap != nil {
 				roomID = snap.RoomID
 			}
-			send("tv_tick", TVTick{ServerNow: time.Now().UnixMilli(), RoomID: roomID})
+			if !send("tv_tick", TVTick{ServerNow: time.Now().UnixMilli(), RoomID: roomID}) {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}
