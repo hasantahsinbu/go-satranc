@@ -255,6 +255,13 @@ func HandleVariantGameNew(w http.ResponseWriter, r *http.Request, mgr *Manager) 
 		writeJSON(w, http.StatusNotFound, APIError{Error: "variant not found"})
 		return
 	}
+	// Public records and a matching share code are shareable capabilities.
+	// A private record loaded only by its opaque ID still requires ownership.
+	shareCapability := strings.TrimSpace(req.ShareCode) != "" && strings.TrimSpace(req.ShareCode) == rec.ShareCode
+	if !rec.Public && !shareCapability && rec.OwnerID != owner {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "variant owner required"})
+		return
+	}
 	spec, _, err := custom.DecodeShareCode(rec.ShareCode)
 	if err != nil {
 		// A stored canonical record is authoritative even if the share code was

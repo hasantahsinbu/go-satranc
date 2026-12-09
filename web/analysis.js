@@ -215,10 +215,12 @@
     const selected=evalGraphData.findIndex(v=>v.ply===currentPly);
     evalGraphData.forEach((v,i)=>{
       const active=i===(selected>=0?selected:evalGraphData.length-1),known=v.known!==false;
-      const point=graphEl('circle',{cx:x(i),cy:known?y(v):87.5,r:active?7:5,
-        fill:active?'#f0b429':(known?'#79a7ff':'#606979'),stroke:'#11151d','stroke-width':2,
-        tabindex:0,role:'button','aria-label':graphPointLabel(v)+'. Seçmek için Enter'});
+      const cy=known?y(v):87.5;
+      const point=graphEl('g',{tabindex:0,role:'button','aria-label':graphPointLabel(v)+'. Seçmek için Enter'});
       point.appendChild(graphEl('title',{},graphPointLabel(v)));
+      point.appendChild(graphEl('circle',{cx:x(i),cy:cy,r:20,'class':'graph-hit'}));
+      point.appendChild(graphEl('circle',{cx:x(i),cy:cy,r:active?7:5,
+        fill:active?'#f0b429':(known?'#79a7ff':'#606979'),stroke:'#11151d','stroke-width':2,'pointer-events':'none'}));
       const choose=()=>{ if(v.node) analysisGoto(v.node.id); };
       point.addEventListener('click',choose);
       point.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});
@@ -929,6 +931,7 @@
   let analysisDrag=null, analysisSuppressClick=false;
   function cancelAnalysisDrag(){
     const drag=analysisDrag; analysisDrag=null;
+    if(analysisBoard) analysisBoard.style.touchAction='';
     if(drag&&drag.ghost) drag.ghost.remove();
     analysisSelected=null; renderLiveBoard();
   }
@@ -952,6 +955,7 @@
       if((turn==='w')!==(pc>0)) return;
       if(!(snap.legalMoves||[]).some(m=>m.from===from)) return;
       analysisDrag={from:from,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,ghost:null};
+      if(e.pointerType!=='mouse') analysisBoard.style.touchAction='none';
       // Preserve the square target of a plain click; capture only real drags.
     });
     analysisBoard.addEventListener('pointermove',e=>{
@@ -971,7 +975,7 @@
     });
     analysisBoard.addEventListener('pointerup',async e=>{
       if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
-      const drag=analysisDrag; analysisDrag=null;
+      const drag=analysisDrag; analysisDrag=null; analysisBoard.style.touchAction='';
       try{ analysisBoard.releasePointerCapture(drag.id); }catch(err){}
       if(drag.ghost) drag.ghost.remove();
       if(!drag.moved) return;

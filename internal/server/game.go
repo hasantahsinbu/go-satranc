@@ -26,6 +26,10 @@ type Settings struct {
 	Persona          string
 	FEN              string
 	Variant          string
+	// Unrated marks casual/friend tables whose result must never touch the
+	// Glicko pools or weekly league. Single-player games already use a
+	// separate unrated path.
+	Unrated bool
 }
 
 // Game holds all state for one session. All fields are protected by mu.

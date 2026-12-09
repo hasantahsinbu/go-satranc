@@ -71,92 +71,7 @@ func buildThree(kind chess.Piece) *threeTable {
 			}
 		}
 	}
-	t := &threeTable{kind: kind, wdl: make([]int8, threeN), dtm: make([]uint16, threeN)}
-	for i := 0; i < threeN; i++ {
-		sk, wk, piece, stm := threeDecode(i)
-		p, ok := threePosition(kind, sk, wk, piece, chess.Color(1-2*stm))
-		if !ok || !threeLegal(p, stm) {
-			t.wdl[i] = threeInvalid
-			t.dtm[i] = dtmNone
-			continue
-		}
-		moves := chess.GenerateLegalMoves(p)
-		if len(moves) == 0 {
-			if chess.InCheck(p) {
-				t.wdl[i], t.dtm[i] = threeLoss, 0
-			} else {
-				t.wdl[i], t.dtm[i] = threeDraw, dtmNone
-			}
-			continue
-		}
-		if kind == chess.Bishop || kind == chess.Knight {
-			// K+B/K+N versus K cannot force mate.
-			t.wdl[i], t.dtm[i] = threeDraw, dtmNone
-			continue
-		}
-		t.wdl[i] = threeUnknown
-		t.dtm[i] = dtmNone
-	}
-	for pass := 0; pass < 256; pass++ {
-		changed := false
-		for i := 0; i < threeN; i++ {
-			if t.wdl[i] != threeUnknown {
-				continue
-			}
-			sk, wk, piece, stm := threeDecode(i)
-			p, _ := threePosition(kind, sk, wk, piece, chess.Color(1-2*stm))
-			moves := chess.GenerateLegalMoves(p)
-			winDTM := int(1 << 30)
-			maxWinDTM := 0
-			allKnown, anyLoss, anyDraw, anyWin := true, false, false, false
-			for _, m := range moves {
-				cw, cd := t.childAfter(p, m)
-				if cw == threeUnknown || cw == threeInvalid {
-					allKnown = false
-					continue
-				}
-				switch cw {
-				case threeLoss:
-					anyLoss = true
-					if int(cd) < winDTM {
-						winDTM = int(cd)
-					}
-				case threeWin:
-					anyWin = true
-					if int(cd) > maxWinDTM {
-						maxWinDTM = int(cd)
-					}
-				default:
-					anyDraw = true
-				}
-			}
-			if anyLoss {
-				t.wdl[i] = threeWin
-				t.dtm[i] = uint16(winDTM + 1)
-				changed = true
-				continue
-			}
-			if allKnown && len(moves) > 0 {
-				if anyDraw {
-					t.wdl[i], t.dtm[i] = threeDraw, dtmNone
-				} else if anyWin {
-					t.wdl[i] = threeLoss
-					t.dtm[i] = uint16(maxWinDTM + 1)
-				} else {
-					t.wdl[i], t.dtm[i] = threeDraw, dtmNone
-				}
-				changed = true
-			}
-		}
-		if !changed {
-			break
-		}
-	}
-	for i := 0; i < threeN; i++ {
-		if t.wdl[i] == threeUnknown {
-			t.wdl[i], t.dtm[i] = threeDraw, dtmNone
-		}
-	}
+	t := buildThreeLegacy(kind)
 	threeMu.Lock()
 	threeCache[kind] = t
 	threeMu.Unlock()
@@ -213,6 +128,7 @@ func threePosition(kind chess.Piece, sk, wk, piece int, stm chess.Color) (*chess
 	for i := range p.Board {
 		p.Board[i] = chess.Empty
 	}
+	p.EP = chess.NoSquare
 	p.Board[square64(sk)] = chess.WK
 	p.Board[square64(wk)] = chess.BK
 	p.Board[square64(piece)] = chess.WP

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -12,7 +13,7 @@
 <body data-page="studies">
 <div id="sharedShell"></div>
 <div class="app studies-app">
-  <main id="mainContent" class="view">
+  <main id="mainContent" class="view" tabindex="-1">
     <h1>Çalışma Defteri</h1>
     <p class="muted">Çok bölümlü çalışmalar, dallanan varyantlar, notlar, oklar ve kare vurguları. Paylaşım bağlantıları salt okunurdur.</p>
 
@@ -92,7 +93,7 @@
 
       <section id="studiesTreePane" class="panel studies-pane" data-tab="tree" aria-label="Hamle ağacı ve düzenleme">
         <h2>Ağaç ve düzenleme</h2>
-        <div id="studiesTree" class="studies-tree" role="tree" aria-label="Hamle ağacı"></div>
+        <div id="studiesTree" class="studies-tree" role="group" aria-label="Hamle ağacı"></div>
         <div class="studies-editor">
           <label for="studiesNodeComment">Düğüm notu</label>
           <textarea id="studiesNodeComment" maxlength="4000" placeholder="Bu hamle için düz metin not…"></textarea>
@@ -119,13 +120,13 @@
             </label>
             <button id="studiesArrowAddBtn" type="button" class="secondary small">Ok ekle</button>
           </div>
-          <div id="studiesArrowList" class="studies-arrow-list" aria-label="Ekli oklar"></div>
+          <div id="studiesArrowList" class="studies-arrow-list" role="group" aria-label="Ekli oklar"></div>
           <div class="studies-arrow-row">
             <label>Vurgu karesi<input id="studiesHighlight" type="text" maxlength="2" spellcheck="false" placeholder="e4"></label>
             <button id="studiesHighlightAddBtn" type="button" class="secondary small">Vurgu ekle</button>
             <button id="studiesHighlightRemoveBtn" type="button" class="secondary small">Vurgu kaldır</button>
           </div>
-          <div id="studiesHighlightList" class="studies-arrow-list" aria-label="Ekli vurgular"></div>
+          <div id="studiesHighlightList" class="studies-arrow-list" role="group" aria-label="Ekli vurgular"></div>
         </div>
       </section>
     </div>

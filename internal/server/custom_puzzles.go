@@ -30,7 +30,8 @@ func canonicalPuzzleKey(fen string, solution []string) string {
 	if pos.STM == chess.Black {
 		side = "b"
 	}
-	board := strings.Fields(pos.FEN())[0] + "|" + side
+	variant := chess.NormalizeVariant(pos.Variant)
+	board := strings.Fields(pos.FEN())[0] + "|" + side + "|" + variant
 	h := sha256.Sum256([]byte(board + "|" + strings.Join(solution, ",")))
 	return hex.EncodeToString(h[:])
 }
@@ -148,9 +149,13 @@ func handleCustomPuzzleCreate(w http.ResponseWriter, r *http.Request, mgr *Manag
 			return
 		}
 	}
+	variant := string(chess.VariantStandard)
+	if pos, err := chess.FromFEN(fen); err == nil {
+		variant = chess.NormalizeVariant(pos.Variant)
+	}
 	record := storage.CustomPuzzle{
 		ID: "cp-" + puzzleCodeID(canonical), OwnerID: owner, FEN: fen,
-		Solution: strings.Join(solution, ","), Canonical: canonical,
+		Solution: strings.Join(solution, ","), Canonical: canonical, Variant: variant,
 		Public: req.Public, CreatedAt: time.Now().UTC(), Source: "manual",
 	}
 	if err := mgr.Store().PutCustomPuzzle(record); err != nil {

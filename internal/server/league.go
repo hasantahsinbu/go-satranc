@@ -206,6 +206,16 @@ func (s *LeagueService) RecordQuest(userID string) error {
 }
 
 // Settle settles the previous week exactly once per (weekKey,tier).
+func leagueMemberLess(a, b storage.LeagueMembership) bool {
+	if a.Points != b.Points {
+		return a.Points > b.Points
+	}
+	if a.WeekWins != b.WeekWins {
+		return a.WeekWins > b.WeekWins
+	}
+	return a.UserID < b.UserID
+}
+
 func (s *LeagueService) Settle(now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,15 +236,7 @@ func (s *LeagueService) Settle(now time.Time) error {
 		if len(members) == 0 {
 			continue
 		}
-		sort.Slice(members, func(i, j int) bool {
-			if members[i].Points != members[j].Points {
-				return members[i].Points > members[j].Points
-			}
-			if members[i].WeekWins != members[j].WeekWins {
-				return members[i].WeekWins > members[j].WeekWins
-			}
-			return members[i].UserID < members[j].UserID
-		})
+		sort.Slice(members, func(i, j int) bool { return leagueMemberLess(members[i], members[j]) })
 		n := len(members)
 		zone := (n + 4) / 5
 		if zone < 1 {
@@ -295,15 +297,7 @@ func (s *LeagueService) Standings(tier, limit int, mgr *Manager) []LeagueStandin
 		tier = 0
 	}
 	members, _ := s.repo.ListLeagueMemberships(tier)
-	sort.Slice(members, func(i, j int) bool {
-		if members[i].Points != members[j].Points {
-			return members[i].Points > members[j].Points
-		}
-		if members[i].WeekWins != members[j].WeekWins {
-			return members[i].WeekWins > members[j].WeekWins
-		}
-		return members[i].UserID < members[j].UserID
-	})
+	sort.Slice(members, func(i, j int) bool { return leagueMemberLess(members[i], members[j]) })
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -358,7 +352,7 @@ func (s *LeagueService) SettleIfDueLocked(now time.Time) {
 		if len(members) == 0 {
 			continue
 		}
-		sort.Slice(members, func(i, j int) bool { return members[i].Points > members[j].Points })
+		sort.Slice(members, func(i, j int) bool { return leagueMemberLess(members[i], members[j]) })
 		n := len(members)
 		zone := (n + 4) / 5
 		if zone < 1 {
@@ -379,10 +373,11 @@ func (s *LeagueService) SettleIfDueLocked(now time.Time) {
 				m.Tier--
 			}
 			week.Entries = append(week.Entries, entry)
-			m.Points = 0
-			m.WeekWins = 0
+			m.Points, m.WeekWins, m.PuzzleWeekPoints = 0, 0, 0
+			m.DayRatedGames, m.DayKey = 0, ""
 			m.WeekKey = WeekKey(now)
 			m.SettledWeek = prevKey
+			m.WeekOpponents = map[string]int{}
 			m.UpdatedAt = now
 			_ = s.repo.PutLeagueMembership(m)
 		}

@@ -26,6 +26,9 @@ func TestParseMasterFlags(t *testing.T) {
 	if _, err := parseMasterFlags([]string{"--unknown"}); err == nil {
 		t.Fatal("unknown flag accepted")
 	}
+	if _, err := parseMasterFlags([]string{"server"}); err == nil {
+		t.Fatal("unexpected positional argument accepted")
+	}
 	cfg, err := parseMasterFlags([]string{"--master-listen", "127.0.0.1:9191", "--master-max-workers", "4", "--master-job-timeout", "3s"})
 	if err != nil || cfg == nil || cfg.ListenAddr != "127.0.0.1:9191" || cfg.MaxWorkers != 4 || cfg.JobTimeout != 3*time.Second {
 		t.Fatalf("parse: %+v %v", cfg, err)
@@ -80,6 +83,16 @@ func TestRunModeErrors(t *testing.T) {
 	}
 	if code := run([]string{"--help"}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatalf("help exit %d", code)
+	}
+	for _, args := range [][]string{
+		{"--uci", "--gen-tb5"},
+		{"--stress", "--worker"},
+		{"--help", "--uci"},
+	} {
+		var stderr bytes.Buffer
+		if code := run(args, strings.NewReader(""), &bytes.Buffer{}, &stderr); code != 2 {
+			t.Fatalf("conflicting modes %v exit %d (%s)", args, code, stderr.String())
+		}
 	}
 }
 

@@ -14,9 +14,18 @@
   // One persistent node per board square (rank*8+file). Nodes are created
   // once per host; every subsequent render diffs state in place so pointer
   // drags and event listeners survive clock ticks and spectator updates.
+  // Squares live inside role="row" wrappers (visual rows) so the host's
+  // role="grid" satisfies the ARIA grid pattern: gridcell -> row -> grid.
   const registry=new WeakMap();
   const MANAGED=new Set(['sq','dark','light','last','check','selected','target','capture','premove','premove-1','premove-2','premove-3','premove-src']);
   const sqName=idx=>String.fromCharCode(97+(idx&7))+String((idx>>3)+1);
+  const PIECE_TR={1:'piyon',2:'at',3:'fil',4:'kale',5:'vezir',6:'şah'};
+  board.pieceNameTr=pc=>{
+    const abs=Math.abs(pc||0);
+    if(!abs||!PIECE_TR[abs]) return '';
+    return (pc>0?'beyaz ':'siyah ')+PIECE_TR[abs];
+  };
+  let helpSeq=0;
   function visualOrder(flip){
     const order=[];
     for(let row=0;row<8;row++)for(let col=0;col<8;col++){
@@ -27,28 +36,43 @@
   }
   function ensureBoard(host){
     let entry=registry.get(host);
-    if(entry&&entry.nodes.length===64&&entry.nodes.every(n=>n.parentNode===host)) return entry;
-    entry={nodes:new Array(64),parts:new Array(64),state:new Array(64).fill(null),order:''};
+    if(entry&&entry.nodes.length===64&&entry.rows.length===8&&
+       entry.rows.every(r=>r.parentNode===host)&&
+       entry.nodes.every(n=>n.parentNode&&entry.rows.indexOf(n.parentNode)>=0)) return entry;
+    entry={nodes:new Array(64),parts:new Array(64),rows:[],state:new Array(64).fill(null),order:''};
+    for(let r=0;r<8;r++){
+      const row=document.createElement('div');
+      row.className='board-row';
+      row.setAttribute('role','row');
+      row.setAttribute('aria-rowindex',String(r+1));
+      host.appendChild(row);
+      entry.rows.push(row);
+    }
     for(let idx=0;idx<64;idx++){
       const rank=idx>>3,file=idx&7;
       const cell=document.createElement('div');
       cell.className='sq '+((rank+file)%2===0?'dark':'light');
       cell.dataset.sq=sqName(idx);
       cell.setAttribute('role','gridcell');
+      cell.setAttribute('aria-colindex',String(file+1));
       cell.tabIndex=-1;
       const holder=document.createElement('span');
       holder.className='piece-holder';
+      holder.setAttribute('aria-hidden','true');
       const rankLbl=document.createElement('span');
       rankLbl.className='coord coord-rank'; rankLbl.textContent=String(rank+1);
+      rankLbl.setAttribute('aria-hidden','true');
       const fileLbl=document.createElement('span');
       fileLbl.className='coord coord-file'; fileLbl.textContent=String.fromCharCode(97+file);
+      fileLbl.setAttribute('aria-hidden','true');
       const preNum=document.createElement('span');
       preNum.className='premove-num'; preNum.hidden=true;
+      preNum.setAttribute('aria-hidden','true');
       cell.appendChild(holder); cell.appendChild(rankLbl);
       cell.appendChild(fileLbl); cell.appendChild(preNum);
       entry.nodes[idx]=cell;
       entry.parts[idx]={holder,rankLbl,fileLbl,preNum};
-      host.appendChild(cell);
+      entry.rows[rank].appendChild(cell);
     }
     registry.set(host,entry);
     return entry;
@@ -60,7 +84,23 @@
     opts=opts||{};
     const flip=opts.orientation==='b';
     host.setAttribute('role','grid');
-    host.setAttribute('aria-label','Chessboard');
+    host.setAttribute('aria-rowcount','8');
+    host.setAttribute('aria-colcount','8');
+    if(!host.getAttribute('aria-label')||host.getAttribute('aria-label')==='Chessboard') host.setAttribute('aria-label','Satranç tahtası');
+    host.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown Enter');
+    // One visually-hidden instruction note per host, placed next to the board
+    // so it never becomes an invalid extra child of the grid.
+    if(!host.dataset||!host.dataset.boardHelp){
+      try{
+        const help=document.createElement('span');
+        help.className='sr-only';
+        help.id='boardHelp'+(++helpSeq);
+        help.textContent='Satranç tahtası. Ok tuşlarıyla kareler arasında gezinir, Enter ile kareyi seçersiniz. Home ve End satırın başına ve sonuna gider.';
+        if(host.parentNode) host.parentNode.appendChild(help);
+        host.setAttribute('aria-describedby',help.id);
+        if(host.dataset) host.dataset.boardHelp=help.id;
+      }catch(e){}
+    }
     const entry=ensureBoard(host);
     const order=visualOrder(flip);
     const targets=new Set(opts.targets||[]);
@@ -111,8 +151,19 @@
       }
       const desired=classes.concat(extras).join(' ');
       if(cell.className!==desired) cell.className=desired;
-      const label=sq+(pc===0?' empty':pc>0?' white piece':' black piece');
+      let label=sq+' '+(pc===0?'boş':board.pieceNameTr(pc));
+      if(state.selected) label+=', seçili';
+      if(state.target) label+=', hedef kare';
+      if(state.capture) label+=', yakalama hedefi';
+      if(state.check) label+=', şah altında';
+      if(state.last) label+=', son hamle';
+      if(state.premove) label+=', ön hamle '+state.premoveIndex;
       if(cell.getAttribute('aria-label')!==label) cell.setAttribute('aria-label',label);
+      const selVal=String(!!state.selected);
+      if(cell.getAttribute('aria-selected')!==selVal) cell.setAttribute('aria-selected',selVal);
+      const rowVal=String(row+1), colVal=String(col+1);
+      if(cell.getAttribute('aria-rowindex')!==rowVal) cell.setAttribute('aria-rowindex',rowVal);
+      if(cell.getAttribute('aria-colindex')!==colVal) cell.setAttribute('aria-colindex',colVal);
       const num=preIndex.get(sq)||'';
       if(parts.preNum.textContent!==num) parts.preNum.textContent=num;
       parts.preNum.hidden=!state.premove;
@@ -123,16 +174,26 @@
       if(cell.dataset.premoveIndex!==num){ if(num) cell.dataset.premoveIndex=num; else delete cell.dataset.premoveIndex; }
       entry.state[idx]=state;
     }
-    // Flipping reorders existing nodes; it never replaces them.
+    // Flipping reorders existing row/cell nodes; it never replaces them.
     const key=order.join(',');
     if(entry.order!==key){
-      for(const idx of order) host.appendChild(entry.nodes[idx]);
+      for(let vr=0;vr<8;vr++){
+        const rowEl=entry.rows[vr];
+        host.appendChild(rowEl);
+        for(let vc=0;vc<8;vc++) rowEl.appendChild(entry.nodes[order[vr*8+vc]]);
+      }
       entry.order=key;
     }
   };
   board.drawArrows=(svg,arrows,orientation,width)=>{
     if(!svg) return;
-    svg.innerHTML='';
+    // Remove only previous arrows. Squares drawn by drawSquares must survive
+    // (the puzzle-hint bug came from wiping the whole overlay here).
+    const kids=svg.childNodes?Array.from(svg.childNodes):(svg.children?Array.from(svg.children):[]);
+    kids.forEach(child=>{
+      const cls=child.getAttribute?child.getAttribute('class')||'':'';
+      if(cls.split(/\s+/).indexOf('anno-arrow')>=0&&svg.removeChild) svg.removeChild(child);
+    });
     width=width||0.11;
     (arrows||[]).forEach(a=>{
       const p=board.xy(a.from,orientation==='b'), q=board.xy(a.to,orientation==='b');
@@ -140,18 +201,18 @@
       const dx=tx-mx,dy=ty-my,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
       const ex=tx-ux*0.34,ey=ty-uy*0.34;
       const color=a.color||'#ff5a3c';
-      const line=make('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':a.width||width,'stroke-linecap':'round','stroke-opacity':'0.9'});
+      const line=make('line',{x1:mx,y1:my,x2:ex,y2:ey,stroke:color,'stroke-width':a.width||width,'stroke-linecap':'round','stroke-opacity':'0.9','class':'anno-arrow'});
       svg.appendChild(line);
       const sx=tx-ux*0.34,sy=ty-uy*0.34,px=-uy,py=ux;
       const points=[[tx,ty],[sx+px*0.18,sy+py*0.18],[sx-px*0.18,sy-py*0.18]].map(v=>v[0].toFixed(3)+','+v[1].toFixed(3)).join(' ');
-      svg.appendChild(make('polygon',{points:points,fill:color,'fill-opacity':'0.9'}));
+      svg.appendChild(make('polygon',{points:points,fill:color,'fill-opacity':'0.9','class':'anno-arrow'}));
     });
   };
   board.drawSquares=(svg,squares,orientation)=>{
     if(!svg) return;
     (squares||[]).forEach(a=>{
       const p=board.xy(a.sq,orientation==='b');
-      svg.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35'}));
+      svg.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35','class':'anno-square'}));
     });
   };
   board.enableKeyboard=(host,activate)=>{
@@ -162,20 +223,28 @@
       const cells=Array.from(host.querySelectorAll('[role="gridcell"]'));
       if(!cells.length) return;
       const current=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.sq;
-      let idx=current?cells.findIndex(c=>c.dataset.sq===current):0;
+      let idx=current?cells.findIndex(c=>c.dataset.sq===current):-1;
+      const handled=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown','Enter',' '];
+      if(handled.indexOf(e.key)<0) return;
+      e.preventDefault();
+      // Focus is still on the board host: enter the grid at the first cell.
+      if(idx<0&&e.key!=='Enter'&&e.key!==' '){ cells[0].focus(); return; }
       if(idx<0) idx=0;
+      const rowStart=idx-(idx%8), rowEnd=rowStart+7, col=idx%8;
       let next=idx;
       switch(e.key){
-        case 'ArrowLeft': next=Math.max(0,idx-1); break;
-        case 'ArrowRight': next=Math.min(cells.length-1,idx+1); break;
+        case 'ArrowLeft': next=Math.max(rowStart,idx-1); break;
+        case 'ArrowRight': next=Math.min(rowEnd,idx+1); break;
         case 'ArrowUp': next=Math.max(0,idx-8); break;
         case 'ArrowDown': next=Math.min(cells.length-1,idx+8); break;
-        case 'Home': next=0; break;
-        case 'End': next=cells.length-1; break;
-        case 'Enter': case ' ': e.preventDefault(); if(activate&&cells[idx].dataset.sq) activate(cells[idx].dataset.sq); return;
+        case 'Home': next=rowStart; break;
+        case 'End': next=rowEnd; break;
+        case 'PageUp': next=col; break;
+        case 'PageDown': next=cells.length-8+col; break;
+        case 'Enter': case ' ': if(activate&&cells[idx].dataset.sq) activate(cells[idx].dataset.sq); return;
         default: return;
       }
-      e.preventDefault(); cells[next].focus();
+      cells[next].focus();
     });
   };
 })();

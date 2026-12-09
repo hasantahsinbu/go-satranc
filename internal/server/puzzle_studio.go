@@ -73,6 +73,37 @@ func studioValidate(mgr *Manager, owner string, req puzzleStudioRequest) (storag
 	if len([]rune(theme)) > 40 || strings.ContainsAny(title+theme, "<>") {
 		return storage.VariantRecord{}, nil, errors.New("title/theme contains unsupported markup")
 	}
+	if len(req.Tags) > 12 {
+		return storage.VariantRecord{}, nil, errors.New("at most 12 tags are allowed")
+	}
+	tags := make([]string, 0, len(req.Tags))
+	seenTags := map[string]bool{}
+	for _, raw := range req.Tags {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			continue
+		}
+		if len([]rune(tag)) > 24 || strings.ContainsAny(tag, "<>") {
+			return storage.VariantRecord{}, nil, errors.New("tag must be at most 24 characters without markup")
+		}
+		key := strings.ToLower(tag)
+		if seenTags[key] {
+			continue
+		}
+		seenTags[key] = true
+		tags = append(tags, tag)
+	}
+	if p, err := chess.FromFEN(req.FEN); err == nil {
+		fenVariant := chess.NormalizeVariant(p.Variant)
+		requested := strings.TrimSpace(req.Variant)
+		if requested == "" {
+			req.Variant = fenVariant
+		} else if !chess.IsVariantValid(requested) {
+			return storage.VariantRecord{}, nil, errors.New("unsupported puzzle variant")
+		} else if fenVariant != string(chess.VariantStandard) && fenVariant != chess.NormalizeVariant(requested) {
+			return storage.VariantRecord{}, nil, errors.New("FEN variant does not match the requested variant")
+		}
+	}
 	variant := chess.NormalizeVariant(req.Variant)
 	if variant == "" {
 		variant = string(chess.VariantStandard)
@@ -90,10 +121,10 @@ func studioValidate(mgr *Manager, owner string, req puzzleStudioRequest) (storag
 	}
 	now := time.Now().UTC()
 	rec := storage.VariantRecord{OwnerID: owner, FEN: req.FEN, Solution: append([]string(nil), req.Solution...),
-		Title: title, Theme: theme, Tags: append([]string(nil), req.Tags...), Variant: variant,
+		Title: title, Theme: theme, Tags: tags, Variant: variant,
 		Public: req.Public, Verified: true, Proof: proof.BestMove, Version: 1, CreatedAt: now, UpdatedAt: now}
 	draft, _ := json.Marshal(puzzleStudioDraft{FEN: req.FEN, Solution: req.Solution, Title: title,
-		Theme: theme, Tags: req.Tags, Variant: variant, Public: req.Public})
+		Theme: theme, Tags: tags, Variant: variant, Public: req.Public})
 	rec.Canonical = string(draft)
 	return rec, nil, nil
 }
@@ -129,6 +160,13 @@ func studioRateAllow(owner string) bool {
 	day := time.Now().UTC().Format("2006-01-02")
 	studioLimits.Lock()
 	defer studioLimits.Unlock()
+	if _, exists := studioLimits.byOwner[owner]; !exists && len(studioLimits.byOwner) >= 4096 {
+		for key := range studioLimits.byOwner {
+			delete(studioLimits.byOwner, key)
+			delete(studioLimits.count, key)
+			break
+		}
+	}
 	if studioLimits.byOwner[owner] != day {
 		studioLimits.byOwner[owner] = day
 		studioLimits.count[owner] = 0
@@ -199,6 +237,23 @@ func HandleStudioPublish(mgr *Manager) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, APIError{Error: "publish failed"})
 			return
 		}
+		// Also persist the playable CustomPuzzle record. The variant record
+		// remains the studio/draft projection, while tactics/quest endpoints
+		// resolve the same ID through the puzzle repository.
+		if mgr != nil && mgr.Store() != nil {
+			puzzle := storage.CustomPuzzle{
+				ID: rec.ID, OwnerID: rec.OwnerID, FEN: rec.FEN,
+				Solution: strings.Join(rec.Solution, ","), Canonical: canonicalPuzzleKey(rec.FEN, rec.Solution),
+				Public: rec.Public, CreatedAt: rec.CreatedAt, Source: "studio",
+				Title: rec.Title, Theme: rec.Theme, Motif: rec.Theme, Rating: 1200,
+				Variant: rec.Variant,
+			}
+			if err := mgr.Store().PutCustomPuzzle(puzzle); err != nil {
+				_ = repo.DeleteVariant(rec.ID)
+				writeJSON(w, http.StatusInternalServerError, APIError{Error: "publish failed"})
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": rec.ID, "shareCode": rec.ShareCode, "warnings": warnings})
 	}
 }
@@ -216,12 +271,25 @@ func HandleStudioMine(mgr *Manager) http.HandlerFunc {
 		}
 		items, _ := variantRepo(mgr).ListVariants(owner, false, 100)
 		out := []map[string]any{}
+		seen := map[string]bool{}
 		for _, rec := range items {
 			if rec.Variant == "" || rec.Solution == nil {
 				continue
 			}
+			seen[rec.ID] = true
 			out = append(out, map[string]any{"id": rec.ID, "title": rec.Title, "theme": rec.Theme,
 				"public": rec.Public, "verified": rec.Verified, "shareCode": rec.ShareCode, "createdAt": rec.CreatedAt})
+		}
+		if mgr != nil && mgr.Store() != nil {
+			if records, err := mgr.Store().ListCustomPuzzles(owner); err == nil {
+				for _, rec := range records {
+					if rec.Source != "studio" || seen[rec.ID] {
+						continue
+					}
+					out = append(out, map[string]any{"id": rec.ID, "title": rec.Title, "theme": rec.Theme,
+						"public": rec.Public, "verified": true, "shareCode": "", "createdAt": rec.CreatedAt})
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "puzzles": out})
 	}
@@ -241,6 +309,16 @@ func HandleStudioGet(mgr *Manager) http.HandlerFunc {
 		}
 		rec, found, err := variantRepo(mgr).GetVariant(id)
 		if err != nil || !found {
+			if mgr != nil && mgr.Store() != nil {
+				if custom, ok, customErr := mgr.Store().GetCustomPuzzle(id); customErr == nil && ok && custom.Source == "studio" {
+					if !custom.Public && !ownerMatches(mgr, r, custom.OwnerID) {
+						writeJSON(w, http.StatusForbidden, APIError{Error: "puzzle is private"})
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "puzzle": custom})
+					return
+				}
+			}
 			writeJSON(w, http.StatusNotFound, APIError{Error: "puzzle not found"})
 			return
 		}
@@ -267,17 +345,30 @@ func HandleStudioDelete(mgr *Manager) http.HandlerFunc {
 			return
 		}
 		rec, found, _ := variantRepo(mgr).GetVariant(req.ID)
+		ownerID := ""
+		if found {
+			ownerID = rec.OwnerID
+		} else if mgr != nil && mgr.Store() != nil {
+			if custom, ok, _ := mgr.Store().GetCustomPuzzle(req.ID); ok && custom.Source == "studio" {
+				found, ownerID = true, custom.OwnerID
+			}
+		}
 		if !found {
 			writeJSON(w, http.StatusNotFound, APIError{Error: "puzzle not found"})
 			return
 		}
-		if !ownerMatches(mgr, r, rec.OwnerID) {
+		if !ownerMatches(mgr, r, ownerID) {
 			writeJSON(w, http.StatusForbidden, APIError{Error: "owner required"})
 			return
 		}
-		if err := variantRepo(mgr).DeleteVariant(req.ID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, APIError{Error: "delete failed"})
-			return
+		if foundVariant, _, _ := variantRepo(mgr).GetVariant(req.ID); foundVariant.ID != "" {
+			if err := variantRepo(mgr).DeleteVariant(req.ID); err != nil {
+				writeJSON(w, http.StatusInternalServerError, APIError{Error: "delete failed"})
+				return
+			}
+		}
+		if mgr != nil && mgr.Store() != nil {
+			_ = mgr.Store().DeleteCustomPuzzle(req.ID)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	}

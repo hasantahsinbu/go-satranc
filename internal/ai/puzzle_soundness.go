@@ -80,12 +80,7 @@ func VerifyPuzzleSoundness(p Puzzle, budget time.Duration) (SoundnessProof, erro
 // VerifyPuzzleSoundnessVariant proves uniqueness for the puzzle's declared
 // variant (Puzzle.Variant, or the FEN marker when that field is empty).
 func VerifyPuzzleSoundnessVariant(p Puzzle, budget time.Duration) (SoundnessProof, error) {
-	variant := chess.NormalizeVariant(p.Variant)
-	if p.Variant == "" {
-		if pos, err := chess.FromFEN(p.FEN); err == nil {
-			variant = chess.NormalizeVariant(pos.Variant)
-		}
-	}
+	variant := puzzleVariantName(p)
 	return verifyPuzzleSoundness(p, budget, variant)
 }
 
@@ -96,7 +91,7 @@ func verifyPuzzleSoundness(p Puzzle, budget time.Duration, variant string) (Soun
 	if len(p.Solution) == 0 {
 		return SoundnessProof{}, fmt.Errorf("%s: empty solution", p.ID)
 	}
-	pos, err := chess.FromFEN(p.FEN)
+	pos, err := puzzlePosition(p)
 	if err != nil {
 		return SoundnessProof{}, err
 	}

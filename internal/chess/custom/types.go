@@ -254,8 +254,14 @@ type Rules struct {
 	StartFEN       string
 	WinConditions  []string
 	DrawConditions []string
+	// WinSpecs/DrawSpecs retain the validated parameters (target squares,
+	// check count, move limit). Names alone would silently turn a custom rule
+	// into the standard default.
+	WinSpecs       []WinCondition
+	DrawSpecs      []DrawCond
 	Castling       bool
 	Promotion      []Kind
+	PromotionRanks []int // zero-based destination ranks; empty means the far rank
 	Drop           bool
 }
 

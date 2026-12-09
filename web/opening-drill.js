@@ -105,6 +105,7 @@
     const neu=$("drillNewBtn");if(neu)neu.addEventListener("click",()=>{const d=pick();if(d)showDrill(d);});
     const side=$("drillSide");if(side)side.addEventListener("change",load);
     const board=$("drillBoard");if(board)board.addEventListener("click",e=>{const cell=e.target.closest(".sq");if(cell&&cell.dataset.sq)tap(cell.dataset.sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası"));});
+    if(board&&window.GSBoard&&window.GSBoard.enableKeyboard)window.GSBoard.enableKeyboard(board,sq=>tap(sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası")));
   }
   async function load(){
     const side=($("drillSide")||{}).value||"";

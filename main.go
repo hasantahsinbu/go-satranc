@@ -56,20 +56,50 @@ func main() {
 // storage or start HTTP, while every other invocation keeps the server path.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Deterministic mode dispatch before any storage or HTTP side effect.
+	// More than one mutually exclusive mode is a usage error; silently picking
+	// the first one would make scripts behave differently after reordering.
+	mode := ""
 	for _, arg := range args {
+		name := ""
 		switch arg {
 		case "--gen-tb5":
-			return tb5.RunCLI(context.Background(), stripModeArg(args, arg), stdout, stderr)
+			name = arg
 		case "--stress":
-			return stress.RunCLI(context.Background(), stripModeArg(args, arg), stdout, stderr)
+			name = arg
 		case "--worker":
-			return runWorkerMode(stripModeArg(args, arg), stdout, stderr)
+			name = arg
+		case "--uci", "-uci":
+			name = "--uci"
+		case "--help", "-h", "help":
+			name = "--help"
+		}
+		if name != "" {
+			if mode != "" && mode != name {
+				fmt.Fprintln(stderr, "go-satranc: conflicting modes "+mode+" and "+name)
+				return 2
+			}
+			mode = name
+		}
+	}
+	if mode != "" {
+		switch mode {
+		case "--gen-tb5", "--stress":
+			modeCtx, stopMode := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stopMode()
+			if mode == "--gen-tb5" {
+				return tb5.RunCLI(modeCtx, stripModeArg(args, mode), stdout, stderr)
+			}
+			return stress.RunCLI(modeCtx, stripModeArg(args, mode), stdout, stderr)
+		case "--worker":
+			return runWorkerMode(stripModeArg(args, mode), stdout, stderr)
+		case "--uci":
+			return ai.RunUCI(stdin, stdout, stderr)
+		case "--help":
+			// fall through to the help printer below
 		}
 	}
 	for _, arg := range args {
 		switch arg {
-		case "--uci", "-uci":
-			return ai.RunUCI(stdin, stdout, stderr)
 		case "--help", "-h", "help":
 			fmt.Fprint(stderr, "go-satranc "+ai.Version+"\n\n"+
 				"Usage:\n"+
@@ -102,7 +132,8 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	mgr := server.NewManager()
 	store, err := storage.Open(storage.DataDir())
 	if err != nil {
-		log.Fatalf("storage: %v", err)
+		fmt.Fprintln(stderr, "storage:", err)
+		return 1
 	}
 	defer store.Close()
 	mgr.SetStore(store)
@@ -142,13 +173,20 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	srv := newHTTPServer(addr, newHandler(mgr, webFS, bgCtx))
+	serveErr := make(chan error, 1)
 	go func() {
 		log.Printf("go-satranc listening on http://%s (transport=%s)", addr, mgr.Mode())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
+			serveErr <- err
 		}
 	}()
-	<-ctx.Done()
+	exitCode := 0
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		fmt.Fprintln(stderr, "listen:", err)
+		exitCode = 1
+	}
 	log.Printf("shutdown: draining HTTP requests")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
 	defer cancel()
@@ -165,12 +203,16 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	// during shutdown must not apply a late move or write to a closed store.
 	mgr.CancelAISearches()
 	ai.StopTablebaseGeneration()
+	server.StopTB5Generation()
 	server.ShutdownEvaluator()
 	log.Printf("shutdown: flushing durable state")
 	if err := mgr.Flush(); err != nil {
 		log.Printf("shutdown flush: %v", err)
+		if exitCode == 0 {
+			exitCode = 1
+		}
 	}
-	return 0
+	return exitCode
 }
 
 func stripModeArg(args []string, mode string) []string {
@@ -233,6 +275,8 @@ func parseMasterFlags(args []string) (*cluster.MasterConfig, error) {
 			cfg.LocalFallback = true
 		case strings.HasPrefix(arg, "-"):
 			return nil, fmt.Errorf("unknown flag %s", arg)
+		default:
+			return nil, fmt.Errorf("unexpected argument %s", arg)
 		}
 	}
 	if cfg != nil {
@@ -302,6 +346,7 @@ func runWorkerMode(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	go func() {
 		<-sig
 		cancel()
@@ -415,10 +460,18 @@ func newHandler(mgr *server.Manager, assets embed.FS, ctxs ...context.Context) h
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", server.HealthzHandler(mgr))
 	mux.HandleFunc("/puzzles.json", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(ai.Puzzles)
 	})
 	mux.HandleFunc("/manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		w.Header().Set("Content-Type", "application/manifest+json")
 		if data, err := assets.ReadFile("web/manifest.json"); err == nil {
 			_, _ = w.Write(data)
@@ -427,6 +480,10 @@ func newHandler(mgr *server.Manager, assets embed.FS, ctxs ...context.Context) h
 		_, _ = w.Write([]byte(manifestJSON))
 	})
 	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		data, err := assets.ReadFile("web/sw.js")
 		if err != nil {
 			http.Error(w, "sw.js not embedded", http.StatusInternalServerError)

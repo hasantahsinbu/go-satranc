@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -13,8 +14,8 @@
 <body data-page="leagues">
 <div id="sharedShell"></div>
 <div class="app">
-  <main id="mainContent" class="view">
-    <h2>Haftalık Ligler</h2>
+  <main id="mainContent" class="view" tabindex="-1">
+    <h1>Haftalık Ligler</h1>
     <p class="muted">Altı kademe, UTC pazartesi 00:00’da sıfırlanır. İlk %20 terfi eder, son %20 düşer; sonuçlar tek seferlik ve sunucu tarafındadır.</p>
     <section class="panel">
       <p id="leagueStatus" class="muted" role="status" aria-live="polite">Yükleniyor…</p>
@@ -31,15 +32,15 @@
       </div>
     </section>
     <section class="panel">
-      <h3>Puan Durumu</h3>
+      <h2>Puan Durumu</h2>
       <div id="leagueStandings" class="league-standings" aria-live="polite"></div>
     </section>
     <section class="panel">
-      <h3>Geçmiş</h3>
+      <h2>Geçmiş</h2>
       <div id="leagueHistory" class="muted">Henüz yerleşmiş hafta yok.</div>
     </section>
     <section id="leagueRules" class="panel">
-      <h3>Kurallar</h3>
+      <h2>Kurallar</h2>
       <ul class="muted">
         <li>Galibiyet 3, beraberlik 1, mağlubiyet 0 puan.</li>
         <li>Günde en fazla 20 dereceli oyun ve haftada 50 bulmaca puanı sayılır.</li>

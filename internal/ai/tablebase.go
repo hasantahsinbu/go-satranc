@@ -134,8 +134,13 @@ func TablebaseSignature(p *chess.Position) string {
 		p.Variant != string(chess.VariantChess960) {
 		return ""
 	}
-	if p.Castling != 0 || p.EP.Valid() || p.IsCrazyhouse() {
+	if p.Castling != 0 || p.EP.Valid() || p.IsCrazyhouse() || p.WhiteChecks != 0 || p.BlackChecks != 0 {
 		return ""
+	}
+	for _, promoted := range p.Promoted {
+		if promoted {
+			return ""
+		}
 	}
 	type count struct{ q, r, b, n, pawn int }
 	var c [2]count

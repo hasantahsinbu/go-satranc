@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,6 +225,13 @@ func (m *RoomManager) Create(s Settings, hostColor chess.Color) (*Room, string) 
 }
 
 func (m *RoomManager) CreateWithVisibility(s Settings, hostColor chess.Color, isPublic bool) (*Room, string) {
+	// Unlimited/casual time controls never touch Glicko or the weekly league.
+	// Timed friend and arena rooms keep their historical rated behaviour.
+	if strings.EqualFold(strings.TrimSpace(s.TimeControl), "casual") ||
+		strings.EqualFold(strings.TrimSpace(s.TimeControl), "unlimited") ||
+		(s.BaseSeconds == 0 && s.IncrementSeconds == 0) {
+		s.Unrated = true
+	}
 	id := realtime.RoomID()
 	m.mu.Lock()
 	for m.rooms[id] != nil {

@@ -164,14 +164,15 @@
     const selected=typeof current==="number"&&current>=0?current:review.plies.length;
     graphPoints.forEach(point=>{
       const active=point.ply===selected;
-      const circle=svgEl("circle",{cx:x(point.ply),cy:y(point.wp),r:active?7:5,
-        fill:active?"#f0b429":"#79a7ff",stroke:"#11151d","stroke-width":2,tabindex:0,role:"button",
-        "aria-label":point.label+". Seçmek için Enter"});
-      circle.addEventListener("click",()=>selectPly(point.ply));
-      circle.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectPly(point.ply);}});
-      circle.addEventListener("mouseenter",()=>graphDetail(point));
-      circle.addEventListener("focus",()=>graphDetail(point));
-      svg.appendChild(circle);
+      const grp=svgEl("g",{tabindex:0,role:"button","aria-label":point.label+". Seçmek için Enter"});
+      grp.appendChild(svgEl("circle",{cx:x(point.ply),cy:y(point.wp),r:22,"class":"graph-hit"}));
+      grp.appendChild(svgEl("circle",{cx:x(point.ply),cy:y(point.wp),r:active?7:5,
+        fill:active?"#f0b429":"#79a7ff",stroke:"#11151d","stroke-width":2,"pointer-events":"none"}));
+      grp.addEventListener("click",()=>selectPly(point.ply));
+      grp.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectPly(point.ply);}});
+      grp.addEventListener("mouseenter",()=>graphDetail(point));
+      grp.addEventListener("focus",()=>graphDetail(point));
+      svg.appendChild(grp);
     });
     const chosen=graphPoints[selected]||graphPoints[graphPoints.length-1]; graphDetail(chosen);
   }

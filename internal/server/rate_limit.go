@@ -180,6 +180,7 @@ func apiRateStrict(path string) bool {
 		strings.HasPrefix(path, "/api/quests/"),
 		strings.HasPrefix(path, "/api/puzzle-studio/"),
 		strings.HasPrefix(path, "/api/cluster/"),
+		strings.HasPrefix(path, "/api/coach/"),
 		strings.HasPrefix(path, "/api/analyze"),
 		strings.HasPrefix(path, "/api/auth/"),
 		path == "/api/eval",

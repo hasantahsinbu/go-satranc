@@ -144,6 +144,8 @@ func Generate(ctx context.Context, cfg Config) (Stats, error) {
 	if cfg.Dir == "" {
 		cfg.Dir = TablebaseDir()
 	}
+	setFourDiskDir(cfg.Dir)
+	defer setFourDiskDir("")
 	if cfg.MemoryMB <= 0 {
 		cfg.MemoryMB = 512
 	}
@@ -169,7 +171,7 @@ func Generate(ctx context.Context, cfg Config) (Stats, error) {
 			}
 			continue
 		}
-		if entry, ok := manifestEntryFor(mf, m); ok && entry.Complete && entry.Verified && !cfg.Force {
+		if entry, ok := manifestEntryFor(mf, m); ok && entry.Complete && entry.Verified && cfg.Resume && !cfg.Force {
 			cfg.Log(fmt.Sprintf("%s: already complete (%d bytes)", m, entry.Bytes))
 			summary = Stats{Material: m, States: entry.States, Slots: entry.Slots, Bytes: entry.Bytes,
 				MaxDTM: entry.MaxDTM, SHA256: entry.SHA256, Complete: true, Verified: true}
@@ -220,6 +222,15 @@ func Generate(ctx context.Context, cfg Config) (Stats, error) {
 				}
 			}
 		}
+		if !verified {
+			// Never publish an unverified table or a complete manifest entry.
+			// The atomic file exists only until this point.
+			_ = os.Remove(path)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("%s: verification failed", m)
+			}
+			continue
+		}
 		entry := manifestEntry{Material: m, States: stateCount(m), Slots: stateCount(m) * 2,
 			Bytes: size, MaxDTM: maxDTM, SHA256: sha, Complete: true, Verified: verified,
 			ElapsedMS: time.Since(start).Milliseconds(), GeneratedAt: time.Now().UTC()}
@@ -236,7 +247,7 @@ func Generate(ctx context.Context, cfg Config) (Stats, error) {
 		cfg.Log(fmt.Sprintf("%s: %d slots, %d bytes, maxDTM=%d, %s, verified=%v",
 			m, entry.Slots, size, maxDTM, sha[:16], verified))
 	}
-	if firstErr != nil && !summary.Complete {
+	if firstErr != nil {
 		summary.Error = firstErr.Error()
 		return summary, firstErr
 	}
@@ -255,11 +266,12 @@ func filterEntries(entries []manifestEntry, keep Material) []manifestEntry {
 
 func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []uint16, uint16, error) {
 	n := int(stateCount(m) * 2)
+	moveBuf := make([]chess.Move, 0, 64)
 	wdl := make([]int8, n)
 	dtm := make([]uint16, n)
 	rem := make([]uint8, n)
-	hasDraw := make([]uint8, n)
-	scratch := make([]uint16, n)
+	hasDraw := newBitSet(n)
+	seenWin := newBitSet(n)
 	for i := range wdl {
 		wdl[i] = threeUnknown
 		dtm[i] = dtmNone
@@ -280,6 +292,7 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 		progressEvery = cfg.Progress
 	}
 	lastLog := time.Now()
+	var pos chess.Position
 	for i := 0; i < n; i++ {
 		if i&0xffff == 0 {
 			select {
@@ -293,14 +306,13 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 			}
 		}
 		sk, wk, p1, p2, stm := decodeSlot(i)
-		p, ok := positionFromSlot(m, sk, wk, p1, p2, stm)
-		if !ok || !legalState(p) {
+		if !positionFromSlotInto(&pos, m, sk, wk, p1, p2, stm) || !legalState(&pos) {
 			wdl[i] = threeInvalid
 			continue
 		}
-		moves := chess.GenerateLegalMoves(p)
+		moves := chess.GenerateLegalMovesInto(&pos, moveBuf)
 		if len(moves) == 0 {
-			if chess.InCheck(p) {
+			if chess.InCheck(&pos) {
 				wdl[i], dtm[i] = threeLoss, 0
 				if err := push(0, int32(i)); err != nil {
 					return nil, nil, 0, err
@@ -317,8 +329,12 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 		immediate := false
 		for _, mv := range moves {
 			if mv.Flags.Has(chess.FlagCapture) || mv.Flags.Has(chess.FlagPromotion) {
-				cw, cd, ok := captureResult(p, mv)
+				cw, cd, ok := captureResultCtx(ctx, &pos, mv)
 				if !ok {
+					if err := ctx.Err(); err != nil {
+						return nil, nil, 0, err
+					}
+					cfg.Log(fmt.Sprintf("%s: unresolved promotion/capture %s from %s", m, chess.SquareName(mv.From), pos.FEN()))
 					return nil, nil, 0, unsupportedMaterialError(m)
 				}
 				switch cw {
@@ -338,7 +354,6 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 			}
 			unknownMoves++
 		}
-		scratch[i] = uint16(maxWin)
 		if immediate {
 			wdl[i] = threeWin
 			dtm[i] = uint16(winMin)
@@ -360,7 +375,9 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 			continue
 		}
 		rem[i] = uint8(minInt(unknownMoves, 255))
-		hasDraw[i] = uint8(draw)
+		if draw != 0 {
+			hasDraw.set(i)
+		}
 	}
 	for cur := 0; cur < len(buckets); cur++ {
 		for _, idx32 := range buckets[cur] {
@@ -369,15 +386,25 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 				continue
 			}
 			sk, wk, p1, p2, stm := decodeSlot(idx)
-			p, ok := positionFromSlot(m, sk, wk, p1, p2, stm)
-			if !ok {
+			if !positionFromSlotInto(&pos, m, sk, wk, p1, p2, stm) {
 				continue
 			}
-			forEachPredecessor(p, func(pred int) {
+			repeat := seenWin.get(idx)
+			forEachPredecessor(&pos, func(pred int) {
 				if pred < 0 || pred >= n {
 					return
 				}
+				if pred == 95041 {
+					cfg.Log(fmt.Sprintf("debug pred=%d idx=%d childWDL=%d childDTM=%d cur=%d rem=%d seen=%v", pred, idx, wdl[idx], dtm[idx], cur, rem[pred], seenWin.get(idx)))
+				}
+				// A child can be revisited with a shorter DTM. It still updates the
+				// predecessor's DTM, but it must never decrement rem twice.
 				if wdl[pred] == threeWin && wdl[idx] == threeLoss && cur+1 < int(dtm[pred]) {
+					dtm[pred] = uint16(cur + 1)
+					_ = push(cur+1, int32(pred))
+					return
+				}
+				if wdl[pred] == threeLoss && wdl[idx] == threeWin && cur+1 < int(dtm[pred]) {
 					dtm[pred] = uint16(cur + 1)
 					_ = push(cur+1, int32(pred))
 					return
@@ -391,23 +418,25 @@ func generateMaterial(ctx context.Context, m Material, cfg Config) ([]int8, []ui
 					_ = push(cur+1, int32(pred))
 					return
 				}
-				if rem[pred] == 0 {
-					return
-				}
-				rem[pred]--
-				if uint16(cur+1) > scratch[pred] {
-					scratch[pred] = uint16(cur + 1)
-				}
-				if rem[pred] == 0 {
-					if hasDraw[pred] != 0 {
-						wdl[pred], dtm[pred] = threeDraw, dtmNone
-					} else {
-						wdl[pred] = threeLoss
-						dtm[pred] = scratch[pred]
-						_ = push(int(dtm[pred]), int32(pred))
+				if wdl[idx] == threeWin && !repeat {
+					if rem[pred] > 0 {
+						rem[pred]--
+					}
+					if rem[pred] == 0 {
+						if hasDraw.get(pred) {
+							wdl[pred], dtm[pred] = threeDraw, dtmNone
+						} else {
+							wdl[pred], dtm[pred] = outcomeFromChildren(&pos, wdl, dtm, moveBuf, func(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
+								return captureResultCtx(ctx, p, mv)
+							})
+							if wdl[pred] == threeWin || wdl[pred] == threeLoss {
+								_ = push(int(dtm[pred]), int32(pred))
+							}
+						}
 					}
 				}
 			})
+			seenWin.set(idx)
 		}
 	}
 	maxDTM := uint16(0)
@@ -432,10 +461,14 @@ func minInt(a, b int) int {
 }
 
 // captureResult resolves a capture/promotion edge through the exact 3-piece
-// tables. The current generation supports KQvKP and KRvKP, whose captures
-// always leave three pieces.
+// tables. Promotions additionally need one of the four pawnless four-piece
+// tables, which are built on first use and cached.
 func captureResult(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
-	child := p.Clone()
+	return captureResultCtx(nil, p, mv)
+}
+
+func captureResultCtx(ctx context.Context, p *chess.Position, mv chess.Move) (int8, uint16, bool) {
+	child := *p
 	chess.MakeMove(&child, mv)
 	nonKings := 0
 	for sq := chess.Square(0); sq < 128; sq++ {
@@ -453,10 +486,15 @@ func captureResult(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
 		return threeDraw, dtmNone, true
 	case 1:
 		return threeFromBoard(&child)
+	case 2:
+		// A pawn promotion leaves KQvKQ/KQvKR/KQvKB/KQvKN. Resolve the edge
+		// through the exact pawnless four-piece table for that material.
+		m, _, ok := fourMaterialFor(&child)
+		if !ok {
+			return threeUnknown, dtmNone, false
+		}
+		return fourLookupCtx(ctx, m, &child)
 	default:
-		// A pawn promotion needs an exact four-piece promotion table
-		// (KQvKQ/...). Building those tables is beyond the campaign budget;
-		// report incomplete instead of inventing a result.
 		return threeUnknown, dtmNone, false
 	}
 }
@@ -475,9 +513,45 @@ func colorIdx(c chess.Color) int {
 }
 
 // forEachPredecessor enumerates non-capture predecessor slots by reversing one
-// move of the side that just moved. It never allocates per candidate.
+// move of the side that just moved. It mutates and restores one position rather
+// than cloning it per candidate, which keeps the retrograde hot loop allocation
+// free.
 func forEachPredecessor(p *chess.Position, fn func(int)) {
 	mover := p.STM.Opponent()
+	tryPred := func(from, to chess.Square, pc chess.Piece, isKing bool) {
+		if !from.Valid() || p.Board[from] != chess.Empty {
+			return
+		}
+		oldTo := p.Board[to]
+		oldSTM := p.STM
+		oldEP := p.EP
+		oldCastling := p.Castling
+		oldHalf, oldFull := p.Halfmove, p.Fullmove
+		oldK0, oldK1 := p.KingSq[0], p.KingSq[1]
+		p.Board[to] = chess.Empty
+		p.Board[from] = pc
+		p.STM = mover
+		p.EP = chess.NoSquare
+		p.Castling = 0
+		p.Halfmove, p.Fullmove = 0, 1
+		if isKing {
+			p.KingSq[colorIdx(mover)] = from
+		}
+		idx, ok := 0, false
+		if legalState(p) {
+			idx, ok = predIndex(p)
+		}
+		p.Board[to] = oldTo
+		p.Board[from] = chess.Empty
+		p.STM = oldSTM
+		p.EP = oldEP
+		p.Castling = oldCastling
+		p.Halfmove, p.Fullmove = oldHalf, oldFull
+		p.KingSq[0], p.KingSq[1] = oldK0, oldK1
+		if ok {
+			fn(idx)
+		}
+	}
 	for to := chess.Square(0); to < 128; to++ {
 		if to&0x88 != 0 {
 			continue
@@ -493,43 +567,25 @@ func forEachPredecessor(p *chess.Position, fn func(int)) {
 			if mover == chess.Black {
 				step = -8
 			}
-			makePred := func(from chess.Square, double bool) {
-				if p.Board[from] != chess.Empty {
-					return
-				}
-				child := p.Clone()
-				child.Board[to] = chess.Empty
-				child.Board[from] = pc
-				child.STM = mover
-				child.EP = chess.NoSquare
-				child.Castling = 0
-				child.Halfmove, child.Fullmove = 0, 1
-				if kind == chess.King {
-					child.KingSq[colorIdx(mover)] = from
-				}
-				child.Hash = child.ComputeHash()
-				if !legalState(&child) {
-					return
-				}
-				if idx, ok := predIndex(&child); ok {
-					fn(idx)
+			from := to - chess.Square(step)
+			if from.Valid() {
+				tryPred(from, to, pc, false)
+			}
+			rank := rankOf(to)
+			// Reversing a double push also requires the jumped square to be
+			// empty in the predecessor; otherwise the pawn teleports through a
+			// piece and the retrograde graph is corrupted.
+			intermediate := to - chess.Square(step)
+			if mover == chess.White && rank == 3 && intermediate.Valid() && p.Board[intermediate] == chess.Empty {
+				from2 := to - 16
+				if from2.Valid() {
+					tryPred(from2, to, pc, false)
 				}
 			}
-			from := to - chess.Square(step)
-			if from.Valid() && p.Board[from] == chess.Empty {
-				makePred(from, false)
-				rank := rankOf(to)
-				if mover == chess.White && rank == 3 {
-					from2 := to - 16
-					if from2.Valid() && p.Board[from2] == chess.Empty {
-						makePred(from2, true)
-					}
-				}
-				if mover == chess.Black && rank == 4 {
-					from2 := to + 16
-					if from2.Valid() && p.Board[from2] == chess.Empty {
-						makePred(from2, true)
-					}
+			if mover == chess.Black && rank == 4 && intermediate.Valid() && p.Board[intermediate] == chess.Empty {
+				from2 := to + 16
+				if from2.Valid() {
+					tryPred(from2, to, pc, false)
 				}
 			}
 		case chess.Knight, chess.King:
@@ -539,24 +595,8 @@ func forEachPredecessor(p *chess.Position, fn func(int)) {
 			}
 			for _, off := range offsets {
 				from := to + off
-				if !from.Valid() || p.Board[from] != chess.Empty {
-					continue
-				}
-				child := p.Clone()
-				child.Board[to] = chess.Empty
-				child.Board[from] = pc
-				child.STM = mover
-				child.EP = chess.NoSquare
-				child.Castling = 0
-				child.Halfmove, child.Fullmove = 0, 1
-				if kind == chess.King {
-					child.KingSq[colorIdx(mover)] = from
-				}
-				child.Hash = child.ComputeHash()
-				if legalState(&child) {
-					if idx, ok := predIndex(&child); ok {
-						fn(idx)
-					}
+				if from.Valid() {
+					tryPred(from, to, pc, kind == chess.King)
 				}
 			}
 		case chess.Queen, chess.Rook, chess.Bishop:
@@ -574,19 +614,7 @@ func forEachPredecessor(p *chess.Position, fn func(int)) {
 					if p.Board[from] != chess.Empty {
 						break
 					}
-					child := p.Clone()
-					child.Board[to] = chess.Empty
-					child.Board[from] = pc
-					child.STM = mover
-					child.EP = chess.NoSquare
-					child.Castling = 0
-					child.Halfmove, child.Fullmove = 0, 1
-					child.Hash = child.ComputeHash()
-					if legalState(&child) {
-						if idx, ok := predIndex(&child); ok {
-							fn(idx)
-						}
-					}
+					tryPred(from, to, pc, false)
 				}
 			}
 		}
@@ -655,9 +683,19 @@ func maxDTMOf(dtm []uint16) uint16 {
 }
 
 func verifySample(m Material, wdl []int8, dtm []uint16, n int) bool {
+	buf := make([]chess.Move, 0, 64)
+	var pos chess.Position
 	for i := 0; i < n; i++ {
 		idx := (i*7919 + 13) % len(wdl)
-		if !verifyOne(m, idx, wdl, dtm) {
+		if !verifyOne(nil, m, idx, wdl, dtm, buf, &pos) {
+			sk, wk, p1, p2, stm := decodeSlot(idx)
+			p, _ := positionFromSlot(m, sk, wk, p1, p2, stm)
+			if p != nil {
+				_, _ = fmt.Fprintf(os.Stderr, "tb5: sampled verification failed at slot %d (%s)\n", idx, p.FEN())
+			} else {
+				_, _ = fmt.Fprintf(os.Stderr, "tb5: sampled verification failed at slot %d\n", idx)
+			}
+			dumpVerifyFailure(m, idx, wdl, dtm, buf)
 			return false
 		}
 	}
@@ -669,6 +707,8 @@ func verifyArrays(m Material, wdl []int8, dtm []uint16) error {
 }
 
 func verifyArraysCtx(ctx context.Context, m Material, wdl []int8, dtm []uint16) error {
+	buf := make([]chess.Move, 0, 64)
+	var pos chess.Position
 	for i := 0; i < len(wdl); i++ {
 		if ctx != nil && i&0xffff == 0 {
 			select {
@@ -677,7 +717,15 @@ func verifyArraysCtx(ctx context.Context, m Material, wdl []int8, dtm []uint16) 
 			default:
 			}
 		}
-		if !verifyOne(m, i, wdl, dtm) {
+		if !verifyOne(ctx, m, i, wdl, dtm, buf, &pos) {
+			sk, wk, p1, p2, stm := decodeSlot(i)
+			p, _ := positionFromSlot(m, sk, wk, p1, p2, stm)
+			if p != nil {
+				_, _ = fmt.Fprintf(os.Stderr, "tb5: verification failed at slot %d (%s)\n", i, p.FEN())
+			} else {
+				_, _ = fmt.Fprintf(os.Stderr, "tb5: verification failed at slot %d\n", i)
+			}
+			dumpVerifyFailure(m, i, wdl, dtm, buf)
 			return fmt.Errorf("verification failed at slot %d", i)
 		}
 	}
@@ -685,13 +733,13 @@ func verifyArraysCtx(ctx context.Context, m Material, wdl []int8, dtm []uint16) 
 }
 
 // verifyOne checks the stored recurrence for one state.
-func verifyOne(m Material, idx int, wdl []int8, dtm []uint16) bool {
+func verifyOne(ctx context.Context, m Material, idx int, wdl []int8, dtm []uint16, verifyBuf []chess.Move, pos *chess.Position) bool {
 	sk, wk, p1, p2, stm := decodeSlot(idx)
-	p, ok := positionFromSlot(m, sk, wk, p1, p2, stm)
-	if !ok || !legalState(p) {
+	if !positionFromSlotInto(pos, m, sk, wk, p1, p2, stm) || !legalState(pos) {
 		return wdl[idx] == threeInvalid
 	}
-	moves := chess.GenerateLegalMoves(p)
+	p := pos
+	moves := chess.GenerateLegalMovesInto(p, verifyBuf)
 	if len(moves) == 0 {
 		if chess.InCheck(p) {
 			return wdl[idx] == threeLoss && dtm[idx] == 0
@@ -705,12 +753,12 @@ func verifyOne(m Material, idx int, wdl []int8, dtm []uint16) bool {
 		var cd uint16
 		if mv.Flags.Has(chess.FlagCapture) || mv.Flags.Has(chess.FlagPromotion) {
 			var ok bool
-			cw, cd, ok = captureResult(p, mv)
+			cw, cd, ok = captureResultCtx(ctx, p, mv)
 			if !ok {
 				return false
 			}
 		} else {
-			child := p.Clone()
+			child := *p
 			chess.MakeMove(&child, mv)
 			if ci, ok := predIndex(&child); ok {
 				cw, cd = wdl[ci], dtm[ci]
@@ -745,5 +793,32 @@ func verifyOne(m Material, idx int, wdl []int8, dtm []uint16) bool {
 		return !anyLoss && (!allKnown || anyDraw)
 	default:
 		return false
+	}
+}
+
+// dumpVerifyFailure emits the stored result and every child result for a
+// sampled failing slot. It is diagnostic only and never changes verification.
+func dumpVerifyFailure(m Material, idx int, wdl []int8, dtm []uint16, buf []chess.Move) {
+	sk, wk, p1, p2, stm := decodeSlot(idx)
+	p, ok := positionFromSlot(m, sk, wk, p1, p2, stm)
+	if p == nil || !ok {
+		_, _ = fmt.Fprintf(os.Stderr, "tb5: slot %d invalid (wdl=%d dtm=%d)\n", idx, wdl[idx], dtm[idx])
+		return
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "tb5: slot %d %s stored wdl=%d dtm=%d\n", idx, p.FEN(), wdl[idx], dtm[idx])
+	for _, mv := range chess.GenerateLegalMovesInto(p, buf) {
+		child := *p
+		chess.MakeMove(&child, mv)
+		var cw int8
+		var cd uint16
+		if mv.Flags.Has(chess.FlagCapture) || mv.Flags.Has(chess.FlagPromotion) {
+			cw, cd, _ = captureResultCtx(nil, p, mv)
+		} else if ci, good := predIndex(&child); good {
+			cw, cd = wdl[ci], dtm[ci]
+		} else {
+			_, _ = fmt.Fprintf(os.Stderr, "  %s%s%s -> %s no-slot\n", chess.SquareName(mv.From), chess.SquareName(mv.To), chess.PieceLetter(mv.Promo), child.FEN())
+			continue
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "  %s%s%s -> %s wdl=%d dtm=%d\n", chess.SquareName(mv.From), chess.SquareName(mv.To), chess.PieceLetter(mv.Promo), child.FEN(), cw, cd)
 	}
 }

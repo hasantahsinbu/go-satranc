@@ -90,6 +90,16 @@ func TestScannerClassifyFixture(t *testing.T) {
 	if occupied < 2 {
 		t.Fatalf("expected occupied squares, got %d (%q)", occupied, resp.FEN)
 	}
+	bySquare := map[string]ScannerSquare{}
+	for _, sq := range resp.Squares {
+		bySquare[sq.Square] = sq
+	}
+	// The image top row is rank 8; e1/e8/a1/h8 must not be vertically flipped.
+	for _, name := range []string{"e1", "e8", "a1", "h8"} {
+		if bySquare[name].Piece == "" {
+			t.Errorf("expected a piece on %s, got empty (FEN %q)", name, resp.FEN)
+		}
+	}
 	if resp.Confidence <= 0 || resp.Confidence > 1 {
 		t.Fatalf("confidence out of range: %v", resp.Confidence)
 	}

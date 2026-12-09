@@ -46,9 +46,14 @@
     const result=state.status==="white_won"?"1-0 · Beyaz kazandı":state.status==="black_won"?"0-1 · Siyah kazandı":"1/2-1/2 · Berabere";
     return result+(state.resultReason?" · "+state.resultReason:"");
   }
+  function personaTr(name){
+    return String(name||"Balanced Engine").replace("Balanced Engine","Dengeli Motor").replace("Aggressive Tactician","Agresif Taktisyen")
+      .replace("Positional Master","Konum Ustası").replace("Human Club Player","İnsan Kulüp Oyuncusu");
+  }
   function players(state){
-    if(GS.mode==="online")return {white:"Host",black:"Guest"};
-    return state.playerColor==="b"?{white:"Engine ("+(state.personaName||"Balanced Engine")+")",black:"Human"}:{white:"Human",black:"Engine ("+(state.personaName||"Balanced Engine")+")"};
+    if(GS.mode==="online")return {white:"Ev Sahibi",black:"Misafir"};
+    const engine="Motor ("+personaTr(state.personaName)+")";
+    return state.playerColor==="b"?{white:engine,black:"İnsan"}:{white:"İnsan",black:engine};
   }
   function summaryLines(){
     if(!summaryState)return [];

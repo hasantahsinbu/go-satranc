@@ -323,6 +323,13 @@
           orientation: 'w',
           lastMove: state.lastMove
         }, GS && GS.makePieceEl ? GS.makePieceEl : null);
+        if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host, sq => {
+          const now = GS && GS.parseFENBoard ? GS.parseFENBoard(state.fen || START) : flat;
+          const idx = (sq.charCodeAt(0) - 97) + (parseInt(sq[1], 10) - 1) * 8;
+          const pc = (now && now[idx]) || 0;
+          const name = pc === 0 ? 'boş' : window.GSBoard.pieceNameTr ? window.GSBoard.pieceNameTr(pc) : 'taş';
+          setStatus(sq + ' · ' + name, '');
+        });
       }
       renderOverlay();
     }

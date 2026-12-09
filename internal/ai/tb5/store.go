@@ -195,9 +195,10 @@ func bestMove(p *chess.Position, t *loadedTable, m Material, target int8, target
 		}
 	}
 	if !found {
-		// A legal move always exists; fall back to the first move rather than
-		// claiming a proof for an arbitrary candidate.
-		return moves[0], true
+		// Missing sub-tables can leave every candidate unresolved. Never
+		// publish an arbitrary legal move as if it preserved the exact result;
+		// the WDL/DTM proof remains valid without a best-move claim.
+		return chess.Move{}, false
 	}
 	return best, true
 }
@@ -320,6 +321,18 @@ func RunCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *threads < 1 || *threads > 64 {
+		fmt.Fprintln(stderr, "tb5: --tb5-threads must be 1..64")
+		return 2
+	}
+	if *mem < 64 || *mem > 64*1024 {
+		fmt.Fprintln(stderr, "tb5: --tb5-memory-mb must be 64..65536")
+		return 2
+	}
+	if *progress <= 0 {
+		fmt.Fprintln(stderr, "tb5: --tb5-progress must be positive")
 		return 2
 	}
 	mats := []Material{}

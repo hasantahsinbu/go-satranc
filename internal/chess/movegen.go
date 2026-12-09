@@ -3,7 +3,14 @@ package chess
 // GeneratePseudoMoves generates all moves ignoring whether the mover's king
 // is left in check.
 func GeneratePseudoMoves(p *Position) []Move {
-	moves := make([]Move, 0, 64)
+	return GeneratePseudoMovesInto(p, make([]Move, 0, 64))
+}
+
+// GeneratePseudoMovesInto is the allocation-free form used by hot retrograde
+// and search loops. The returned slice aliases buf; callers that need to keep
+// it past the next call must copy it.
+func GeneratePseudoMovesInto(p *Position, moves []Move) []Move {
+	moves = moves[:0]
 	us := p.STM
 	them := us.Opponent()
 
@@ -249,9 +256,15 @@ func kingSafeAfterMove(p *Position, us Color, u Undo) bool {
 // Antichess has no check concept and instead mandates a capture whenever one
 // is available.
 func GenerateLegalMoves(p *Position) []Move {
-	pseudo := GeneratePseudoMoves(p)
+	return GenerateLegalMovesInto(p, make([]Move, 0, 64))
+}
+
+// GenerateLegalMovesInto is the allocation-free legal generator. Pseudo and
+// legal moves are filtered in place within buf, so the result aliases buf.
+func GenerateLegalMovesInto(p *Position, buf []Move) []Move {
+	pseudo := GeneratePseudoMovesInto(p, buf)
 	if p.IsAntichess() {
-		captures := make([]Move, 0, len(pseudo))
+		captures := pseudo[:0]
 		for _, m := range pseudo {
 			if m.Flags.Has(FlagCapture) || m.Flags.Has(FlagEnPassant) {
 				captures = append(captures, m)
@@ -262,7 +275,7 @@ func GenerateLegalMoves(p *Position) []Move {
 		}
 		return pseudo
 	}
-	legal := make([]Move, 0, len(pseudo))
+	legal := pseudo[:0]
 	for _, m := range pseudo {
 		if m.IsDrop() {
 			if legalDropSurvivesKingSafety(p, m) {

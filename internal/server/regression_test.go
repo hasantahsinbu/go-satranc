@@ -258,3 +258,15 @@ func TestGameStateIncludesOpening(t *testing.T) {
 		t.Fatalf("opening metadata missing from state: %+v", st)
 	}
 }
+
+func TestVariantAliasCreatesDeclaredRules(t *testing.T) {
+	for _, alias := range []string{"koth", "king-of-the-hill", "kingofthehill"} {
+		p := positionFromSettings(Settings{Variant: alias})
+		if !p.IsKOTH() || p.Variant != "koth" {
+			t.Errorf("%q produced variant %q (KOTH=%v)", alias, p.Variant, p.IsKOTH())
+		}
+	}
+	if p := positionFromSettings(Settings{Variant: "custom:10x8"}); p.Variant != "" {
+		t.Fatalf("custom variant leaked into standard rules: %q", p.Variant)
+	}
+}

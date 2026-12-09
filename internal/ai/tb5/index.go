@@ -3,6 +3,7 @@ package tb5
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"go-satranc/internal/chess"
 )
@@ -30,6 +31,9 @@ const (
 
 // Materials lists the supported materials in canonical order.
 func Materials() []Material { return []Material{KQvKP, KRvKP, KRPvKR, KBBvKN, KQPvKQ} }
+
+// IsMaterial reports whether name is a supported material.
+func IsMaterial(name string) bool { return validMaterial(Material(strings.TrimSpace(name))) }
 
 func validMaterial(m Material) bool {
 	for _, x := range Materials() {
@@ -64,8 +68,13 @@ func materialFor(p *chess.Position) (Material, chess.Color, bool) {
 	if p.Variant != "" && p.Variant != string(chess.VariantStandard) && p.Variant != string(chess.VariantChess960) {
 		return "", 0, false
 	}
-	if p.Castling != 0 || p.EP.Valid() || p.IsCrazyhouse() {
+	if p.Castling != 0 || p.EP.Valid() || p.IsCrazyhouse() || p.WhiteChecks != 0 || p.BlackChecks != 0 {
 		return "", 0, false
+	}
+	for _, promoted := range p.Promoted {
+		if promoted {
+			return "", 0, false
+		}
 	}
 	type count struct{ q, r, b, n, p int }
 	var c [2]count
@@ -191,23 +200,38 @@ func materialFromPos(p *chess.Position, strong chess.Color) (Material, bool) {
 // positionFromSlot builds the canonical strong-White board. It returns nil for
 // structurally impossible slots.
 func positionFromSlot(m Material, sk, wk, p1, p2, stm int) (*chess.Position, bool) {
-	if sk == wk || sk == p1 || sk == p2 || wk == p1 || wk == p2 || p1 == p2 {
+	p := &chess.Position{}
+	if !positionFromSlotInto(p, m, sk, wk, p1, p2, stm) {
 		return nil, false
+	}
+	return p, true
+}
+
+// positionFromSlotInto reuses p for allocation-free generation loops. The
+// Zobrist hash is intentionally not computed: retrograde legality and slot
+// mapping never read it, and computing it for every slot dominated the build.
+func positionFromSlotInto(p *chess.Position, m Material, sk, wk, p1, p2, stm int) bool {
+	if sk == wk || sk == p1 || sk == p2 || wk == p1 || wk == p2 || p1 == p2 {
+		return false
 	}
 	// Pawn slots must not be on the first or last rank.
 	if m == KQvKP || m == KRvKP || m == KRPvKR || m == KQPvKQ {
-		pawnSlot := p2
-		if m == KRPvKR || m == KQPvKQ {
-			pawnSlot = p2
-		}
-		if pawnSlot/8 == 0 || pawnSlot/8 == 7 {
-			return nil, false
+		if p2/8 == 0 || p2/8 == 7 {
+			return false
 		}
 	}
-	p := &chess.Position{STM: chess.Color(1 - 2*stm)}
 	for i := range p.Board {
 		p.Board[i] = chess.Empty
 	}
+	p.STM = chess.Color(1 - 2*stm)
+	p.Castling = 0
+	p.EP = chess.NoSquare
+	p.Halfmove, p.Fullmove = 0, 1
+	p.Variant = ""
+	p.WhiteChecks, p.BlackChecks = 0, 0
+	p.Pockets = [2][6]int8{}
+	p.Promoted = [128]bool{}
+	p.Hash = 0
 	p.Board[square64(sk)] = chess.WK
 	p.Board[square64(wk)] = chess.BK
 	p.KingSq[0] = square64(sk)
@@ -220,23 +244,16 @@ func positionFromSlot(m Material, sk, wk, p1, p2, stm int) (*chess.Position, boo
 		p.Board[square64(p1)] = chess.WR
 		p.Board[square64(p2)] = chess.BP
 	case KRPvKR:
-		p.Board[square64(p1)] = chess.WR
-		p.Board[square64(p2)] = chess.WP
 		// The weak rook uses the next slot; not representable in four slots.
-		return nil, false
+		return false
 	case KBBvKN:
-		p.Board[square64(p1)] = chess.WB
-		p.Board[square64(p2)] = chess.WB
-		return nil, false
+		return false
 	case KQPvKQ:
-		p.Board[square64(p1)] = chess.WQ
-		p.Board[square64(p2)] = chess.WP
-		return nil, false
+		return false
 	default:
-		return nil, false
+		return false
 	}
-	p.Hash = p.ComputeHash()
-	return p, true
+	return true
 }
 
 // legalState applies the legality predicates shared by generation and probe.

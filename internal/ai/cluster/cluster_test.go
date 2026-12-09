@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go-satranc/internal/chess"
 )
 
 func TestFramingBoundsAndTrailingBytes(t *testing.T) {
@@ -175,6 +177,40 @@ func TestAuthMACExactInput(t *testing.T) {
 	}
 	if verifyMAC("t2", "n", "w", got) {
 		t.Fatal("wrong token verified")
+	}
+}
+
+func TestWorkerVariantMetadataAndLocalPV(t *testing.T) {
+	pos := chess.NewAntichessGame()
+	fen := pos.FEN()
+	if err := applyJobVariant(&pos, "antichess"); err != nil {
+		t.Fatalf("antichess variant: %v", err)
+	}
+	if pos.Variant != string(chess.VariantAntichess) || pos.Castling != 0 {
+		t.Fatalf("variant metadata not applied: %+v", pos)
+	}
+	if err := applyJobVariant(&pos, "atomic"); err == nil {
+		t.Fatal("mismatched FEN/variant accepted")
+	}
+	m, err := NewMaster(MasterConfig{ListenAddr: "127.0.0.1:0", Token: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	res, err := m.Search(ctx, fen, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.PV) < 2 || res.PV[0] == "" || res.PV[1] == "" {
+		t.Fatalf("local root-split PV lost the root move: %+v", res.PV)
+	}
+	if !legalResultMove(fen, res.BestMove) {
+		t.Fatalf("illegal antichess result %+v", res)
 	}
 }
 

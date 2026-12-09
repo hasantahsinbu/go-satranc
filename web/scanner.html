@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -13,24 +14,24 @@
 <body data-page="scanner">
 <div id="sharedShell"></div>
 <div class="app">
-  <main id="mainContent" class="view">
-    <h2>Tahta Tarayıcı</h2>
+  <main id="mainContent" class="view" tabindex="-1">
+    <h1>Tahta Tarayıcı</h1>
     <p class="muted">Fotoğraftaki tahtayı düzenlenebilir FEN’e çevir. Görsel yalnızca bu istek için yerel sunucuda işlenir; kaydedilmez. Sonuç her zaman elle düzeltilebilir.</p>
     <section class="panel">
-      <div class="row">
+      <div class="row scanner-actions-row">
         <label>Görsel seç <input id="scannerFile" type="file" accept="image/png,image/jpeg,image/gif"></label>
         <button id="scannerCameraBtn" class="secondary small" type="button">Kamera</button>
         <button id="scannerCaptureBtn" class="secondary small" type="button" hidden>Fotoğraf çek</button>
         <button id="scannerClassifyBtn" class="small" type="button">Taramayı çöz</button>
       </div>
       <video id="scannerVideo" playsinline muted hidden aria-label="Kamera önizleme"></video>
-      <canvas id="scannerCanvas" hidden></canvas>
+      <canvas id="scannerCanvas" hidden role="img" aria-label="Taranan tahta görüntüsü" aria-describedby="scannerStatus"></canvas>
       <img id="scannerPreview" alt="Seçilen tahta önizlemesi" hidden>
       <p id="scannerStatus" class="muted" role="status" aria-live="polite">Bir görsel seçin.</p>
       <p id="scannerWarnings" class="muted" role="status" aria-live="polite"></p>
     </section>
     <section class="panel">
-      <div class="row">
+      <div class="row scanner-fields-row">
         <label>Taş seç
           <select id="scannerPicker">
             <option value="">Boş</option><option value="P">Beyaz piyon</option><option value="N">Beyaz at</option>
@@ -42,12 +43,12 @@
         <label>Sıra
           <select id="scannerSide"><option value="w">Beyaz</option><option value="b">Siyah</option></select>
         </label>
-        <label>Castling <input id="scannerCastling" value="-" size="6" aria-label="Castling hakları"></label>
+        <label>Rok hakları <input id="scannerCastling" value="-" size="6" aria-label="Rok hakları"></label>
         <label>En passant <input id="scannerEp" value="-" size="3" aria-label="En passant karesi"></label>
       </div>
-      <div id="scannerGrid" class="scanner-grid" role="grid" aria-label="Taranan tahta"></div>
+      <div id="scannerGrid" class="scanner-grid" role="group" aria-label="Taranan tahta"></div>
       <label>FEN <textarea id="scannerFen" rows="3" spellcheck="false"></textarea></label>
-      <div class="row">
+      <div class="row scanner-buttons-row">
         <button id="scannerCopyBtn" class="secondary small" type="button">FEN’i kopyala</button>
         <button id="scannerEditorBtn" class="secondary small" type="button">Editörde aç</button>
         <button id="scannerNewBtn" class="small" type="button">Yeni oyun</button>

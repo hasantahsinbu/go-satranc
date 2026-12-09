@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"sync"
 
 	"go-satranc/internal/chess"
@@ -44,8 +46,11 @@ var fourSpecs = map[fourMaterial]fourSpec{
 type fourTable struct {
 	material fourMaterial
 	spec     fourSpec
-	wdl      []int8
-	dtm      []uint16
+	// Dense 2-bit WDL and byte DTM keep all four promotion prerequisites well
+	// below the Termux budget. 0xFF means no DTM (draw/invalid).
+	wdlPacked []byte
+	dtm8      []byte
+	maxDTM    uint16
 }
 
 var (
@@ -195,8 +200,8 @@ func fourQuery(p *chess.Position) (fourMaterial, int, bool) {
 		// Try the colour-swapped representative too and pick the smaller slot.
 		sk2 := rotate180(sq64(p.KingSq[1]))
 		wk2 := rotate180(sq64(p.KingSq[0]))
-		p12 := rotate180(sq64(wSq))
-		p22 := rotate180(sq64(bSq))
+		p12 := rotate180(sq64(bSq))
+		p22 := rotate180(sq64(wSq))
 		sk2, wk2, p12, p22, _ = canonicalSlots(sk2, wk2, p12, p22)
 		idx2 := slotIndex(sk2, wk2, p12, p22, boolToInt(p.STM == chess.White))
 		if idx2 < idx {
@@ -207,24 +212,39 @@ func fourQuery(p *chess.Position) (fourMaterial, int, bool) {
 }
 
 func fourPositionFromSlot(m fourMaterial, sk, wk, p1, p2, stm int) (*chess.Position, bool) {
-	if sk == wk || sk == p1 || sk == p2 || wk == p1 || wk == p2 || p1 == p2 {
+	p := &chess.Position{}
+	if !fourPositionFromSlotInto(p, m, sk, wk, p1, p2, stm) {
 		return nil, false
+	}
+	return p, true
+}
+
+func fourPositionFromSlotInto(p *chess.Position, m fourMaterial, sk, wk, p1, p2, stm int) bool {
+	if sk == wk || sk == p1 || sk == p2 || wk == p1 || wk == p2 || p1 == p2 {
+		return false
 	}
 	spec, ok := fourSpecs[m]
 	if !ok {
-		return nil, false
+		return false
 	}
-	p := &chess.Position{STM: chess.Color(1 - 2*stm)}
 	for i := range p.Board {
 		p.Board[i] = chess.Empty
 	}
+	p.STM = chess.Color(1 - 2*stm)
+	p.Castling = 0
+	p.EP = chess.NoSquare
+	p.Halfmove, p.Fullmove = 0, 1
+	p.Variant = ""
+	p.WhiteChecks, p.BlackChecks = 0, 0
+	p.Pockets = [2][6]int8{}
+	p.Promoted = [128]bool{}
+	p.Hash = 0
 	p.Board[square64(sk)] = chess.WK
 	p.Board[square64(wk)] = chess.BK
 	p.KingSq[0], p.KingSq[1] = square64(sk), square64(wk)
 	p.Board[square64(p1)] = spec.p1
 	p.Board[square64(p2)] = -spec.p2
-	p.Hash = p.ComputeHash()
-	return p, true
+	return true
 }
 
 func buildFour(ctx context.Context, m fourMaterial) (*fourTable, error) {
@@ -238,12 +258,18 @@ func buildFour(ctx context.Context, m fourMaterial) (*fourTable, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown four-piece material %s", m)
 	}
+	if cached, err := readFourDisk(m); err == nil {
+		fourMu.Lock()
+		fourCache[m] = cached
+		fourMu.Unlock()
+		return cached, nil
+	}
 	n := int(stateCount(KQvKP) * 2)
 	wdl := make([]int8, n)
 	dtm := make([]uint16, n)
 	rem := make([]uint8, n)
-	hasDraw := make([]uint8, n)
-	scratch := make([]uint16, n)
+	hasDraw := newBitSet(n)
+	seenWin := newBitSet(n)
 	for i := range wdl {
 		wdl[i] = threeUnknown
 		dtm[i] = dtmNone
@@ -259,122 +285,202 @@ func buildFour(ctx context.Context, m fourMaterial) (*fourTable, error) {
 		buckets[d] = append(buckets[d], idx)
 		return nil
 	}
-	for i := 0; i < n; i++ {
-		if ctx != nil && i&0xffff == 0 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			default:
-			}
-		}
-		sk, wk, p1, p2, stm := decodeSlot(i)
-		p, ok := fourPositionFromSlot(m, sk, wk, p1, p2, stm)
-		if !ok || !legalState(p) {
-			wdl[i] = threeInvalid
-			continue
-		}
-		moves := chess.GenerateLegalMoves(p)
-		if len(moves) == 0 {
-			if chess.InCheck(p) {
-				wdl[i], dtm[i] = threeLoss, 0
-				_ = push(0, int32(i))
-			} else {
-				wdl[i], dtm[i] = threeDraw, dtmNone
-			}
-			continue
-		}
-		unknown, draw := 0, 0
-		winMin, maxWin := 1<<30, 0
-		immediate := false
-		for _, mv := range moves {
-			if mv.Flags.Has(chess.FlagCapture) {
-				cw, cd, ok := fourCaptureResult(p, mv)
-				if !ok {
-					return nil, unsupportedMaterialError("capture in " + Material(m))
-				}
-				switch cw {
-				case threeLoss:
-					immediate = true
-					if int(cd)+1 < winMin {
-						winMin = int(cd) + 1
-					}
-				case threeDraw:
-					draw = 1
-				case threeWin:
-					if int(cd)+1 > maxWin {
-						maxWin = int(cd) + 1
-					}
-				}
-				continue
-			}
-			unknown++
-		}
-		scratch[i] = uint16(maxWin)
-		if immediate {
-			wdl[i] = threeWin
-			dtm[i] = uint16(winMin)
-			_ = push(winMin, int32(i))
-			continue
-		}
-		if unknown == 0 {
-			if draw != 0 {
-				wdl[i], dtm[i] = threeDraw, dtmNone
-			} else {
-				wdl[i] = threeLoss
-				dtm[i] = uint16(maxWin)
-				_ = push(maxWin, int32(i))
-			}
-			continue
-		}
-		rem[i] = uint8(minInt(unknown, 255))
-		hasDraw[i] = uint8(draw)
+	// Initialise independent indices in parallel. Each worker owns private
+	// bucket slices; merging them after the join avoids locking the hot push
+	// path. Values are written by exactly one worker.
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
 	}
-	for cur := 0; cur < len(buckets); cur++ {
-		for _, idx32 := range buckets[cur] {
-			idx := int(idx32)
-			if wdl[idx] != threeWin && wdl[idx] != threeLoss {
-				continue
+	if workers > 4 {
+		workers = 4
+	}
+	local := make([][][]int32, workers)
+	var wg sync.WaitGroup
+	var initErr error
+	var errMu sync.Mutex
+	for w := 0; w < workers; w++ {
+		start := n * w / workers
+		end := n * (w + 1) / workers
+		wg.Add(1)
+		go func(w, start, end int) {
+			defer wg.Done()
+			buckets := make([][]int32, 16)
+			pushLocal := func(d int, idx int32) error {
+				if d < 0 || d > 65534 {
+					return errors.New("four-piece DTM overflow")
+				}
+				for d >= len(buckets) {
+					buckets = append(buckets, nil)
+				}
+				buckets[d] = append(buckets[d], idx)
+				return nil
 			}
-			sk, wk, p1, p2, stm := decodeSlot(idx)
-			p, ok := fourPositionFromSlot(m, sk, wk, p1, p2, stm)
-			if !ok {
-				continue
+			moveBuf := make([]chess.Move, 0, 64)
+			var pos chess.Position
+			for i := start; i < end; i++ {
+				if ctx != nil && i&0xffff == 0 {
+					select {
+					case <-ctx.Done():
+						errMu.Lock()
+						initErr = ctx.Err()
+						errMu.Unlock()
+						return
+					default:
+					}
+				}
+				sk, wk, p1, p2, stm := decodeSlot(i)
+				if !fourPositionFromSlotInto(&pos, m, sk, wk, p1, p2, stm) || !legalState(&pos) {
+					wdl[i] = threeInvalid
+					continue
+				}
+				moves := chess.GenerateLegalMovesInto(&pos, moveBuf)
+				if len(moves) == 0 {
+					if chess.InCheck(&pos) {
+						wdl[i], dtm[i] = threeLoss, 0
+						_ = pushLocal(0, int32(i))
+					} else {
+						wdl[i], dtm[i] = threeDraw, dtmNone
+					}
+					continue
+				}
+				unknown, draw := 0, 0
+				winMin, maxWin := 1<<30, 0
+				immediate := false
+				for _, mv := range moves {
+					if mv.Flags.Has(chess.FlagCapture) {
+						cw, cd, ok := fourCaptureResult(&pos, mv)
+						if !ok {
+							errMu.Lock()
+							initErr = unsupportedMaterialError("capture in " + Material(m))
+							errMu.Unlock()
+							return
+						}
+						switch cw {
+						case threeLoss:
+							immediate = true
+							if int(cd)+1 < winMin {
+								winMin = int(cd) + 1
+							}
+						case threeDraw:
+							draw = 1
+						case threeWin:
+							if int(cd)+1 > maxWin {
+								maxWin = int(cd) + 1
+							}
+						}
+						continue
+					}
+					unknown++
+				}
+				if immediate {
+					wdl[i] = threeWin
+					dtm[i] = uint16(winMin)
+					_ = pushLocal(winMin, int32(i))
+					continue
+				}
+				if unknown == 0 {
+					if draw != 0 {
+						wdl[i], dtm[i] = threeDraw, dtmNone
+					} else {
+						wdl[i] = threeLoss
+						dtm[i] = uint16(maxWin)
+						_ = pushLocal(maxWin, int32(i))
+					}
+					continue
+				}
+				rem[i] = uint8(minInt(unknown, 255))
+				if draw != 0 {
+					hasDraw.set(i)
+				}
 			}
-			forEachPredecessor(p, func(pred int) {
-				if pred < 0 || pred >= n {
-					return
-				}
-				if wdl[pred] == threeWin && wdl[idx] == threeLoss && cur+1 < int(dtm[pred]) {
-					dtm[pred] = uint16(cur + 1)
-					_ = push(cur+1, int32(pred))
-					return
-				}
-				if wdl[pred] != threeUnknown {
-					return
-				}
-				if wdl[idx] == threeLoss {
-					wdl[pred] = threeWin
-					dtm[pred] = uint16(cur + 1)
-					_ = push(cur+1, int32(pred))
-					return
+			local[w] = buckets
+		}(w, start, end)
+	}
+	wg.Wait()
+	if initErr != nil {
+		return nil, initErr
+	}
+	var pos chess.Position
+	moveBuf := make([]chess.Move, 0, 64)
+	process := func(cur int, idx32 int32) {
+		idx := int(idx32)
+		if wdl[idx] != threeWin && wdl[idx] != threeLoss {
+			return
+		}
+		sk, wk, p1, p2, stm := decodeSlot(idx)
+		if !fourPositionFromSlotInto(&pos, m, sk, wk, p1, p2, stm) {
+			return
+		}
+		repeat := seenWin.get(idx)
+		forEachPredecessor(&pos, func(pred int) {
+			if pred < 0 || pred >= n {
+				return
+			}
+			// A child can be revisited with a shorter DTM. It still updates the
+			// predecessor's DTM, but it must never decrement rem twice.
+			if wdl[pred] == threeWin && wdl[idx] == threeLoss && cur+1 < int(dtm[pred]) {
+				dtm[pred] = uint16(cur + 1)
+				_ = push(cur+1, int32(pred))
+				return
+			}
+			if wdl[pred] == threeLoss && wdl[idx] == threeWin && cur+1 < int(dtm[pred]) {
+				dtm[pred] = uint16(cur + 1)
+				_ = push(cur+1, int32(pred))
+				return
+			}
+			if wdl[pred] != threeUnknown {
+				return
+			}
+			if wdl[idx] == threeLoss {
+				wdl[pred] = threeWin
+				dtm[pred] = uint16(cur + 1)
+				_ = push(cur+1, int32(pred))
+				return
+			}
+			if wdl[idx] == threeWin && !repeat {
+				if rem[pred] > 0 {
+					rem[pred]--
 				}
 				if rem[pred] == 0 {
-					return
-				}
-				rem[pred]--
-				if uint16(cur+1) > scratch[pred] {
-					scratch[pred] = uint16(cur + 1)
-				}
-				if rem[pred] == 0 {
-					if hasDraw[pred] != 0 {
+					if hasDraw.get(pred) {
 						wdl[pred], dtm[pred] = threeDraw, dtmNone
 					} else {
-						wdl[pred] = threeLoss
-						dtm[pred] = scratch[pred]
-						_ = push(int(dtm[pred]), int32(pred))
+						wdl[pred], dtm[pred] = outcomeFromChildren(&pos, wdl, dtm, moveBuf, func(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
+							return fourCaptureResult(p, mv)
+						})
+						if wdl[pred] == threeWin || wdl[pred] == threeLoss {
+							_ = push(int(dtm[pred]), int32(pred))
+						}
 					}
 				}
-			})
+			}
+		})
+		seenWin.set(idx)
+	}
+	// Distances are processed in global order but initial states remain in
+	// per-worker bucket slices. This avoids a second full copy of the worklist.
+	for cur := 0; ; cur++ {
+		maxLen := len(buckets)
+		for _, worker := range local {
+			if len(worker) > maxLen {
+				maxLen = len(worker)
+			}
+		}
+		if cur >= maxLen {
+			break
+		}
+		if cur < len(buckets) {
+			for _, idx := range buckets[cur] {
+				process(cur, idx)
+			}
+		}
+		for _, worker := range local {
+			if cur < len(worker) {
+				for _, idx := range worker[cur] {
+					process(cur, idx)
+				}
+			}
 		}
 	}
 	for i := 0; i < n; i++ {
@@ -382,7 +488,29 @@ func buildFour(ctx context.Context, m fourMaterial) (*fourTable, error) {
 			wdl[i], dtm[i] = threeDraw, dtmNone
 		}
 	}
-	t := &fourTable{material: m, spec: spec, wdl: wdl, dtm: dtm}
+	maxDTM := uint16(0)
+	for i := 0; i < n; i++ {
+		if (wdl[i] == threeWin || wdl[i] == threeLoss) && dtm[i] != dtmNone {
+			if dtm[i] > maxDTM {
+				maxDTM = dtm[i]
+			}
+		}
+	}
+	if maxDTM > 254 {
+		return nil, errors.New("four-piece DTM exceeds compact byte range")
+	}
+	wdlPacked := packWDL(wdl)
+	dtm8 := make([]byte, n)
+	for i := range dtm8 {
+		dtm8[i] = 0xff
+		if dtm[i] != dtmNone {
+			dtm8[i] = byte(dtm[i])
+		}
+	}
+	t := &fourTable{material: m, spec: spec, wdlPacked: wdlPacked, dtm8: dtm8, maxDTM: maxDTM}
+	if err := writeFourDisk(t); err != nil {
+		return nil, err
+	}
 	fourMu.Lock()
 	fourCache[m] = t
 	fourMu.Unlock()
@@ -450,11 +578,20 @@ func threeFromBoard(p *chess.Position) (int8, uint16, bool) {
 }
 
 func fourLookup(m fourMaterial, p *chess.Position) (int8, uint16, bool) {
-	t, err := buildFour(nil, m)
+	return fourLookupCtx(nil, m, p)
+}
+
+func fourLookupCtx(ctx context.Context, m fourMaterial, p *chess.Position) (int8, uint16, bool) {
+	t, err := buildFour(ctx, m)
 	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "tb5: prerequisite %s failed: %v\n", m, err)
 		return threeUnknown, dtmNone, false
 	}
-	return fourLookupTable(t, p)
+	w, d, ok := fourLookupTable(t, p)
+	if !ok {
+		_, _ = fmt.Fprintf(os.Stderr, "tb5: %s unresolved at %s\n", m, p.FEN())
+	}
+	return w, d, ok
 }
 
 // fourLookupCached never starts a multi-minute table build; probe best-move
@@ -471,14 +608,26 @@ func fourLookupCached(m fourMaterial, p *chess.Position) (int8, uint16, bool) {
 
 func fourLookupTable(t *fourTable, p *chess.Position) (int8, uint16, bool) {
 	_, idx, ok := fourQuery(p)
-	if !ok {
+	if !ok || idx < 0 || idx/4 >= len(t.wdlPacked) {
 		return threeUnknown, dtmNone, false
 	}
-	w := t.wdl[idx]
-	if w == threeUnknown || w == threeInvalid {
+	code := (t.wdlPacked[idx/4] >> uint((idx%4)*2)) & 3
+	var w int8
+	switch code {
+	case 0:
+		w = threeLoss
+	case 1:
+		w = threeDraw
+	case 2:
+		w = threeWin
+	default:
 		return threeUnknown, dtmNone, false
 	}
-	return w, t.dtm[idx], true
+	d := uint16(dtmNone)
+	if (w == threeWin || w == threeLoss) && idx < len(t.dtm8) && t.dtm8[idx] != 0xff {
+		d = uint16(t.dtm8[idx])
+	}
+	return w, d, true
 }
 
 func clearFourCache() {

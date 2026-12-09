@@ -48,7 +48,7 @@ func canonicalGeneratedPuzzleKey(fen string, solution []string) string {
 	if epLegal, ok := legalEnPassantTarget(&pos); ok {
 		ep = epLegal
 	}
-	normalized := strings.Join([]string{fields[0], fields[1], fields[2], ep}, " ")
+	normalized := strings.Join([]string{fields[0], fields[1], fields[2], ep, chess.NormalizeVariant(pos.Variant)}, " ")
 	h := sha256.Sum256([]byte(normalized + "|" + strings.Join(solution, ",")))
 	return hex.EncodeToString(h[:])
 }

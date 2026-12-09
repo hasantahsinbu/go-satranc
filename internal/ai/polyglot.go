@@ -236,6 +236,14 @@ func PolyglotHash(p chess.Position) (uint64, bool) {
 			}
 		}
 	}
+	if p.WhiteChecks != 0 || p.BlackChecks != 0 {
+		return 0, false
+	}
+	for _, promoted := range p.Promoted {
+		if promoted {
+			return 0, false
+		}
+	}
 	var h uint64
 	for sq := chess.Square(0); sq < 128; sq++ {
 		if sq&0x88 != 0 {

@@ -9,8 +9,6 @@
     host.style.setProperty('--files',String(width));
     host.style.setProperty('--ranks',String(height));
     host.innerHTML='';
-    host.setAttribute('aria-rowcount',String(height));
-    host.setAttribute('aria-colcount',String(width));
     for(let rank=height-1;rank>=0;rank--){
       for(let file=0;file<width;file++){
         const sq=document.createElement('button');
@@ -18,13 +16,16 @@
         sq.className='variant-square '+(((file+rank)&1)?'dark':'light');
         if(opts.selected&&opts.selected.file===file&&opts.selected.rank===rank) sq.classList.add('selected');
         sq.dataset.file=String(file); sq.dataset.rank=String(rank);
-        sq.setAttribute('aria-label',String.fromCharCode(97+file)+(rank+1)+(rows[rank]&&rows[rank][file]?' '+rows[rank][file]:' boş'));
+        const code=rows[rank]&&rows[rank][file]?rows[rank][file]:'';
+        const TR={P:'piyon',N:'at',B:'fil',R:'kale',Q:'vezir',K:'şah',A:'başpiskopos',C:'şansölye',M:'amazon',H:'gece binicisi'};
+        sq.setAttribute('aria-label',String.fromCharCode(97+file)+(rank+1)+' '+(code?((code===code.toUpperCase()?'beyaz ':'siyah ')+(TR[code.toUpperCase()]||code.toUpperCase())):'boş'));
         sq.textContent=rows[rank]&&rows[rank][file]?pieceLetter(rows[rank][file]):'';
         sq.addEventListener('click',()=>{ if(opts.onSquare) opts.onSquare(file,rank); });
         sq.addEventListener('keydown',ev=>{
           let f=file,r=rank;
           if(ev.key==='ArrowLeft')f--; else if(ev.key==='ArrowRight')f++;
-          else if(ev.key==='ArrowUp')r++; else if(ev.key==='ArrowDown')r--; else return;
+          else if(ev.key==='ArrowUp')r++; else if(ev.key==='ArrowDown')r--;
+          else if(ev.key==='Home')f=0; else if(ev.key==='End')f=width-1; else return;
           ev.preventDefault();
           const next=host.querySelector('[data-file="'+f+'"][data-rank="'+r+'"]');
           if(next) next.focus();

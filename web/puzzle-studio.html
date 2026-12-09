@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -13,8 +14,8 @@
 <body data-page="puzzle-studio">
 <div id="sharedShell"></div>
 <div class="app">
-  <main id="mainContent" class="view">
-    <h2>Bulmaca Atölyesi</h2>
+  <main id="mainContent" class="view" tabindex="-1">
+    <h1>Bulmaca Atölyesi</h1>
     <p class="muted">FEN ve UCI çözüm hattıyla bulmaca kur. Yayınlamadan önce tek çözüm ve sesli kanıt doğrulanır; belirsiz bulmacalar reddedilir.</p>
     <section class="panel">
       <div class="row">
@@ -25,7 +26,7 @@
       <label>FEN <textarea id="studioFen" rows="3" spellcheck="false"></textarea></label>
       <label>Çözüm (UCI, boşlukla) <input id="studioSolution" placeholder="e1e8 g8f8"></label>
       <label>Etiketler (virgülle) <input id="studioTags" placeholder="mat, kale"></label>
-      <div id="studioPreview" class="studio-preview" aria-label="Bulmaca önizlemesi"></div>
+      <div id="studioPreview" class="studio-preview" role="group" aria-label="Bulmaca önizlemesi"></div>
       <div class="row">
         <button id="studioValidateBtn" class="secondary small" type="button">Tek çözümü doğrula</button>
         <button id="studioPublishBtn" class="small" type="button">Yayınla</button>
@@ -35,7 +36,7 @@
       <label>Paylaşım kodu <input id="studioCode" readonly></label>
     </section>
     <section class="panel">
-      <h3>Bulmacalarım</h3>
+      <h2>Bulmacalarım</h2>
       <div id="studioMine" class="muted" aria-live="polite">Yükleniyor…</div>
     </section>
   </main>

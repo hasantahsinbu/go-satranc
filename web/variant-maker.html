@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -13,11 +14,11 @@
 <body data-page="variant-maker">
 <div id="sharedShell"></div>
 <div class="app">
-  <main id="mainContent" class="view">
-    <h2>Varyant Atölyesi</h2>
+  <main id="mainContent" class="view" tabindex="-1">
+    <h1>Varyant Atölyesi</h1>
     <p class="muted">6x6, 8x8 ve 10x8 tahtalarda standart ve peri taşlarıyla kendi varyantını kur. Hamleler veriyle tanımlanır; kod çalıştırılmaz.</p>
     <section class="panel">
-      <div class="row">
+      <div class="row variant-controls">
         <label>Ad <input id="variantName" maxlength="80" value="10x8 Fairy War"></label>
         <label>Tahta
           <select id="variantWidth" aria-label="Tahta genişliği">
@@ -37,16 +38,16 @@
         </label>
       </div>
       <div class="row" style="margin-top:8px">
-        <span id="variantPalette" class="piece-palette" role="toolbar" aria-label="Taş paleti"></span>
+        <span id="variantPalette" class="piece-palette" role="group" aria-label="Taş paleti"></span>
         <button id="variantEraseBtn" class="secondary small" type="button">Sil</button>
       </div>
       <div class="variant-board-wrap">
-        <div id="variantBoard" class="variant-board" role="grid" aria-label="Varyant tahtası"></div>
+        <div id="variantBoard" class="variant-board" role="group" aria-label="Varyant tahtası"></div>
       </div>
       <label class="fen-label">Başlangıç FEN
         <textarea id="variantFen" rows="3" spellcheck="false"></textarea>
       </label>
-      <div class="row">
+      <div class="row variant-actions">
         <button id="variantValidateBtn" class="secondary small" type="button">FEN'i doğrula</button>
         <button id="variantSaveBtn" class="small" type="button">Sunucuya kaydet</button>
         <button id="variantShareBtn" class="secondary small" type="button">Paylaşım kodunu üret</button>
@@ -57,14 +58,15 @@
       <label>Paylaşım kodu / bağlantı <input id="variantFenOut" readonly></label>
     </section>
     <section class="panel">
-      <h3>Oyun</h3>
-      <div id="variantGameBoard" class="variant-board" role="grid" aria-label="Varyant oyun tahtası"></div>
+      <h2>Oyun</h2>
+      <div id="variantGameBoard" class="variant-board" role="group" aria-label="Varyant oyun tahtası"></div>
       <p id="variantTurn" class="muted" aria-live="polite">Yeni oyun bekleniyor.</p>
       <div id="variantMoveList" class="history"></div>
       <button id="variantNewBtn" class="secondary small" type="button">Yeni oyun</button>
+      <button id="variantReportBtn" class="secondary small" type="button">Koç raporu</button>
     </section>
     <section class="panel">
-      <h3>Kurallar</h3>
+      <h2>Kurallar</h2>
       <ul id="variantRules" class="muted">
         <li>Şah mat, şahı olmayan tarafın kaybıdır.</li>
         <li>Fairy taşları: A başpiskopos, C şansölye, M amazon, H gece binicisi.</li>

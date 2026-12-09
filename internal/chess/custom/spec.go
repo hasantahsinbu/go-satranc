@@ -217,6 +217,7 @@ func ValidateSpec(spec *VariantSpec) (*Rules, error) {
 			}
 		}
 		rules.WinConditions = append(rules.WinConditions, cond.Type)
+		rules.WinSpecs = append(rules.WinSpecs, cond)
 	}
 	seenDraw := map[string]bool{}
 	for _, cond := range spec.DrawConditions {
@@ -231,15 +232,23 @@ func ValidateSpec(spec *VariantSpec) (*Rules, error) {
 			return nil, errors.New("moveLimit requires 1..10000")
 		}
 		rules.DrawConditions = append(rules.DrawConditions, cond.Type)
+		rules.DrawSpecs = append(rules.DrawSpecs, cond)
 	}
 	if spec.Promotion.Enabled {
 		if len(spec.Promotion.Ranks) == 0 || len(spec.Promotion.Ranks) > 2 {
 			return nil, errors.New("promotion needs 1..2 ranks")
 		}
+		seenRanks := map[int]bool{}
 		for _, rank := range spec.Promotion.Ranks {
 			if rank < 1 || rank > h {
 				return nil, fmt.Errorf("promotion rank %d out of range", rank)
 			}
+			zero := rank - 1
+			if seenRanks[zero] {
+				return nil, fmt.Errorf("duplicate promotion rank %d", rank)
+			}
+			seenRanks[zero] = true
+			rules.PromotionRanks = append(rules.PromotionRanks, zero)
 		}
 		if len(spec.Promotion.Pieces) == 0 || len(spec.Promotion.Pieces) > 8 {
 			return nil, errors.New("promotion needs 1..8 pieces")

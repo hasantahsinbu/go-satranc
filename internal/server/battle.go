@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	BattleMaxActive       = 256
 	BattleDefaultDuration = 180
 	BattleMaxPuzzles      = 30
 	BattleStrikeLimit     = 2
@@ -141,6 +142,8 @@ func (m *BattleManager) Create(variant string, duration int) (id string, hostTok
 	}
 	if variant == "" || !chess.IsVariantValid(variant) {
 		variant = string(chess.VariantStandard)
+	} else {
+		variant = chess.NormalizeVariant(variant)
 	}
 	id = randomToken(12)
 	hostToken = randomToken(18)
@@ -151,6 +154,20 @@ func (m *BattleManager) Create(variant string, duration int) (id string, hostTok
 		CreatedAt: now, LastActivity: now, Variant: variant,
 	}
 	m.mu.Lock()
+	for len(m.battles) >= BattleMaxActive {
+		oldestID := ""
+		var oldest time.Time
+		for bid, existing := range m.battles {
+			at := existing.CreatedAt
+			if oldestID == "" || at.Before(oldest) {
+				oldestID, oldest = bid, at
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(m.battles, oldestID)
+	}
 	m.battles[id] = b
 	m.mu.Unlock()
 	return id, hostToken, b

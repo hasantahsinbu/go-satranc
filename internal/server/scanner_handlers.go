@@ -66,7 +66,6 @@ func HandleScannerClassify(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case scannerSlots <- struct{}{}:
-		defer func() { <-scannerSlots }()
 	default:
 		w.Header().Set("Retry-After", "1")
 		writeJSON(w, http.StatusServiceUnavailable, ScannerResponse{Error: "scanner busy; retry shortly"})
@@ -79,6 +78,9 @@ func HandleScannerClassify(w http.ResponseWriter, r *http.Request) {
 	}
 	done := make(chan result, 1)
 	go func() {
+		// Release only after the bounded decode/classify finishes. A client
+		// timeout must not allow another heavy job to exceed the decoder cap.
+		defer func() { <-scannerSlots }()
 		img, err := decodeScannerImage(data)
 		if err != nil {
 			done <- result{ScannerResponse{OK: false, Error: err.Error()}}

@@ -20,7 +20,7 @@ assert.ok(shared.includes("api('/api/rush/start'"), 'client does not start a ser
 assert.ok(shared.includes("api('/api/rush/finish'"), 'client does not fetch the server verdict');
 assert.ok(shared.includes("api('/api/rush/event'"), 'client does not report verified events');
 assert.ok(!shared.includes('puzzleRush.score+='), 'client still computes its own score');
-for (const text of ['3 dakika', '5 dakika', 'Hayatta Kalma (3 hak)', 'Puzzle Rush tamamlandı', 'puan']) {
+for (const text of ['3 dakika', '5 dakika', 'Hayatta Kalma (3 hak)', 'Bulmaca Yarışı tamamlandı', 'puan']) {
   assert.ok(puzzles.includes(text) || shared.includes(text), `missing Turkish copy: ${text}`);
 }
 for (const english of ['Puzzle Rush ended', 'Rush Score', 'Survival Mode']) {

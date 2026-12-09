@@ -24,42 +24,47 @@ var KOTHCenterSquares = [4]Square{
 	squareAt(3, 3), squareAt(4, 3), squareAt(3, 4), squareAt(4, 4),
 }
 
-// IsVariantValid reports whether v is a supported variant name.
-func IsVariantValid(v string) bool {
-	switch Variant(v) {
-	case VariantStandard, VariantChess960, VariantThreeCheck, VariantKOTH, VariantAtomic,
-		VariantCrazyhouse, VariantAntichess:
-		return true
-	}
-	return false
-}
-
-// Antichess aliases used by UCI clients and PGN exporters.
-func isAntichessAlias(v string) bool {
+// canonicalVariant maps every accepted spelling (including UCI and UI
+// aliases) to the canonical variant name.
+func canonicalVariant(v string) (Variant, bool) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "antichess", "anti-chess", "anti_chess", "anti", "giveaway", "give-away", "give_away",
-		"loser", "losing", "suicide":
-		return true
+	case "", "standard", "normal", "classic", "orthodox":
+		return VariantStandard, true
+	case "chess960", "fischerandom", "fischer-random", "fischer random":
+		return VariantChess960, true
+	case "threecheck", "three-check", "three_check", "3check", "3-check":
+		return VariantThreeCheck, true
+	case "koth", "kingofthehill", "king-of-the-hill", "king_of_the_hill", "king of the hill":
+		return VariantKOTH, true
+	case "atomic":
+		return VariantAtomic, true
+	case "crazyhouse", "crazy-house", "crazy_house":
+		return VariantCrazyhouse, true
+	case "antichess", "anti-chess", "anti_chess", "anti", "giveaway", "give-away",
+		"give_away", "loser", "losing", "suicide":
+		return VariantAntichess, true
 	}
-	return false
+	return VariantStandard, false
 }
 
-// NormalizeVariant returns the canonical variant string, treating empty as
-// standard.
+// isAntichessAlias keeps the PGN/UCI compatibility spelling check local.
+func isAntichessAlias(v string) bool {
+	c, ok := canonicalVariant(v)
+	return ok && c == VariantAntichess
+}
+
+// IsVariantValid reports whether v is a supported canonical or alias name.
+func IsVariantValid(v string) bool {
+	_, ok := canonicalVariant(v)
+	return ok
+}
+
+// NormalizeVariant returns the canonical variant string, treating empty and
+// unknown values as standard for backward compatibility. Callers that must
+// reject unknown variants should check IsVariantValid first.
 func NormalizeVariant(v string) string {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return string(VariantStandard)
-	}
-	if IsVariantValid(v) {
-		return v
-	}
-	lower := strings.ToLower(v)
-	if IsVariantValid(lower) {
-		return lower
-	}
-	if isAntichessAlias(v) {
-		return string(VariantAntichess)
+	if c, ok := canonicalVariant(v); ok {
+		return string(c)
 	}
 	return string(VariantStandard)
 }

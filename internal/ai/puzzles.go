@@ -43,6 +43,35 @@ type Puzzle struct {
 	Variant string `json:"variant,omitempty"`
 }
 
+// puzzleVariantName returns the declared variant, falling back to the variant
+// marker in the FEN. Empty means standard.
+func puzzleVariantName(p Puzzle) string {
+	if strings.TrimSpace(p.Variant) != "" {
+		return chess.NormalizeVariant(p.Variant)
+	}
+	if pos, err := chess.FromFEN(p.FEN); err == nil {
+		return chess.NormalizeVariant(pos.Variant)
+	}
+	return string(chess.VariantStandard)
+}
+
+// puzzlePosition parses the FEN and applies an explicit Puzzle.Variant when the
+// FEN itself carries no marker. Without this, a variant-owned custom FEN would
+// be verified under orthodox mandatory-move/terminal rules.
+func puzzlePosition(p Puzzle) (chess.Position, error) {
+	pos, err := chess.FromFEN(p.FEN)
+	if err != nil {
+		return pos, err
+	}
+	variant := puzzleVariantName(p)
+	if variant != "" && variant != string(chess.VariantStandard) &&
+		chess.NormalizeVariant(pos.Variant) == string(chess.VariantStandard) {
+		pos.Variant = variant
+		pos.Hash = pos.ComputeHash()
+	}
+	return pos, nil
+}
+
 func puzzleMove(pos *chess.Position, uci string) (chess.Move, bool) {
 	if at := strings.IndexByte(uci, '@'); at > 0 {
 		if len(uci) != at+3 {
@@ -246,7 +275,7 @@ func PuzzlePly(p Puzzle, fen string) (int, error) {
 // VerifyPuzzleSolution replays a puzzle and asserts every move is legal and
 // that mate-themed puzzles end in checkmate.
 func VerifyPuzzleSolution(p Puzzle) error {
-	pos, err := chess.FromFEN(p.FEN)
+	pos, err := puzzlePosition(p)
 	if err != nil {
 		return err
 	}
@@ -299,7 +328,7 @@ func VerifyPuzzleUnique(p Puzzle) error {
 	if len(p.Solution) == 0 {
 		return fmt.Errorf("%s: empty solution", p.ID)
 	}
-	pos, err := chess.FromFEN(p.FEN)
+	pos, err := puzzlePosition(p)
 	if err != nil {
 		return err
 	}
@@ -308,7 +337,7 @@ func VerifyPuzzleUnique(p Puzzle) error {
 	// the full-window sweep explicitly.
 	verifyCfg := Analysis
 	verifyCfg.UseRootPVS = false
-	result := analyzePositionWithConfig(&pos, verifyCfg, "standard", 3, puzzleVerifyBudget, nil)
+	result := analyzePositionWithConfig(&pos, verifyCfg, puzzleVariantName(p), 3, puzzleVerifyBudget, nil)
 	if len(result.Lines) == 0 {
 		return fmt.Errorf("%s: engine produced no candidate line", p.ID)
 	}

@@ -24,6 +24,32 @@ var ratedVariants = []string{
 	string(chess.VariantAntichess),
 }
 
+// ratedVariantFor returns the canonical pool name only when the stored variant
+// is one of the rated rule sets. Unknown/custom strings must not be normalized
+// into the standard pool by accident.
+func ratedVariantFor(variant string) (string, bool) {
+	raw := strings.TrimSpace(variant)
+	if raw != "" {
+		known := false
+		for _, name := range ratedVariants {
+			if raw == name {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return "", false
+		}
+	}
+	normalized := chess.NormalizeVariant(raw)
+	for _, name := range ratedVariants {
+		if normalized == name {
+			return normalized, true
+		}
+	}
+	return "", false
+}
+
 // RatingService stores one Glicko-2 rating per user and variant.
 type RatingService struct {
 	store storage.RatingRepository
@@ -93,7 +119,10 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 	}
 	room.mu.Lock()
 	hostID, guestID := "", ""
-	variant := room.Settings.Variant
+	variant, rated := ratedVariantFor(room.Settings.Variant)
+	if room.Settings.Unrated {
+		rated = false
+	}
 	if room.Host != nil {
 		hostID = room.Host.Identity
 		if hostID == "" {
@@ -108,7 +137,7 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 	}
 	hostColor := hostColor(room)
 	room.mu.Unlock()
-	if !s.isUser(hostID) || !s.isUser(guestID) {
+	if !rated || !s.isUser(hostID) || !s.isUser(guestID) {
 		return
 	}
 	hostRating := s.Get(hostID, variant)

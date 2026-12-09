@@ -508,6 +508,7 @@ func (m *Master) Search(ctx context.Context, fen string, depth int, timeMS int) 
 	if err != nil {
 		return Result{}, err
 	}
+	variant := chess.NormalizeVariant(pos.Variant)
 	moves := chess.GenerateLegalMoves(&pos)
 	if len(moves) == 0 {
 		return Result{}, errors.New("no legal root moves")
@@ -551,7 +552,7 @@ func (m *Master) Search(ctx context.Context, fen string, depth int, timeMS int) 
 		}
 		m.pending[jobID] = &pendingJob{rootMove: mv, fen: childFEN, result: ch}
 		m.mu.Unlock()
-		job := Message{Type: "job", JobID: jobID, FEN: childFEN, Variant: "",
+		job := Message{Type: "job", JobID: jobID, FEN: childFEN, Variant: variant,
 			Depth: depth - 1, TimeMS: timeMS, MultiPV: 1}
 		_ = worker.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if err := worker.conn.Send(job); err != nil {
@@ -595,7 +596,7 @@ func (m *Master) Search(ctx context.Context, fen string, depth int, timeMS int) 
 		results[i].score = -r.Score
 		results[i].nodes = r.Nodes
 		if r.Move.From != 0 || r.Move.To != 0 {
-			results[i].pv = []string{ucify(r.Move)}
+			results[i].pv = []string{ucify(moves[i]), ucify(r.Move)}
 		}
 	}
 	best := 0

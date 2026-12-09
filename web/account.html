@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="tr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -8,14 +9,14 @@
 <body data-page="account">
 <div id="sharedShell"></div>
 <div class="app">
-  <div id="menuView" class="view">
+  <main id="menuView" class="view" tabindex="-1">
     <div id="accountPanel" class="panel" role="region" aria-label="Hesap">
-      <h2 style="margin:0">Hesap</h2>
+      <h1 style="margin:0">Hesap</h1>
       <div id="accountStatus" class="muted" aria-live="polite">Misafir olarak oynuyorsunuz</div>
       <div id="accountGuestControls">
         <label>Kullanıcı adı<input id="accountUsername" type="text" maxlength="32" autocomplete="username"></label>
         <label>E-posta (isteğe bağlı)<input id="accountEmail" type="email" maxlength="120" autocomplete="email"></label>
-        <label>Şifre<input id="accountPassword" type="password" maxlength="200" autocomplete="new-password"></label>
+        <label>Şifre<input id="accountPassword" type="password" maxlength="200" autocomplete="new-password" aria-describedby="accountStatus"></label>
         <div class="row" style="margin-top:8px">
           <button id="accountRegisterBtn" class="small">Kayıt Ol</button>
           <button id="accountLoginBtn" class="secondary small">Giriş Yap</button>
@@ -24,19 +25,19 @@
       <div id="accountSignedInControls" hidden style="margin-top:8px">
         <button id="accountLogoutBtn" type="button" class="secondary small">Çıkış Yap</button>
       </div>
-      <h3 style="margin-top:16px">Dereceler</h3>
+      <h2 style="margin-top:16px">Dereceler</h2>
       <div id="accountRatings" class="history"></div>
     </div>
     <section id="progressCharts" class="panel charts-panel" aria-labelledby="progressTitle">
       <h2 id="progressTitle">Derece ve Performans</h2>
       <div id="progressStatus" class="muted" role="status" aria-live="polite">Grafikler yükleniyor…</div>
       <label for="progressVariant">Derece grafiği varyantı</label>
-      <select id="progressVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomic</option><option value="antichess">Antichess (Yemece)</option></select>
+      <select id="progressVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option><option value="antichess">Antichess (Yemece)</option></select>
       <h3>Derece gelişimi</h3><svg id="ratingChart" class="progress-chart" role="img" aria-label="Derece gelişim grafiği"></svg><div id="ratingChartTable" class="chart-table"></div>
       <h3>Galibiyet / Beraberlik / Yenilgi</h3><svg id="wdlChart" class="progress-chart" role="img" aria-label="Galibiyet beraberlik yenilgi dağılımı"></svg><div id="wdlChartTable" class="chart-table"></div>
       <h3>Varyant bazında kazanma oranı</h3><svg id="variantChart" class="progress-chart" role="img" aria-label="Varyant kazanma oranları"></svg><div id="variantChartTable" class="chart-table"></div>
     </section>
-  </div>
+</main>
 </div>
 <script defer src="/shared-shell.js"></script>
 <script defer src="/core/dom.js"></script>

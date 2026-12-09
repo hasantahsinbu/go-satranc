@@ -156,7 +156,7 @@ func appendPawnMoves(p *Position, rules *Rules, moves []Move, from Square, us Co
 	if oneRank >= 0 && oneRank < h {
 		one := p.Board.Sq(file, oneRank)
 		if p.Board.Squares[one] == 0 {
-			if oneRank == promoRank {
+			if promotionRank(rules, oneRank, promoRank) {
 				moves = appendPromotions(moves, from, one, FlagNone, rules)
 			} else {
 				moves = append(moves, Move{From: from, To: one})
@@ -180,7 +180,7 @@ func appendPawnMoves(p *Position, rules *Rules, moves []Move, from Square, us Co
 			target := p.Board.Squares[to]
 			them := us.Opponent()
 			if target != 0 && target.Color() == them && target.Type() != King {
-				if oneRank == promoRank {
+				if promotionRank(rules, oneRank, promoRank) {
 					moves = appendPromotions(moves, from, to, FlagCapture, rules)
 				} else {
 					moves = append(moves, Move{From: from, To: to, Flags: FlagCapture})
@@ -209,6 +209,20 @@ func appendPawnMoves(p *Position, rules *Rules, moves []Move, from Square, us Co
 		}
 	}
 	return moves
+}
+
+// promotionRank honours the declared promotion ranks. An empty declaration
+// keeps the standard far-rank rule for legacy direct Rules literals.
+func promotionRank(rules *Rules, rank, defaultRank int) bool {
+	if rules == nil || len(rules.PromotionRanks) == 0 {
+		return rank == defaultRank
+	}
+	for _, r := range rules.PromotionRanks {
+		if r == rank {
+			return true
+		}
+	}
+	return false
 }
 
 func appendPromotions(moves []Move, from, to Square, extra MoveFlag, rules *Rules) []Move {
@@ -606,19 +620,24 @@ func Status(p *Position, rules *Rules, repetition int) Outcome {
 	}
 	if rules != nil {
 		for _, cond := range rules.WinConditions {
+			spec, _ := rules.winSpec(cond)
 			switch cond {
 			case "checkmate":
 				// handled above; declaring it here documents the priority
 			case "kingOfTheHill":
-				if out, ok := kingOfTheHillOutcome(p); ok {
+				if out, ok := kingOfTheHillOutcome(p, rules, spec); ok {
 					return out
 				}
 			case "threeCheck":
-				if out, ok := threeCheckOutcome(p); ok {
+				if out, ok := threeCheckOutcome(p, threeCheckLimit(spec)); ok {
 					return out
 				}
 			case "materialLoss":
 				if out, ok := materialLossOutcome(p); ok {
+					return out
+				}
+			case "bareKing":
+				if out, ok := bareKingOutcome(p); ok {
 					return out
 				}
 			}
@@ -627,6 +646,7 @@ func Status(p *Position, rules *Rules, repetition int) Outcome {
 			return DrawOutcome("stalemate")
 		}
 		for _, cond := range rules.DrawConditions {
+			spec, _ := rules.drawSpec(cond)
 			switch cond {
 			case "insufficientMaterial":
 				if InsufficientMaterial(p) {
@@ -636,12 +656,12 @@ func Status(p *Position, rules *Rules, repetition int) Outcome {
 				if p.Halfmove >= 100 {
 					return DrawOutcome("fiftyMove")
 				}
-			case "threefold":
+			case "threefold", "threefoldRepetition":
 				if repetition >= 3 {
-					return DrawOutcome("threefold")
+					return DrawOutcome("threefoldRepetition")
 				}
 			case "moveLimit":
-				if p.Fullmove > 200 {
+				if p.Fullmove >= drawMoveLimit(spec) {
 					return DrawOutcome("moveLimit")
 				}
 			}
@@ -664,8 +684,57 @@ func Status(p *Position, rules *Rules, repetition int) Outcome {
 	return Outcome{}
 }
 
-func kingOfTheHillOutcome(p *Position) (Outcome, bool) {
+// winSpec returns the validated parameters for a declared win condition.
+// Legacy Rules literals that only populate WinConditions receive the same
+// defaults the variant builder uses.
+func (r *Rules) winSpec(kind string) (WinCondition, bool) {
+	if r != nil {
+		for _, cond := range r.WinSpecs {
+			if cond.Type == kind {
+				return cond, true
+			}
+		}
+	}
+	return WinCondition{Type: kind, Count: 3}, false
+}
+
+func (r *Rules) drawSpec(kind string) (DrawCond, bool) {
+	if r != nil {
+		for _, cond := range r.DrawSpecs {
+			if cond.Type == kind {
+				return cond, true
+			}
+		}
+	}
+	return DrawCond{Type: kind, Limit: 200}, false
+}
+
+func threeCheckLimit(spec WinCondition) int {
+	if spec.Count >= 1 && spec.Count <= 10 {
+		return spec.Count
+	}
+	return 3
+}
+
+func drawMoveLimit(spec DrawCond) int {
+	if spec.Limit >= 1 && spec.Limit <= 10000 {
+		return spec.Limit
+	}
+	return 200
+}
+
+func kingOfTheHillOutcome(p *Position, rules *Rules, spec WinCondition) (Outcome, bool) {
 	centers := CenterSquares(p.Board.Width, p.Board.Height)
+	if len(spec.Squares) > 0 {
+		centers = centers[:0]
+		for _, name := range spec.Squares {
+			sq, ok := ParseSquare(name, p.Board.Width, p.Board.Height)
+			if !ok {
+				continue
+			}
+			centers = append(centers, sq)
+		}
+	}
 	white, black := false, false
 	for _, sq := range centers {
 		if p.KingSq[0] == sq {
@@ -686,15 +755,38 @@ func kingOfTheHillOutcome(p *Position) (Outcome, bool) {
 	return Outcome{}, false
 }
 
-func threeCheckOutcome(p *Position) (Outcome, bool) {
-	if p.WhiteChecks >= 3 && p.BlackChecks >= 3 {
+func threeCheckOutcome(p *Position, limit int) (Outcome, bool) {
+	if p.WhiteChecks >= limit && p.BlackChecks >= limit {
 		return DrawOutcome("threeCheck"), true
 	}
-	if p.WhiteChecks >= 3 {
+	if p.WhiteChecks >= limit {
 		return WinOutcome(White, "threeCheck"), true
 	}
-	if p.BlackChecks >= 3 {
+	if p.BlackChecks >= limit {
 		return WinOutcome(Black, "threeCheck"), true
+	}
+	return Outcome{}, false
+}
+
+// bareKingOutcome awards the side whose opponent has no non-king material.
+func bareKingOutcome(p *Position) (Outcome, bool) {
+	var material [2]int
+	area := p.Board.Width * p.Board.Height
+	for i := 0; i < area; i++ {
+		pc := p.Board.Squares[i]
+		if pc == 0 || pc.Type() == King {
+			continue
+		}
+		material[pc.Color().Index()]++
+	}
+	if material[0] == 0 && material[1] == 0 {
+		return Outcome{}, false
+	}
+	if material[0] == 0 {
+		return WinOutcome(Black, "bareKing"), true
+	}
+	if material[1] == 0 {
+		return WinOutcome(White, "bareKing"), true
 	}
 	return Outcome{}, false
 }

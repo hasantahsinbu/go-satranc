@@ -189,3 +189,23 @@ func TestChess960Castling(t *testing.T) {
 		t.Fatal("expected castling moves")
 	}
 }
+
+func TestVariantAliasesCanonicalize(t *testing.T) {
+	cases := map[string]string{
+		"": "standard", "normal": "standard",
+		"koth": "koth", "king-of-the-hill": "koth", "KINGOFTHEHILL": "koth",
+		"giveaway": "antichess", "three_check": "threecheck",
+		"fischer random": "chess960", "crazy-house": "crazyhouse",
+	}
+	for raw, want := range cases {
+		if got := NormalizeVariant(raw); got != want {
+			t.Errorf("NormalizeVariant(%q) = %q, want %q", raw, got, want)
+		}
+		if !IsVariantValid(raw) && raw != "" {
+			t.Errorf("IsVariantValid(%q) = false", raw)
+		}
+	}
+	if IsVariantValid("custom:10x8") || NormalizeVariant("custom:10x8") != "standard" {
+		t.Fatal("unknown custom variant accepted")
+	}
+}

@@ -189,6 +189,8 @@ func normalize(s *Settings) {
 	}
 	if !chess.IsVariantValid(s.Variant) {
 		s.Variant = string(chess.VariantStandard)
+	} else {
+		s.Variant = chess.NormalizeVariant(s.Variant)
 	}
 }
 

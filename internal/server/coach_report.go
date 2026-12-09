@@ -1,20 +1,24 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"go-satranc/internal/chess"
+	"go-satranc/internal/chess/custom"
 	"go-satranc/internal/coach"
 )
 
 type coachReportRequest struct {
-	GameID  string `json:"gameId,omitempty"`
-	PGN     string `json:"pgn,omitempty"`
-	Locale  string `json:"locale,omitempty"`
-	Variant string `json:"variant,omitempty"`
+	GameID        string `json:"gameId,omitempty"`
+	VariantGameID string `json:"variantGameId,omitempty"`
+	PGN           string `json:"pgn,omitempty"`
+	Locale        string `json:"locale,omitempty"`
+	Variant       string `json:"variant,omitempty"`
 }
 
 type coachCacheEntry struct {
@@ -39,8 +43,8 @@ func HandleCoachReport(mgr *Manager) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, APIError{Error: "invalid JSON"})
 			return
 		}
-		if strings.TrimSpace(req.GameID) == "" && strings.TrimSpace(req.PGN) == "" {
-			writeJSON(w, http.StatusBadRequest, APIError{Error: "gameId or pgn required"})
+		if strings.TrimSpace(req.GameID) == "" && strings.TrimSpace(req.VariantGameID) == "" && strings.TrimSpace(req.PGN) == "" {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "gameId, variantGameId or pgn required"})
 			return
 		}
 		if len(req.PGN) > 512*1024 {
@@ -50,6 +54,15 @@ func HandleCoachReport(mgr *Manager) http.HandlerFunc {
 		locale := strings.ToLower(strings.TrimSpace(req.Locale))
 		if locale == "" {
 			locale = "tr"
+		}
+		declared := chess.NormalizeVariant(req.Variant)
+		if strings.TrimSpace(req.Variant) != "" && !chess.IsVariantValid(declared) {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "unsupported report variant"})
+			return
+		}
+		if strings.TrimSpace(req.VariantGameID) != "" {
+			writeCustomCoachReport(w, r, mgr, strings.TrimSpace(req.VariantGameID))
+			return
 		}
 		var cr coach.Request
 		if strings.TrimSpace(req.GameID) != "" {
@@ -81,6 +94,13 @@ func HandleCoachReport(mgr *Manager) http.HandlerFunc {
 		}
 		if len(cr.Moves) == 0 {
 			writeJSON(w, http.StatusUnprocessableEntity, APIError{Error: "no reportable game"})
+			return
+		}
+		if strings.TrimSpace(req.Variant) != "" && chess.NormalizeVariant(cr.Variant) != declared {
+			// The FEN/start position and the reported variant must describe the
+			// same rules; silently relabelling a standard game as Atomic (or
+			// vice versa) would make the feature extractor misleading.
+			writeJSON(w, http.StatusUnprocessableEntity, APIError{Error: "game variant does not match the report variant"})
 			return
 		}
 		if len(cr.Moves) > coach.MaxPlies {
@@ -146,4 +166,84 @@ func openingNameFor(g *Game) string {
 		return g.opening.Name
 	}
 	return ""
+}
+
+// writeCustomCoachReport handles 6x6/10x8 variants without pretending their
+// geometry is orthodox. It reports the deterministic move stream and variant
+// metadata, but never applies the 8x8 feature extractor or a fabricated
+// standard-chess accuracy score.
+func writeCustomCoachReport(w http.ResponseWriter, r *http.Request, mgr *Manager, id string) {
+	g, found := loadVariantGame(id)
+	if !found {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "variant game not found"})
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if mgr != nil && mgr.Sessions() != nil && g.owner != "" {
+		if IdentityFromToken(mgr.Sessions(), gameRequestToken(r, "")) != g.owner {
+			writeJSON(w, http.StatusForbidden, APIError{Error: "game owner required"})
+			return
+		}
+	}
+	if len(g.sans) == 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, APIError{Error: "no reportable game"})
+		return
+	}
+	white, black := "İnsan", "Yapay zekâ"
+	if g.player == custom.Black {
+		white, black = black, white
+	}
+	result := customResultLocked(g)
+	h := sha256.New()
+	_, _ = h.Write([]byte(g.pos.FEN()))
+	_, _ = h.Write([]byte(strings.Join(g.sans, " ")))
+	summary := []string{
+		"Varyant: " + g.title + " (" + customSideTR(g.pos.STM) + " sırada, tahta " + customItoa(g.pos.Board.Width) + "x" + customItoa(g.pos.Board.Height) + ").",
+		"Bu özel geometride standart 8x8 piyon/şah güvenliği çıkarımı uygulanmaz; hamle akışı ve sonuç raporlanır.",
+	}
+	if g.status == "finished" {
+		summary = append(summary, "Sonuç: "+result+" · "+g.reason)
+	} else {
+		summary = append(summary, "Oyun devam ediyor.")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "version": "custom-1", "gameId": g.id,
+		"players": map[string]any{"white": white, "black": black, "whiteElo": 0, "blackElo": 0},
+		"result":  result, "variant": g.title,
+		"opening":    map[string]any{"eco": "", "name": g.title},
+		"accuracy":   map[string]any{"white": 0, "black": 0},
+		"keyMoments": []any{}, "summary": summary, "features": []any{},
+		"truncated": false, "contentHash": hex.EncodeToString(h.Sum(nil))[:16],
+		"generatedAt": time.Now().UTC(),
+	})
+}
+
+func customItoa(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	var b [20]byte
+	i := len(b)
+	for v > 0 {
+		i--
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
+func customSideTR(c custom.Color) string {
+	if c == custom.Black {
+		return "siyah"
+	}
+	return "beyaz"
 }

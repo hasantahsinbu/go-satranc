@@ -176,10 +176,25 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if !found {
 		progress = storage.PuzzleProgressRecord{UserID: owner}
 	}
+	alreadySolved := false
+	for _, id := range progress.SolvedIDs {
+		if id == puzzle.ID {
+			alreadySolved = true
+			break
+		}
+	}
 	updated := applyPuzzleResult(progress, puzzle.ID, float64(puzzle.Rating), outcome == "solved", time.Now())
 	if err := store.PutPuzzleProgress(updated); err != nil {
 		writeJSON(w, http.StatusInternalServerError, PuzzleProgressResponse{Error: "storage error"})
 		return
+	}
+	if outcome == "solved" && !alreadySolved && owner != "" {
+		if mgr.Quests() != nil {
+			mgr.Quests().RecordEvent(owner, "puzzles", 1)
+		}
+		if mgr.League() != nil {
+			_ = mgr.League().RecordPuzzle(owner)
+		}
 	}
 	writeJSON(w, http.StatusOK, PuzzleProgressResponse{OK: true, Rating: updated.Rating, Streak: updated.Streak})
 }

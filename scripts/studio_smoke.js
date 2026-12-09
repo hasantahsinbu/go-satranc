@@ -12,7 +12,7 @@ for(const route of ['/api/studio/parse','/api/analysis/save','/api/analysis/list
 assert.ok(js.includes('canvas.getContext(\'2d\')')||js.includes("getContext('2d')"),'PNG exporter missing');
 assert.ok(js.includes('toBlob'),'PNG blob export missing');
 assert.ok(js.includes('ClipboardItem'),'clipboard image handoff missing');
-for(const tr of ['Analiz ve Diyagram Atölyesi','İçe Aktar','PGN Kopyala','FEN Kopyala','PNG İndir','Analiz Tahtasında Aç','Move ağacı']){
+for(const tr of ['Analiz ve Diyagram Atölyesi','İçe Aktar','PGN Kopyala','FEN Kopyala','PNG İndir','Analiz Tahtasında Aç','Hamle ağacı']){
   assert.ok(html.includes(tr),'missing Turkish label '+tr);
 }
 for(const en of ['Import','Copy PGN','Download PNG','Open in analysis']){

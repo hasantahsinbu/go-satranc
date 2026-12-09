@@ -2,6 +2,7 @@ package tb5
 
 import (
 	"bytes"
+	"context"
 	"math/rand"
 	"testing"
 
@@ -139,5 +140,49 @@ func TestMaterialFor(t *testing.T) {
 	p.Castling = chess.CastleWK
 	if _, ok := MaterialFor(&p); ok {
 		t.Fatal("castling position accepted")
+	}
+}
+
+func TestGenerateRejectsUnsupportedAndUnknownMaterials(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{Dir: dir, Materials: []Material{"NOPE"}, Resume: true}
+	if _, err := Generate(context.Background(), cfg); err == nil {
+		t.Fatal("unknown material accepted")
+	}
+	cfg.Materials = []Material{KRPvKR}
+	if _, err := Generate(context.Background(), cfg); err == nil {
+		t.Fatal("unsupported five-slot material reported success")
+	}
+}
+
+func TestLossDTMFromChildrenUsesMaximum(t *testing.T) {
+	idx := 17067
+	sk, wk, p1, p2, stm := decodeSlot(idx)
+	p, ok := positionFromSlot(KQvKP, sk, wk, p1, p2, stm)
+	if !ok {
+		t.Fatal("slot rejected")
+	}
+	wdl := make([]int8, stateCount(KQvKP)*2)
+	dtm := make([]uint16, stateCount(KQvKP)*2)
+	for _, mv := range chess.GenerateLegalMoves(p) {
+		child := *p
+		chess.MakeMove(&child, mv)
+		ci, ok := predIndex(&child)
+		if !ok {
+			t.Fatal("child outside slot space")
+		}
+		wdl[ci] = threeWin
+		switch chess.SquareName(mv.To) {
+		case "d2":
+			dtm[ci] = 11
+		case "c2":
+			dtm[ci] = 13
+		}
+	}
+	got := lossDTMFromChildren(p, wdl, dtm, make([]chess.Move, 0, 64), func(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
+		return captureResult(p, mv)
+	})
+	if got != 14 {
+		t.Fatalf("loss DTM = %d, want 14", got)
 	}
 }

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -12,14 +13,14 @@
 <body data-page="leaderboard">
 <div id="sharedShell"></div>
 <div class="app">
-  <main class="view">
+  <main id="mainContent" class="view" tabindex="-1">
     <h1>Liderlik Tablosu</h1>
     <label for="leaderboardVariant">Varyant</label>
     <select id="leaderboardVariant">
       <option value="standard">Standart</option><option value="chess960">Chess960</option>
       <option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option><option value="antichess">Antichess (Yemece)</option>
     </select>
-    <table id="leaderboardTable"><thead><tr><th>#</th><th>Oyuncu</th><th>Derece</th><th>Sapma</th><th>Durum</th></tr></thead><tbody></tbody></table>
+    <table id="leaderboardTable"><thead><tr><th scope="col">#</th><th scope="col">Oyuncu</th><th scope="col">Derece</th><th scope="col">Sapma</th><th scope="col">Durum</th></tr></thead><tbody></tbody></table>
     <section id="progressCharts" class="panel charts-panel" aria-labelledby="progressTitle">
       <h2 id="progressTitle">Derece ve Performans</h2>
       <div id="progressStatus" class="muted" role="status" aria-live="polite">Grafikler yükleniyor…</div>

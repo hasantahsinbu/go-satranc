@@ -71,6 +71,7 @@
       orientation: orientation || 'w',
       lastMove: lastMove || null
     }, pieceEl);
+    if(id==='tvBoard'&&window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host,()=>{});
   }
   function renderMoves(){
     const host = $('tvMoves');
@@ -253,6 +254,7 @@
   function closeSource(){
     if(source){ try{ source.close(); }catch(e){} source = null; }
     if(pollTimer){ clearTimeout(pollTimer); pollTimer = null; }
+    if(summaryTimer){ clearTimeout(summaryTimer); summaryTimer = null; }
     connected = false;
   }
   function fetchSnapshot(){

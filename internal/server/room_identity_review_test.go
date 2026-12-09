@@ -87,7 +87,7 @@ func TestRoomIdentityPersistsRatingsAndReviewOwnership(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec
 	}
-	created := roomCall("/api/room/create", `{"timeControl":"casual","isPublic":true}`, hostSession.Token)
+	created := roomCall("/api/room/create", `{"timeControl":"3+0","baseSeconds":180,"isPublic":true}`, hostSession.Token)
 	var host RoomResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &host); err != nil || !host.OK {
 		t.Fatalf("create: %v %s", err, created.Body.String())

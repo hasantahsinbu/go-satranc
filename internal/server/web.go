@@ -8,7 +8,10 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
+
+	"go-satranc/internal/ai"
 )
 
 // pageRoutes maps clean URLs and their .html aliases to embedded file names.
@@ -29,21 +32,49 @@ var webAssetFiles = []string{
 	"leagues.html", "pages/leagues.js", "puzzle-studio.html", "pages/puzzle-studio.js", "p10-leagues.css",
 	"scanner.html", "pages/scanner.js", "p10-scanner.css",
 	"report.html", "pages/report.js", "p10-report.css",
-	"core/voice.js",
+	"core/voice.js", "repertoire.js", "study.js", "tactics.js",
 }
 
 func assetManifest(fsys fs.FS) (map[string]any, error) {
 	h := sha256.New()
-	assets := make([]string, 0, len(webAssetFiles))
+	assets := make([]string, 0, len(webAssetFiles)+len(pageRoutes)+1)
+	seen := make(map[string]bool, len(webAssetFiles)+len(pageRoutes)+1)
+	add := func(path string) {
+		if seen[path] {
+			return
+		}
+		seen[path] = true
+		assets = append(assets, path)
+		_, _ = h.Write([]byte(path))
+		_, _ = h.Write([]byte{0})
+	}
 	for _, name := range webAssetFiles {
 		data, err := fs.ReadFile(fsys, "web/"+name)
 		if err != nil {
 			return nil, fmt.Errorf("asset %s: %w", name, err)
 		}
-		_, _ = h.Write([]byte(name))
+		add("/" + name)
 		_, _ = h.Write(data)
-		assets = append(assets, "/"+name)
 	}
+	// Clean page URLs are precached alongside their .html files. Without the
+	// aliases an offline navigation to e.g. /puzzles/create has no cache hit.
+	routes := make([]string, 0, len(pageRoutes))
+	for route := range pageRoutes {
+		routes = append(routes, route)
+	}
+	sort.Strings(routes)
+	for _, route := range routes {
+		add(route)
+	}
+	// /puzzles.json is generated from the embedded puzzle bank rather than
+	// read from web/. Hash its exact bytes so a bank change also rotates the
+	// service-worker cache.
+	puzzleData, err := json.Marshal(ai.Puzzles)
+	if err != nil {
+		return nil, err
+	}
+	add("/puzzles.json")
+	_, _ = h.Write(puzzleData)
 	digest := hex.EncodeToString(h.Sum(nil))
 	if len(digest) > 16 {
 		digest = digest[:16]

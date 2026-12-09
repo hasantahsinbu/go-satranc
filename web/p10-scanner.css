@@ -1,6 +1,6 @@
 .scanner-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:min(100%,520px);aspect-ratio:1;border:1px solid var(--border,#2a3040);border-radius:8px;overflow:hidden;margin:10px auto}
 .scanner-square{display:flex;align-items:center;justify-content:center;border:0;padding:0;font-size:clamp(18px,6vw,34px);line-height:1;cursor:pointer;color:#1b1e24;position:relative}
-.scanner-square.light{background:#d9d4c8}.scanner-square.dark{background:#8c8575;color:#fff}
+.scanner-square.light{background:#d9d4c8}.scanner-square.dark{background:#6e685b;color:#fff}
 .scanner-square.low{box-shadow:inset 0 0 0 3px #ffb347}
 .scanner-square:focus-visible{outline:3px solid #5b8cff;outline-offset:-3px}
 #scannerPreview,#scannerVideo{max-width:min(100%,520px);max-height:420px;display:block;margin:10px auto;border-radius:8px}
@@ -8,3 +8,13 @@
 #scannerFen{width:100%;box-sizing:border-box;font-family:ui-monospace,monospace;min-width:0}
 #scannerStatus.error{color:#ff8d8d}
 @media (max-width:480px){.scanner-grid{width:100%}.scanner-square{font-size:clamp(14px,8vw,26px)}}
+/* Phone widths: rows wrap so select values and file controls stay readable. */
+.scanner-actions-row{flex-wrap:wrap}
+.scanner-actions-row>label{flex:1 1 200px;min-width:0}
+.scanner-actions-row>button{flex:1 1 130px;min-width:0;white-space:normal}
+.scanner-actions-row input[type=file]{min-width:0;width:100%;box-sizing:border-box}
+.scanner-fields-row{flex-wrap:wrap}
+.scanner-fields-row>label{flex:1 1 150px;min-width:0}
+.scanner-fields-row select,.scanner-fields-row input{min-width:0;width:100%;box-sizing:border-box}
+.scanner-buttons-row{flex-wrap:wrap}
+.scanner-buttons-row>button{flex:1 1 140px;min-width:0;white-space:normal}

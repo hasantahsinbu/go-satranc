@@ -110,7 +110,14 @@
     const startBtn=$("battleStartBtn"); if(startBtn) startBtn.addEventListener("click",start);
     const copy=$("battleCopyBtn"); if(copy) copy.addEventListener("click",()=>{ const url=location.origin+"/battle?battle="+encodeURIComponent(battleId); if(navigator.clipboard) navigator.clipboard.writeText(url).then(()=>GS.toast&&GS.toast("Bağlantı kopyalandı")).catch(()=>{}); });
     const board=$("battleBoard"); if(board) board.addEventListener("click",e=>{const cell=e.target.closest(".sq");if(cell&&cell.dataset.sq)tap(cell.dataset.sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası"));});
+    if(board&&window.GSBoard&&window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(board,sq=>tap(sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası")));
   }
+  function cleanup(){
+    if(es){ try{ es.close(); }catch(e){} es=null; }
+    if(timer){ clearInterval(timer); timer=null; }
+  }
+  window.addEventListener("pagehide",cleanup);
+  window.addEventListener("beforeunload",cleanup);
   window.GSBattle={init:function(){restore();bind();if(battleId){showGame();loadState().then(ok=>{if(ok)connect();});}},loadState};
   document.addEventListener("DOMContentLoaded",()=>window.GSBattle.init());
 })();

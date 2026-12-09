@@ -15,7 +15,7 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync('web/sharing.js','utf8
   assert.equal(window.GSSharing.safeFilename('../secret path'),'secret-path');
   assert.equal(window.GSSharing.downloadPGN(),true,'clipboard failure broke download');assert.ok(objectURLs>0);
   window.GSSharing.onState(state);window.GSSharing.onReview({summary:{whiteAccuracy:91.25,blackAccuracy:80,counts:{'Blunder ??':1}}});
-  assert.match(els.matchSummaryCard.textContent,/91.25%/);assert.match(els.matchSummaryCard.textContent,/Positional Master/);
+  assert.match(els.matchSummaryCard.textContent,/91.25%/);assert.match(els.matchSummaryCard.textContent,/Konum Ustası/);
   assert.ok(!els.matchSummaryCard.textContent.includes('room123'));
   console.log('sharing smoke: PASS');
 })().catch(e=>{console.error(e);process.exit(1);});

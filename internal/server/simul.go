@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	SimulMaxActive = 64
 	SimulMinBoards = 4
 	SimulMaxBoards = 8
 )
@@ -71,6 +72,8 @@ func (m *SimulManager) Create(hostName string, boards int, variant string, base,
 	}
 	if variant == "" || !chess.IsVariantValid(variant) {
 		variant = string(chess.VariantStandard)
+	} else {
+		variant = chess.NormalizeVariant(variant)
 	}
 	id := randomToken(12)
 	s := &Simul{ID: id, HostToken: randomToken(18), HostName: strings.TrimSpace(hostName),
@@ -101,6 +104,20 @@ func (m *SimulManager) Create(hostName string, boards int, variant string, base,
 		s.Boards = append(s.Boards, &SimulBoard{ID: gid, Game: g, HostColor: hostColor})
 	}
 	m.mu.Lock()
+	for len(m.simuls) >= SimulMaxActive {
+		oldestID := ""
+		var oldest time.Time
+		for sid, existing := range m.simuls {
+			at := existing.CreatedAt
+			if oldestID == "" || at.Before(oldest) {
+				oldestID, oldest = sid, at
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(m.simuls, oldestID)
+	}
 	m.simuls[id] = s
 	m.mu.Unlock()
 	return s

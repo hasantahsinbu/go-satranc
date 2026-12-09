@@ -114,6 +114,7 @@
     const cell=e.target.closest('.sq');
     if(cell&&cell.dataset.sq) tap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
   });
+  if(window.GSBoard&&window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(boardHost,sq=>tap(sq).catch(err=>toast((err&&err.message)||'Hamle hatası')));
   on('endgameNextBtn','click',()=>startDrill(Math.floor(Math.random()*drills.length)));
   on('endgameResetBtn','click',()=>startDrill(Math.max(0,drills.indexOf(drill))));
   on('endgameCheckBtn','click',checkSolution);

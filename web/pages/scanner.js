@@ -1,7 +1,7 @@
 (function(){
   const pages=window.GSPages=(window.GSPages||{});
   const $=id=>document.getElementById(id);
-  const state={rows:[],conf:[],stream:null,file:null,blob:null};
+  const state={rows:[],conf:[],stream:null,file:null,blob:null,objectURL:null};
   const glyphs={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
   function emptyRows(){ return Array.from({length:8},()=>Array(8).fill('')); }
   function parseFEN(fen){
@@ -28,13 +28,29 @@
       const c=state.conf[r]&&state.conf[r][f]?' '+((state.conf[r][f]<0.5)?'low':'ok'):'';
       if(c) b.className+=c;
       b.textContent=ch?glyphs[ch]||ch:'';
-      b.setAttribute('aria-label',String.fromCharCode(97+f)+(r+1)+(ch?' '+ch:' boş'));
+      const TR={P:'piyon',N:'at',B:'fil',R:'kale',Q:'vezir',K:'şah'};
+      b.setAttribute('aria-label',String.fromCharCode(97+f)+(r+1)+' '+(ch?((ch===ch.toUpperCase()?'beyaz ':'siyah ')+(TR[ch.toUpperCase()]||ch)):'boş')+(c.indexOf('low')>=0?', güven düşük':''));
+      b.addEventListener('keydown',e=>{
+        const kids=Array.from(host.querySelectorAll('.scanner-square')); const cur=kids.indexOf(b); if(cur<0) return;
+        const rowStart=cur-(cur%8), rowEnd=rowStart+7; let next=cur;
+        if(e.key==='ArrowLeft') next=Math.max(rowStart,cur-1);
+        else if(e.key==='ArrowRight') next=Math.min(rowEnd,cur+1);
+        else if(e.key==='ArrowUp') next=Math.max(0,cur-8);
+        else if(e.key==='ArrowDown') next=Math.min(kids.length-1,cur+8);
+        else if(e.key==='Home') next=rowStart;
+        else if(e.key==='End') next=rowEnd;
+        else return;
+        e.preventDefault(); if(kids[next]) kids[next].focus();
+      });
       b.addEventListener('click',()=>{ state.rows[r][f]=$('scannerPicker').value||''; $('scannerFen').value=toFEN(); renderGrid(); });
       host.appendChild(b);
     }
   }
   function setStatus(text,isError){ const el=$('scannerStatus'); if(!el)return; el.textContent=text; el.classList.toggle('error',!!isError); }
   function setWarnings(list){ const el=$('scannerWarnings'); if(el) el.textContent=(list||[]).join(' · '); }
+  function revokePreview(){
+    if(state.objectURL){ try{ URL.revokeObjectURL(state.objectURL); }catch(e){} state.objectURL=null; }
+  }
   function stopCamera(){
     if(state.stream){ state.stream.getTracks().forEach(t=>t.stop()); state.stream=null; }
     const v=$('scannerVideo'); if(v){ v.srcObject=null; v.hidden=true; }
@@ -58,7 +74,7 @@
     state.rows=emptyRows(); state.conf=emptyRows(); renderGrid();
     $('scannerFile').addEventListener('change',()=>{
       const f=$('scannerFile').files&&$('scannerFile').files[0]; if(!f)return;
-      state.file=f; const url=URL.createObjectURL(f); const img=$('scannerPreview');
+      revokePreview(); state.file=f; const url=URL.createObjectURL(f); state.objectURL=url; const img=$('scannerPreview');
       img.src=url; img.hidden=false; setStatus('Görsel seçildi: '+(f.name||'yükleme')+'. “Taramayı çöz”e basın.'); setWarnings([]);
     });
     $('scannerClassifyBtn').addEventListener('click',()=>{
@@ -90,10 +106,10 @@
       canvas.width=side; canvas.height=side;
       const ctx=canvas.getContext('2d'); if(!ctx)return;
       ctx.drawImage(v,0,0,side,side);
-      canvas.toBlob(blob=>{ if(!blob)return; state.blob=blob; state.file=null; const img=$('scannerPreview');
-        img.src=URL.createObjectURL(blob); img.hidden=false; stopCamera(); classify(blob); },'image/png');
+      canvas.toBlob(blob=>{ if(!blob)return; state.blob=blob; state.file=null; revokePreview(); state.objectURL=URL.createObjectURL(blob); const img=$('scannerPreview');
+        img.src=state.objectURL; img.hidden=false; stopCamera(); classify(blob); },'image/png');
     });
-    const stop=()=>stopCamera();
+    const stop=()=>{ stopCamera(); revokePreview(); };
     document.addEventListener('visibilitychange',()=>{ if(document.hidden) stop(); });
     window.addEventListener('pagehide',stop);
     window.addEventListener('beforeunload',stop);

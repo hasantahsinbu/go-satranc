@@ -45,9 +45,9 @@ vm.createContext(sandbox);vm.runInContext(fs.readFileSync('web/review.js','utf8'
   controller.onState(GS.state);
   await controller.start();
   assert.equal(controller.review.revision,'r1');
-  assert.equal(elements.gameReviewGraph.children.filter(x=>x.tagName==='CIRCLE').length,2);
+  assert.equal(elements.gameReviewGraph.children.filter(x=>x.attrs&&x.attrs.role==='button').length,2,'each graph point is one focusable group with a large hit circle');
   assert.ok(rendered>0);
-  elements.gameReviewGraph.children.filter(x=>x.tagName==='CIRCLE')[1].click();
+  elements.gameReviewGraph.children.filter(x=>x.attrs&&x.attrs.role==='button')[1].click();
   assert.equal(selected,1,'graph must select the same authoritative ply');
   await controller.selectMistake(1);
   const before=GS.state.fen;

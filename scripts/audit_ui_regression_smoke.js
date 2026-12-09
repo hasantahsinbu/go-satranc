@@ -59,8 +59,10 @@ assert.ok(puzzleInit&&puzzleInit[0].includes('loadPuzzleSet')&&!puzzleInit[0].in
 assert.ok(shared.includes("const select=$('timeControl');\n    const id=select?select.value:'3+0';"),
   'timeControl assumes lobby-only elements exist');
 const render=read('web/board/render.js');
-assert.ok(render.includes("const label=sq+(pc===0?' empty':pc>0?' white piece':' black piece');"),
-  'empty squares are labelled as black pieces');
+assert.ok(render.includes("pc===0?'boş':board.pieceNameTr(pc)"),
+  'empty squares must be labelled boş, pieces by their Turkish name');
+assert.ok(render.includes("setAttribute('aria-label','Satranç tahtası')"),'board label must be Turkish');
+assert.ok(render.includes("indexOf('anno-arrow')"),'drawArrows must not erase drawSquares annotations (hint bug)');
 for(const [file,label] of [['web/pages/lessons.js','lessons'],['web/pages/articles.js','articles'],
                             ['web/pages/studio.js','studio'],['web/pages/leaderboard.js','leaderboard']]){
   assert.ok(read(file).includes('const api=(p,body)=>'),label+' page api wrapper drops request bodies');

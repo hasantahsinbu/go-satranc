@@ -43,7 +43,8 @@
     const host=$('variantPalette'); if(!host)return; host.textContent='';
     ['K','Q','R','B','N','P','A','C','M','H'].forEach(code=>{
       const b=document.createElement('button'); b.type='button'; b.className='palette-piece small secondary';
-      b.textContent=code; b.setAttribute('aria-label',code+' taşı seç');
+      const NAMES={K:'Beyaz şah',Q:'Beyaz vezir',R:'Beyaz kale',B:'Beyaz fil',N:'Beyaz at',P:'Beyaz piyon',A:'Beyaz başpiskopos',C:'Beyaz şansölye',M:'Beyaz amazon',H:'Beyaz gece binicisi'};
+      b.textContent=code; b.setAttribute('aria-label',(NAMES[code]||code)+' taşı seç');
       b.addEventListener('click',()=>{ state.selected=code; state.erase=false; host.querySelectorAll('.palette-piece').forEach(x=>x.classList.remove('active')); b.classList.add('active'); });
       host.appendChild(b);
     });
@@ -119,6 +120,10 @@
       }).catch(e=>setStatus(e.message||'Oyun isteği başarısız',true));
     });
     $('variantNewBtn').addEventListener('click',()=>{ state.gameId='';state.gameFrom=null;state.legal=[]; $('variantGameBoard').textContent=''; $('variantTurn').textContent='Yeni oyun bekleniyor.'; $('variantMoveList').textContent=''; });
+    $('variantReportBtn').addEventListener('click',()=>{
+      if(!state.gameId){ setStatus('Önce bir oyun başlatın.',true); return; }
+      location.href='/report?variantGameId='+encodeURIComponent(state.gameId);
+    });
     const params=new URLSearchParams(location.search);
     const code=params.get('code');
     if(code){

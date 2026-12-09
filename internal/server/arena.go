@@ -371,6 +371,8 @@ func (m *ArenaManager) Create(req ArenaRequest) (*Arena, error) {
 	}
 	if !chess.IsVariantValid(s.Variant) {
 		s.Variant = string(chess.VariantStandard)
+	} else {
+		s.Variant = chess.NormalizeVariant(s.Variant)
 	}
 	id := realtime.RoomID()
 	code := realtime.RoomID()
@@ -605,7 +607,7 @@ func (m *ArenaManager) UpdateSettings(identifier string, req TournamentSettingsR
 		a.Settings.IncrementSeconds = req.IncSeconds
 	}
 	if req.Variant != "" && chess.IsVariantValid(req.Variant) {
-		a.Settings.Variant = req.Variant
+		a.Settings.Variant = chess.NormalizeVariant(req.Variant)
 	}
 	m.persistLocked(a)
 	return nil

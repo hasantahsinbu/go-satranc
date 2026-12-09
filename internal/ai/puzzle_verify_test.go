@@ -48,6 +48,23 @@ func TestPuzzleCacheKeysByVersionAndBudget(t *testing.T) {
 	}
 }
 
+func TestVerifyPuzzleSolutionHonoursExplicitVariant(t *testing.T) {
+	// In standard chess e2e4 is legal despite the available d4xe5 capture.
+	// Antichess forces the capture, so the same FEN+solution must be rejected
+	// when the puzzle explicitly declares the variant.
+	p := Puzzle{ID: "variant-antichess",
+		FEN:      "4k3/8/8/4p3/3P4/8/4P3/4K3 w - - 0 1",
+		Variant:  "antichess",
+		Solution: []string{"e2e4"}}
+	if err := VerifyPuzzleSolution(p); err == nil {
+		t.Fatal("antichess mandatory capture was ignored")
+	}
+	p.Solution = []string{"d4e5"}
+	if err := VerifyPuzzleSolution(p); err != nil {
+		t.Fatalf("legal antichess capture rejected: %v", err)
+	}
+}
+
 func TestVerifyPuzzleUniqueRejectsAmbiguousOrWrong(t *testing.T) {
 	p := Puzzle{ID: "bad", FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
 		Theme: "opening", Rating: 1000, Solution: []string{"e2e4"}}

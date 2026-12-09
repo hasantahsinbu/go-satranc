@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +14,27 @@ import (
 	"go-satranc/internal/ai/tb5"
 )
 
-var tb5GenerateMu sync.Mutex
+// tb5Jobs owns at most one background generation. A process-wide context and
+// WaitGroup let shutdown join the writer before the process exits.
+var tb5Jobs = struct {
+	mu      sync.Mutex
+	running bool
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+}{}
+
+// StopTB5Generation cancels and joins a background generation. It is safe to
+// call more than once.
+func StopTB5Generation() {
+	tb5Jobs.mu.Lock()
+	cancel := tb5Jobs.cancel
+	tb5Jobs.cancel = nil
+	tb5Jobs.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	tb5Jobs.wg.Wait()
+}
 
 // HandleTB5Status exposes the table manifest without payloads or secrets.
 func HandleTB5Status(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +42,7 @@ func HandleTB5Status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, APIError{Error: "method not allowed"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dir": tb5.TablebaseDir(),
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dir": filepath.Base(tb5.TablebaseDir()),
 		"materials": tb5.Materials(), "entries": tb5.ManifestStats()})
 }
 
@@ -53,17 +75,40 @@ func HandleTB5Generate(w http.ResponseWriter, r *http.Request) {
 	}
 	mats := []tb5.Material{}
 	for _, name := range req.Materials {
-		mats = append(mats, tb5.Material(strings.TrimSpace(name)))
+		name = strings.TrimSpace(name)
+		if !tb5.IsMaterial(name) {
+			writeJSON(w, http.StatusBadRequest, APIError{Error: "unknown material " + name})
+			return
+		}
+		mats = append(mats, tb5.Material(name))
 	}
 	if len(mats) == 0 {
 		mats = tb5.Materials()
 	}
-	tb5GenerateMu.Lock()
-	defer tb5GenerateMu.Unlock()
+	tb5Jobs.mu.Lock()
+	if tb5Jobs.running {
+		tb5Jobs.mu.Unlock()
+		writeJSON(w, http.StatusConflict, APIError{Error: "generation already running"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	tb5Jobs.running = true
+	tb5Jobs.cancel = cancel
+	tb5Jobs.wg.Add(1)
+	tb5Jobs.mu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer tb5Jobs.wg.Done()
 		defer cancel()
-		_, _ = tb5.Generate(ctx, tb5.Config{Materials: mats, Verify: req.Verify, Force: req.Force})
+		_, runErr := tb5.Generate(ctx, tb5.Config{Materials: mats, Verify: req.Verify, Force: req.Force})
+		tb5Jobs.mu.Lock()
+		tb5Jobs.running = false
+		tb5Jobs.cancel = nil
+		tb5Jobs.mu.Unlock()
+		if runErr != nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, context.DeadlineExceeded) {
+			// The status endpoint and manifest remain authoritative; no secret
+			// or payload is logged.
+			Audit("system", "tb5.generate.failed", map[string]any{"materials": mats})
+		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "started": true, "materials": mats})
 }

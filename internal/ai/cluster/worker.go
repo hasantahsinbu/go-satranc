@@ -68,7 +68,8 @@ func runWorkerSession(ctx context.Context, cfg WorkerConfig) error {
 	defer conn.Close()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := conn.Send(Message{Type: "hello", WorkerID: cfg.WorkerID, Version: cfg.Version,
-		Threads: cfg.Threads, Features: []string{"standard", "chess960"}, Nonce: randomNonce()}); err != nil {
+		Threads: cfg.Threads, Features: []string{"standard", "chess960", "threecheck", "koth", "atomic", "crazyhouse", "antichess"},
+		Nonce: randomNonce()}); err != nil {
 		return err
 	}
 	challenge, err := conn.Recv()
@@ -207,11 +208,41 @@ func runWorkerSession(ctx context.Context, cfg WorkerConfig) error {
 	}
 }
 
+// applyJobVariant makes the FEN and the explicit wire variant agree. A child
+// FEN normally carries its own marker; the explicit field is still checked so
+// a worker can never silently analyse an Atomic/Three-Check position under
+// orthodox rules.
+func applyJobVariant(pos *chess.Position, variant string) error {
+	variant = strings.TrimSpace(variant)
+	if variant == "" {
+		return nil
+	}
+	normalized := chess.NormalizeVariant(variant)
+	if !chess.IsVariantValid(normalized) {
+		return errors.New("unknown variant")
+	}
+	fromFEN := chess.NormalizeVariant(pos.Variant)
+	if fromFEN != string(chess.VariantStandard) && fromFEN != normalized {
+		return errors.New("FEN/variant mismatch")
+	}
+	if normalized == string(chess.VariantAntichess) {
+		// Antichess FENs never carry castling rights; normalising an explicit
+		// variant must not leave orthodox castling moves reachable.
+		pos.Castling = 0
+	}
+	pos.Variant = normalized
+	pos.Hash = pos.ComputeHash()
+	return nil
+}
+
 func searchJob(ctx context.Context, job Message, threads int) Message {
 	started := time.Now()
 	pos, err := chess.FromFEN(job.FEN)
 	if err != nil {
 		return Message{Type: "error", JobID: job.JobID, Code: "fen", Message: "invalid FEN"}
+	}
+	if err := applyJobVariant(&pos, job.Variant); err != nil {
+		return Message{Type: "error", JobID: job.JobID, Code: "variant", Message: err.Error()}
 	}
 	moves := chess.GenerateLegalMoves(&pos)
 	if len(moves) == 0 {

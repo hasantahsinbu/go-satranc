@@ -338,10 +338,14 @@ func (m *Manager) recordProgressForRoom(room *Room, result chess.Result) {
 	if hostColor(room) == "b" {
 		hc = chess.Black
 	}
+	_, rated := ratedVariantFor(room.Settings.Variant)
+	if room.Settings.Unrated {
+		rated = false
+	}
 	room.mu.Unlock()
-	m.recordAccountProgress(hostID, hc, result, guestID, true)
+	m.recordAccountProgress(hostID, hc, result, guestID, rated)
 	if guestID != "" {
-		m.recordAccountProgress(guestID, hc.Opponent(), result, hostID, true)
+		m.recordAccountProgress(guestID, hc.Opponent(), result, hostID, rated)
 	}
 }
 

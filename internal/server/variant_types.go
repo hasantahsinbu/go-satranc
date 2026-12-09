@@ -164,26 +164,28 @@ type variantGame struct {
 	sans       []string
 	status     string
 	reason     string
+	winner     custom.Color
 	lastMove   string
 	updatedAt  time.Time
 }
 
 var variantGames = struct {
 	sync.Mutex
-	byID map[string]*variantGame
+	byID  map[string]*variantGame
+	order []string
 }{byID: make(map[string]*variantGame)}
 
 func storeVariantGame(g *variantGame) {
 	variantGames.Lock()
-	if len(variantGames.byID) > 512 {
-		var oldest string
-		var at time.Time
-		for id, v := range variantGames.byID {
-			if oldest == "" || v.updatedAt.Before(at) {
-				oldest, at = id, v.updatedAt
-			}
+	if _, exists := variantGames.byID[g.id]; !exists {
+		// Evict in insertion order. Reading another game's mutable updatedAt
+		// here would race with its handler, which holds only g.mu.
+		for len(variantGames.order) >= 512 {
+			oldest := variantGames.order[0]
+			variantGames.order = variantGames.order[1:]
+			delete(variantGames.byID, oldest)
 		}
-		delete(variantGames.byID, oldest)
+		variantGames.order = append(variantGames.order, g.id)
 	}
 	variantGames.byID[g.id] = g
 	variantGames.Unlock()
@@ -212,6 +214,7 @@ type CustomGameState struct {
 	LastMove     string   `json:"lastMove,omitempty"`
 	PGN          string   `json:"pgn,omitempty"`
 	ResultReason string   `json:"resultReason,omitempty"`
+	Result       string   `json:"result,omitempty"`
 	PlayerColor  string   `json:"playerColor,omitempty"`
 	Error        string   `json:"error,omitempty"`
 }
@@ -235,7 +238,7 @@ func customStateLocked(g *variantGame) CustomGameState {
 	st := CustomGameState{OK: true, GameID: g.id, VariantID: g.variantID, Title: g.title,
 		FEN: g.pos.FEN(), Width: g.pos.Board.Width, Height: g.pos.Board.Height,
 		Turn: customTurn(g.pos.STM), Status: g.status, LastMove: g.lastMove,
-		ResultReason: g.reason, PlayerColor: customTurn(g.player), PGN: strings.Join(g.sans, " ")}
+		ResultReason: g.reason, Result: customResultLocked(g), PlayerColor: customTurn(g.player), PGN: strings.Join(g.sans, " ")}
 	area := g.pos.Board.Width * g.pos.Board.Height
 	st.Board = make([]int16, area)
 	for i := 0; i < area; i++ {
@@ -247,14 +250,48 @@ func customStateLocked(g *variantGame) CustomGameState {
 	return st
 }
 
+func customRepetitionLocked(g *variantGame) int {
+	current := g.pos.FEN()
+	count := 0
+	if g.spec != nil && g.spec.StartFEN == current {
+		count++
+	}
+	for _, fen := range g.history {
+		if fen == current {
+			count++
+		}
+	}
+	if count < 1 {
+		count = 1
+	}
+	if count > 3 {
+		return 3
+	}
+	return count
+}
+
+func customResultLocked(g *variantGame) string {
+	if g.status != "finished" {
+		return "*"
+	}
+	if g.winner == custom.White {
+		return "1-0"
+	}
+	if g.winner == custom.Black {
+		return "0-1"
+	}
+	return "1/2-1/2"
+}
+
 func customApplyStatusLocked(g *variantGame) {
-	out := custom.Status(&g.pos, g.rules, 0)
+	out := custom.Status(&g.pos, g.rules, customRepetitionLocked(g))
 	if !out.Over {
 		g.status = "playing"
 		return
 	}
 	g.status = "finished"
 	g.reason = out.Reason
+	g.winner = out.Winner
 }
 
 func customAIMoveLocked(g *variantGame) {

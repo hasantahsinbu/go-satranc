@@ -108,6 +108,7 @@ func tb3Valid(sk, wk, ps int, piece chess.Piece, whiteToMove bool) bool {
 	}
 	skF, skR := sk%8, sk/8
 	wkF, wkR := wk%8, wk/8
+	psR := ps / 8
 	df, dr := skF-wkF, skR-wkR
 	if df < 0 {
 		df = -df
@@ -119,7 +120,7 @@ func tb3Valid(sk, wk, ps int, piece chess.Piece, whiteToMove bool) bool {
 		return false // kings may not touch
 	}
 	if piece == chess.WP {
-		if skR == 7 { // strong pawn cannot sit on its promotion rank in a legal FEN
+		if psR == 0 || psR == 7 { // a pawn cannot stand on its first or last rank
 			return false
 		}
 	}

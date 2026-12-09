@@ -27,7 +27,11 @@
     $('reportError').hidden=true;
     $('reportTitle').textContent='Maç Raporu: '+(rep.players&&rep.players.white?rep.players.white:'Beyaz')+' - '+(rep.players&&rep.players.black?rep.players.black:'Siyah');
     $('reportMeta').textContent=(rep.result||'*')+' · '+(rep.opening&&rep.opening.name?rep.opening.name:'')+' · '+(rep.opening&&rep.opening.eco?rep.opening.eco:'');
-    $('reportAccuracy').textContent='Doğruluk: Beyaz '+(rep.accuracy?rep.accuracy.white:'—')+' · Siyah '+(rep.accuracy?rep.accuracy.black:'—')+(rep.truncated?' · rapor 400 hamlede kısaltıldı':'');
+    if(rep.version==='custom-1'){
+      $('reportAccuracy').textContent='Özel varyant · standart 8x8 doğruluk çıkarımı uygulanmaz';
+    }else{
+      $('reportAccuracy').textContent='Doğruluk: Beyaz '+(rep.accuracy?rep.accuracy.white:'—')+' · Siyah '+(rep.accuracy?rep.accuracy.black:'—')+(rep.truncated?' · rapor 400 hamlede kısaltıldı':'');
+    }
     const sum=$('reportSummary'); sum.textContent=''; sum.appendChild(section('Özet'));
     const ul=document.createElement('ul');
     (rep.summary||[]).forEach(text=>{const li=document.createElement('li');li.textContent=text;ul.appendChild(li);});
@@ -56,9 +60,11 @@
   function init(){
     $('reportPrintBtn').addEventListener('click',()=>window.print());
     const params=new URLSearchParams(location.search);
+    const variantGameId=params.get('variantGameId')||'';
     const gameId=params.get('gameId')||sessionStorage.getItem('gsReportGameId')||'';
-    if(!gameId){ empty('Rapor için bir oyun kimliği gerekli. Oyun bittikten sonra rapor bağlantısını açın.'); return; }
-    fetch('/api/coach/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({gameId,locale:'tr'})})
+    if(!gameId&&!variantGameId){ empty('Rapor için bir oyun kimliği gerekli. Oyun bittikten sonra rapor bağlantısını açın.'); return; }
+    const payload=variantGameId?{variantGameId,locale:'tr'}:{gameId,locale:'tr'};
+    fetch('/api/coach/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
       .then(r=>r.json()).then(data=>{
         if(!data||!data.ok){ const msg=(data&&data.error)||'Rapor üretilemedi.'; $('reportError').hidden=false; $('reportError').textContent=msg; empty('Rapor üretilemedi.'); return; }
         render(data);

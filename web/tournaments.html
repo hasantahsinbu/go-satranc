@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -12,49 +13,50 @@
 <body data-page="tournaments">
 <div id="sharedShell"></div>
 <div class="app">
-  <div id="menuView" class="view">
+  <main id="menuView" class="view" tabindex="-1">
+    <h1>Turnuvalar</h1>
     <section id="arenaPanel" class="panel">
       <h2>Mini Arena</h2>
       <div class="row">
-        <label style="margin:0;flex:1">Name<input id="arenaName" type="text" maxlength="40" placeholder="Friday Blitz"></label>
-        <label style="margin:0;flex:1">Players<select id="arenaMaxPlayers"><option>4</option><option selected>8</option><option>16</option></select></label>
+        <label style="margin:0;flex:1">Ad<input id="arenaName" type="text" maxlength="40" placeholder="Cuma Yıldırımı"></label>
+        <label style="margin:0;flex:1">Oyuncu<select id="arenaMaxPlayers"><option>4</option><option selected>8</option><option>16</option></select></label>
       </div>
       <div class="row" style="margin-top:6px">
-        <label style="margin:0;flex:1">Duration<select id="arenaDuration"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option></select></label>
-        <label style="margin:0;flex:1">Variant<select id="arenaVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option><option value="threecheck">Three-Check</option><option value="koth">King of the Hill</option><option value="atomic">Atomic</option><option value="crazyhouse">Crazyhouse</option><option value="antichess">Antichess (Yemece)</option></select></label>
+        <label style="margin:0;flex:1">Süre<select id="arenaDuration"><option value="15">15 dk</option><option value="30" selected>30 dk</option><option value="45">45 dk</option></select></label>
+        <label style="margin:0;flex:1">Varyant<select id="arenaVariant"><option value="standard">Standart</option><option value="chess960">Chess960</option><option value="threecheck">Üç Şah</option><option value="koth">Tepe Kralı</option><option value="atomic">Atomik</option><option value="crazyhouse">Crazyhouse</option><option value="antichess">Antichess (Yemece)</option></select></label>
       </div>
       <p class="muted variant-note">Antichess: Zorunlu yeme, şah alınabilir, tüm taşlarını kaybeden veya hamlesi kalmayan kazanır.</p>
       <div class="row" style="margin-top:6px">
         <label style="margin:0;flex:1">Format<select id="tournamentFormat"><option value="arena">Arena</option><option value="round_robin">Round Robin</option><option value="swiss">İsviçre</option></select></label>
-        <label style="margin:0;flex:1">Join password<input id="tournamentPassword" type="password" maxlength="24" placeholder="Optional"></label>
+        <label style="margin:0;flex:1">Katılma parolası<input id="tournamentPassword" type="password" maxlength="24" placeholder="İsteğe bağlı"></label>
       </div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted)">
-        <input id="tournamentBerserk" type="checkbox" style="width:auto"> Allow Berserk (halve clock for a win bonus)
+        <input id="tournamentBerserk" type="checkbox" style="width:auto"> Berserk’e izin ver (galibiyet bonusu için süreyi yarıya indir)
       </label>
-      <label style="margin-top:6px">Player name<input id="arenaPlayerName" type="text" maxlength="24" placeholder="Nickname"></label>
-      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Create Tournament</button>
+      <label style="margin-top:6px">Oyuncu adı<input id="arenaPlayerName" type="text" maxlength="24" placeholder="Takma ad"></label>
+      <button id="arenaCreateBtn" class="small" style="margin-top:8px">Turnuva oluştur</button>
       <div class="divider"></div>
-      <label for="arenaCode">Join by code</label>
+      <label for="arenaCode">Kodla katıl</label>
       <div class="row">
-        <input id="arenaCode" type="text" maxlength="12" placeholder="Arena code">
-        <button id="arenaJoinBtn" class="secondary small">Join</button>
+        <input id="arenaCode" type="text" maxlength="12" placeholder="Arena kodu">
+        <button id="arenaJoinBtn" class="secondary small">Katıl</button>
       </div>
-      <div id="arenaList" class="muted" style="margin-top:8px">Loading…</div>
+      <div id="arenaList" class="muted" style="margin-top:8px">Yükleniyor…</div>
       <div id="arenaLive" hidden style="margin-top:10px">
-        <div class="row"><span id="arenaInfo" class="muted"></span><button id="arenaLeaveBtn" class="secondary small">Leave</button></div>
+        <div class="row"><span id="arenaInfo" class="muted"></span><button id="arenaLeaveBtn" class="secondary small">Ayrıl</button></div>
         <div id="arenaHostControls" class="row" style="margin-top:6px" hidden>
-          <button id="tournamentStartBtn" class="secondary small">Start Early</button>
-          <button id="tournamentSettingsBtn" class="secondary small">Save Settings</button>
-          <button id="tournamentEndBtn" class="secondary small">End</button>
+          <button id="tournamentStartBtn" class="secondary small">Erken Başlat</button>
+          <button id="tournamentSettingsBtn" class="secondary small">Ayarları Kaydet</button>
+          <button id="tournamentEndBtn" class="secondary small">Bitir</button>
         </div>
         <div id="arenaKickRow" class="row" style="margin-top:6px" hidden>
-          <select id="arenaKickPlayer"></select><button id="arenaKickBtn" class="secondary small">Kick</button>
+          <select id="arenaKickPlayer"></select><button id="arenaKickBtn" class="secondary small">At</button>
         </div>
         <div id="arenaPairings" class="muted" style="margin-top:6px"></div>
         <div id="arenaLeaderboard" class="history" style="margin-top:6px"></div>
       </div>
     </section>
-  </div>
+</main>
 </div>
 <script defer src="/shared-shell.js"></script>
 <script defer src="/core/dom.js"></script>

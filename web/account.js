@@ -62,9 +62,16 @@
       bottom.textContent=currentUser&&r?(r.rating+' ± '+r.deviation):'';
     }
   }
+  function markInvalid(){
+    ['accountUsername','accountPassword'].forEach(id=>{ const el=$(id); if(el) el.setAttribute('aria-invalid','true'); });
+  }
+  function clearInvalid(){
+    ['accountUsername','accountPassword'].forEach(id=>{ const el=$(id); if(el) el.removeAttribute('aria-invalid'); });
+  }
   function accept(data,onOK){
     if(!data){ toast('Sunucuya ulaşılamadı'); return; }
-    if(!data.ok){ toast(data.error||'İşlem başarısız'); return; }
+    if(!data.ok){ markInvalid(); toast(data.error||'İşlem başarısız'); return; }
+    clearInvalid();
     onOK(data);
   }
   function fields(){
@@ -138,7 +145,7 @@
   async function submit(path){
     const gen=++authGeneration;
     const req=fields();
-    if(!req.username||!req.password){ toast('Kullanıcı adı ve şifre gerekli'); return; }
+    if(!req.username||!req.password){ markInvalid(); toast('Kullanıcı adı ve şifre gerekli'); return; }
     try{
       const d=await api(path,path.indexOf('register')>=0
         ?{username:req.username,password:req.password,email:req.email}
@@ -179,6 +186,7 @@
   }
   const variantSelect=$('variant');
   if(variantSelect) variantSelect.addEventListener('change',render);
+  ['accountUsername','accountPassword','accountEmail'].forEach(id=>{ const el=$(id); if(el) el.addEventListener('input',clearInvalid); });
   const reg=$('accountRegisterBtn'), login=$('accountLoginBtn'), out=$('accountLogoutBtn');
   if(reg) reg.addEventListener('click',()=>submit('/api/auth/register'));
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));

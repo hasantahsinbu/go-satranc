@@ -6,8 +6,11 @@
     let sequence=0,controller=null;
     function rate(value,label,color){
       const wrap=document.createElement("span");wrap.className="opening-rate";
+      wrap.style.flexGrow=String(Math.max(Number(value)||0,0.001));
       const bar=document.createElement("span");bar.className="opening-rate-bar";bar.style.width=(value||0)+"%";bar.style.background=color;
-      const text=document.createElement("span");text.className="opening-rate-text";text.textContent=label+" "+Number(value||0).toFixed(1)+"%";
+      const text=document.createElement("span");text.className="opening-rate-text";
+      if((Number(value)||0)>=18) text.textContent=label+" "+Number(value||0).toFixed(1)+"%";
+      else wrap.title=label+" "+Number(value||0).toFixed(1)+"%";
       wrap.append(bar,text);return wrap;
     }
     async function load(){

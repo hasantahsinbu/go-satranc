@@ -46,14 +46,17 @@ const pieceEl=code=>{ const el=new El('span'); el.textContent='piece-'+code; ret
 B.renderSquares(host,flat,{orientation:'w'},pieceEl);
 const before=B.squareNodes(host);
 assert.equal(before.length,64);
-assert.equal(host.children.length,64,'expected exactly 64 square nodes');
+assert.equal(host.children.length,8,'expected exactly 8 row wrappers');
+assert.ok(host.children.every(r=>r.getAttribute('role')==='row'&&r.children.length===8),'each row wraps 8 gridcells');
+assert.ok(before.every(n=>n.getAttribute('role')==='gridcell'&&n.parentNode&&n.parentNode.getAttribute('role')==='row'),'gridcells keep a row parent (valid grid)');
 
 flat[12]=1; // e2
 B.renderSquares(host,flat,{orientation:'w',selected:'e2',targets:['e4'],
   lastMove:{from:'e2',to:'e4'},checkSq:'e1'},pieceEl);
 const after=B.squareNodes(host);
 for(let i=0;i<64;i++) assert.strictEqual(after[i],before[i],'square node '+i+' was replaced');
-assert.equal(host.children.length,64,'square count changed during gameplay');
+assert.equal(host.children.length,8,'square count changed during gameplay');
+assert.equal(host.children.reduce((n,r)=>n+r.children.length,0),64,'total cell count changed during gameplay');
 assert.ok(before[12].className.includes('selected'),'selected square not updated');
 assert.ok(before[28].className.includes('target'),'legal target not updated');
 assert.ok(before[12].className.includes('last'),'last-move highlight not updated');
@@ -71,8 +74,8 @@ assert.ok(before[12].className.includes('dragging'),'drag class was destroyed');
 B.renderSquares(host,flat,{orientation:'b'},pieceEl);
 const flipped=B.squareNodes(host);
 for(let i=0;i<64;i++) assert.strictEqual(flipped[i],before[i],'flip replaced a square');
-assert.equal(host.children[0].dataset.sq,'h1','flip did not reorder squares');
-assert.equal(host.children.length,64);
+assert.equal(host.children[0].children[0].dataset.sq,'h1','flip did not reorder squares');
+assert.equal(host.children.length,8);
 // Mobile viewport polish: dynamic viewport height + all four safe areas.
 const css=fs.readFileSync('web/shared.css','utf8');
 for(const token of ['100dvh','safe-area-inset-top','safe-area-inset-bottom',

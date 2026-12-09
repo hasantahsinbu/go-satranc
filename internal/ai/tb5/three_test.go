@@ -36,3 +36,22 @@ func TestThreePawn(t *testing.T) {
 	w, d, ok := threeResult(chess.Pawn, &p)
 	t.Logf("pawn: %d %d %v", w, d, ok)
 }
+
+func TestThreeResultKnownTerminalAndPromotion(t *testing.T) {
+	p, err := chess.FromFEN("7k/6Q1/5K2/8/8/8/8/8 b - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, d, ok := threeResult(chess.Queen, &p)
+	if !ok || w != threeLoss || d != 0 {
+		t.Fatalf("KQvK mate = %d %d %v", w, d, ok)
+	}
+	p, err = chess.FromFEN("7k/P7/2K5/8/8/8/8/8 w - - 0 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, ok = threeResult(chess.Pawn, &p)
+	if !ok || w != threeWin {
+		t.Fatalf("KPvK promotion = %d %v", w, ok)
+	}
+}

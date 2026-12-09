@@ -46,7 +46,7 @@
         body.innerHTML='';
         (d.article.blocks||[]).forEach(b=>{
           if(b.type==='fen'){
-            const board=document.createElement('div'); board.className='board'; board.setAttribute('aria-label','Gömülü tahta');
+            const board=document.createElement('div'); board.className='board'; board.setAttribute('aria-label','Gömülü tahta'); board.style.maxWidth='360px'; board.style.margin='8px auto';
             const svg=document.createElement('svg'); svg.setAttribute('viewBox','0 0 8 8');
             const cap=document.createElement('p'); cap.textContent=b.caption||'';
             body.append(board,svg,cap);

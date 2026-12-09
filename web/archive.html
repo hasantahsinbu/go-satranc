@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -12,7 +13,8 @@
 <body data-page="archive">
 <div id="sharedShell"></div>
 <div class="app">
-  <div id="menuView" class="view">
+  <main id="menuView" class="view" tabindex="-1">
+    <h1>Arşiv</h1>
     <section class="panel" role="group" aria-label="Arşiv filtreleri">
       <h2>Filtreler</h2>
       <div class="archive-filters">
@@ -32,7 +34,7 @@
       <h2>ECO Açılış İstatistikleri</h2>
       <div id="ecoStatsTable" class="muted">Henüz oyun kaydı yok</div>
     </section>
-  </div>
+</main>
 </div>
 <script defer src="/shared-shell.js"></script>
 <script defer src="/core/dom.js"></script>

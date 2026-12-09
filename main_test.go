@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	pathpkg "path"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,71 @@ func TestServerTimeouts(t *testing.T) {
 	// SSE needs an open write window; a bounded WriteTimeout would drop streams.
 	if srv.WriteTimeout != 0 {
 		t.Fatalf("WriteTimeout = %s, want 0 for long-lived SSE", srv.WriteTimeout)
+	}
+}
+
+func TestServiceWorkerFallbackPrecacheCoversEveryRouteAndWebAsset(t *testing.T) {
+	data, err := webFS.ReadFile("web/sw.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw := string(data)
+	for _, route := range []string{
+		"/", "/analysis", "/puzzles", "/tournaments", "/editor", "/archive",
+		"/settings", "/account", "/endgame", "/lessons", "/explorer", "/leaderboard",
+		"/studio", "/articles", "/battle", "/simul", "/openings", "/tv",
+		"/coordinates", "/studies", "/variant-maker", "/lan", "/leagues",
+		"/scanner", "/report", "/puzzle-studio", "/puzzles/create", "/puzzles.json",
+	} {
+		if !strings.Contains(sw, "'"+route+"'") {
+			t.Errorf("service-worker fallback does not precache route %q", route)
+		}
+	}
+	err = fs.WalkDir(webFS, "web", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name := strings.TrimPrefix(path, "web/")
+		switch strings.ToLower(pathpkg.Ext(name)) {
+		case ".html", ".js", ".css", ".json", ".svg", ".ico":
+			if !strings.Contains(sw, "'/"+name+"'") {
+				t.Errorf("service-worker fallback does not precache /%s", name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAssetManifestEveryEntryIsServed(t *testing.T) {
+	h := newHandler(server.NewManagerWithConfig("internal", ""), webFS)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets-manifest.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manifest status %d: %s", rec.Code, rec.Body.String())
+	}
+	var manifest struct {
+		Hash   string   `json:"hash"`
+		Assets []string `json:"assets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Hash == "" || len(manifest.Assets) < 80 {
+		t.Fatalf("incomplete manifest: hash=%q assets=%d", manifest.Hash, len(manifest.Assets))
+	}
+	for _, asset := range manifest.Assets {
+		if !strings.HasPrefix(asset, "/") {
+			t.Errorf("manifest asset is not root-relative: %q", asset)
+			continue
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, asset, nil))
+		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+			t.Errorf("precache asset %s -> %d (%d bytes)", asset, rec.Code, rec.Body.Len())
+		}
 	}
 }
 

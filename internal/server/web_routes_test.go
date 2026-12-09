@@ -199,4 +199,13 @@ func TestAssetManifestRoute(t *testing.T) {
 	if len(manifest.Hash) < 8 || len(manifest.Assets) == 0 {
 		t.Fatalf("bad manifest: %s", rec.Body.String())
 	}
+	have := map[string]bool{}
+	for _, asset := range manifest.Assets {
+		have[asset] = true
+	}
+	for _, want := range []string{"/", "/puzzles", "/puzzles/create", "/puzzles.json", "/sw.js", "/analysis.html"} {
+		if !have[want] {
+			t.Errorf("asset manifest missing %q", want)
+		}
+	}
 }

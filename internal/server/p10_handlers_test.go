@@ -221,6 +221,39 @@ func TestP10SmallErrorBranches(t *testing.T) {
 	}
 }
 
+func TestStudioRejectsUnsafeTagsAndVariantMismatch(t *testing.T) {
+	base := puzzleStudioRequest{
+		FEN: "7k/8/5KQ1/8/8/8/8/8 w - - 0 1", Solution: []string{"g6g7"},
+		Title: "Studio", Theme: "mateIn1", Variant: "standard",
+	}
+	if _, _, err := studioValidate(nil, "owner", base); err != nil {
+		t.Fatalf("baseline studio puzzle: %v", err)
+	}
+	tooMany := base
+	for i := 0; i < 13; i++ {
+		tooMany.Tags = append(tooMany.Tags, "tag")
+	}
+	if _, _, err := studioValidate(nil, "owner", tooMany); err == nil {
+		t.Fatal("thirteen tags accepted")
+	}
+	unsafe := base
+	unsafe.Tags = []string{"<script>alert(1)</script>"}
+	if _, _, err := studioValidate(nil, "owner", unsafe); err == nil {
+		t.Fatal("markup tag accepted")
+	}
+	mismatch := base
+	mismatch.Variant = "standard"
+	mismatch.FEN = "7k/8/5KQ1/8/8/8/8/8 w - - 0 1 +atomic"
+	if _, _, err := studioValidate(nil, "owner", mismatch); err == nil {
+		t.Fatal("atomic FEN labelled standard accepted")
+	}
+	custom := base
+	custom.Variant = "custom:10x8"
+	if _, _, err := studioValidate(nil, "owner", custom); err == nil {
+		t.Fatal("unknown custom variant accepted")
+	}
+}
+
 func TestP10MoreHandlerBranches(t *testing.T) {
 	// TB5 loopback token path.
 	t.Setenv("GO_SATRANC_TB5_TOKEN", "local")
@@ -229,8 +262,8 @@ func TestP10MoreHandlerBranches(t *testing.T) {
 	req.Header.Set("X-TB5-Token", "local")
 	rec := httptest.NewRecorder()
 	HandleTB5Generate(rec, req)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("tb5 generate %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("tb5 generate unknown material %d: %s", rec.Code, rec.Body.String())
 	}
 	// LAN with a real (stopped) service covers the enabled projection.
 	svc, err := lan.New(lan.Config{Name: "handler-test", Port: 8080, DataDir: t.TempDir()})

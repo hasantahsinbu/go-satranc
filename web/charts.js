@@ -15,7 +15,7 @@
   }
   function message(svg,text){
     if(!svg)return;prepare(svg);clear(svg);
-    svg.appendChild(el("text",{x:CHART_WIDTH/2,y:110,"text-anchor":"middle",fill:"currentColor","font-size":16},text));
+    svg.appendChild(el("text",{x:CHART_WIDTH/2,y:110,"text-anchor":"middle",fill:"#e7e9ee","font-size":16},text));
   }
   function table(host,headers,rows){
     if(!host)return;host.textContent="";
@@ -38,8 +38,8 @@
     const x=i=>points.length===1?320:45+(575*i/(points.length-1));
     const y=v=>185-(155*(v-min)/(max-min));
     svg.appendChild(el("line",{x1:45,y1:185,x2:620,y2:185,stroke:"#778197"}));
-    svg.appendChild(el("text",{x:8,y:25,fill:"currentColor","font-size":11},Math.round(max)));
-    svg.appendChild(el("text",{x:8,y:185,fill:"currentColor","font-size":11},Math.round(min)));
+    svg.appendChild(el("text",{x:8,y:25,fill:"#e7e9ee","font-size":11},Math.round(max)));
+    svg.appendChild(el("text",{x:8,y:185,fill:"#e7e9ee","font-size":11},Math.round(min)));
     if(points.length>1)svg.appendChild(el("path",{d:points.map((p,i)=>(i?"L":"M")+x(i)+","+y(finite(p.rating,1500))).join(" "),fill:"none",stroke:"#79a7ff","stroke-width":3}));
     points.forEach((point,i)=>{
       const label=(point.at||"").slice(0,10)+" · "+point.variant+" · "+point.rating+(point.current?" · güncel":"");
@@ -57,7 +57,7 @@
         const w=width*count/result.games;svg.appendChild(el("rect",{x,y:55,width:w,height:65,fill:color}));
         if(w>45)svg.appendChild(el("text",{x:x+w/2,y:93,"text-anchor":"middle",fill:"#fff","font-size":13},label+" "+count));x+=w;
       });
-      svg.appendChild(el("text",{x:20,y:165,fill:"currentColor","font-size":13},result.games+" dereceli oyun"));
+      svg.appendChild(el("text",{x:20,y:165,fill:"#e7e9ee","font-size":13},result.games+" dereceli oyun"));
     }
     table($("wdlChartTable"),["Sonuç","Oyun"],[["Galibiyet",result.wins],["Berabere",result.draws],["Yenilgi",result.losses],["Toplam",result.games]]);
   }
@@ -67,10 +67,10 @@
     if(!variants.length){message(svg,"Henüz varyant karşılaştırması yok");}else{
       clear(svg);variants.forEach((v,i)=>{
         const y=18+i*45,rate=Math.max(0,Math.min(100,finite(v.winRate,0)));
-        svg.appendChild(el("text",{x:8,y:y+16,fill:"currentColor","font-size":12},v.variant));
+        svg.appendChild(el("text",{x:8,y:y+16,fill:"#e7e9ee","font-size":12},v.variant));
         svg.appendChild(el("rect",{x:105,y,width:480,height:22,rx:4,fill:"#252c38"}));
         svg.appendChild(el("rect",{x:105,y,width:480*rate/100,height:22,rx:4,fill:"#79a7ff"}));
-        svg.appendChild(el("text",{x:590,y:y+16,fill:"currentColor","font-size":12,"text-anchor":"end"},rate.toFixed(2)+"%"));
+        svg.appendChild(el("text",{x:590,y:y+16,fill:"#e7e9ee","font-size":12,"text-anchor":"end"},rate.toFixed(2)+"%"));
       });
     }
     table($("variantChartTable"),["Varyant","Oyun","G","B","Y","Kazanma"],variants.map(v=>[v.variant,v.games,v.wins,v.draws,v.losses,Number(v.winRate).toFixed(2)+"%"]));

@@ -96,7 +96,14 @@
     const copy=$("simulCopyBtn");if(copy)copy.addEventListener("click",()=>{const url=location.origin+"/simul?simul="+encodeURIComponent(simulId);if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>GS.toast&&GS.toast("Bağlantı kopyalandı")).catch(()=>{});});
     const grid=$("simulGrid");if(grid)grid.addEventListener("click",e=>{const card=e.target.closest("[data-board]");if(!card)return;activeBoard=card.dataset.board;selected="";legal=[];persist();render();});
     const board=$("simulBoard");if(board)board.addEventListener("click",e=>{const cell=e.target.closest(".sq");if(cell&&cell.dataset.sq)tap(cell.dataset.sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası"));});
+    if(board&&window.GSBoard&&window.GSBoard.enableKeyboard)window.GSBoard.enableKeyboard(board,sq=>tap(sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası")));
   }
+  function cleanup(){
+    if(es){ try{ es.close(); }catch(e){} es=null; }
+    if(timer){ clearInterval(timer); timer=null; }
+  }
+  window.addEventListener("pagehide",cleanup);
+  window.addEventListener("beforeunload",cleanup);
   window.GSSimul={init:function(){restore();bind();if(simulId){show();load().then(ok=>{if(ok)connect();});}},load};
   document.addEventListener("DOMContentLoaded",()=>window.GSSimul.init());
 })();

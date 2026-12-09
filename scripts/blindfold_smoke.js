@@ -115,7 +115,8 @@ async function incremental() {
   const second = board.squareNodes(host);
   assert.equal(second.length, 64);
   for (let i = 0; i < 64; i++) assert.equal(first[i], second[i], 'blindfold never replaces square nodes');
-  assert.equal(host.children.length, 64, 'host keeps exactly 64 child nodes');
+  assert.equal(host.children.length, 8, 'host keeps exactly 8 row wrappers');
+  assert.equal(new Set(second).size, 64, 'host keeps exactly 64 unique square cells');
 }
 
 (async () => {

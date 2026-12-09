@@ -238,6 +238,10 @@ func signedEval(e int, side chess.Color) int {
 
 func summary(req Request, wp, bp, moments int) []string {
 	out := []string{}
+	variant := chess.NormalizeVariant(req.Variant)
+	if variant != "" && variant != string(chess.VariantStandard) {
+		out = append(out, fmt.Sprintf("Varyant: %s; değerlendirme yalnızca bu konum akışındaki yapısal ipuçlarını kullanır.", variant))
+	}
 	if req.White != "" || req.Black != "" {
 		out = append(out, fmt.Sprintf("%s - %s, sonuç %s.", fallback(req.White, "Beyaz"), fallback(req.Black, "Siyah"), fallback(req.Result, "*")))
 	}
@@ -542,6 +546,34 @@ func staticEval(p *chess.Position) int {
 				score -= 8
 			}
 		}
+	}
+	if p.IsCrazyhouse() {
+		for _, t := range []chess.Piece{chess.Pawn, chess.Knight, chess.Bishop, chess.Rook, chess.Queen} {
+			v := 0
+			switch t {
+			case chess.Pawn:
+				v = 100
+			case chess.Knight:
+				v = 320
+			case chess.Bishop:
+				v = 330
+			case chess.Rook:
+				v = 500
+			case chess.Queen:
+				v = 900
+			}
+			score += v * int(p.Pockets[0][t])
+			score -= v * int(p.Pockets[1][t])
+		}
+	}
+	if p.IsAntichess() {
+		// In losing chess, giving away material is progress rather than a
+		// deficit, so invert the orthodox material score while retaining the
+		// same feature stream.
+		score = -score
+	}
+	if p.IsThreeCheck() {
+		score += 35 * (p.WhiteChecks - p.BlackChecks)
 	}
 	return score
 }

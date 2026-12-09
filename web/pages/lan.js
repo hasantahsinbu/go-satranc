@@ -41,7 +41,14 @@
     row.append(open,join,copy); card.appendChild(row);
     return card;
   }
+  function syncToggle(enabled){
+    const cb=$('lanEnabled'); if(!cb) return;
+    cb.checked=!!enabled; cb.disabled=!enabled;
+    cb.title=enabled?'':'Sunucuda yerel ağ keşfi kapalı';
+    const lab=$('lanEnabledLabel'); if(lab) lab.textContent=enabled?'Keşif açık':'Keşif kapalı (sunucu)';
+  }
   function render(data){
+    if(data&&('enabled' in data)) syncToggle(!!data.enabled);
     const host=$('lanPeers'); if(!host) return; host.textContent='';
     const peers=(data&&data.peers)||[];
     if(!(data&&data.enabled)){ $('lanStatus').textContent='Keşif kapalı. Manuel adres girebilirsin.'; return; }
@@ -52,7 +59,7 @@
   function refresh(){
     window.GS.api('/api/lan/peers').then(render).catch(()=>{ $('lanStatus').textContent='Yerel ağ API’sine ulaşılamadı.'; });
     window.GS.api('/api/lan/status').then(st=>{
-      if(st&&st.status&&st.status.nodeId) $('lanStatus').textContent=(st.status.enabled?'Keşif açık':'Keşif kapalı')+' · düğüm '+st.status.nodeId.slice(0,10);
+      if(st&&st.status&&st.status.nodeId){ syncToggle(!!st.status.enabled); $('lanStatus').textContent=(st.status.enabled?'Keşif açık':'Keşif kapalı')+' · düğüm '+st.status.nodeId.slice(0,10); }
     }).catch(()=>{});
   }
   function init(){

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="tr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0e1015">
@@ -8,16 +9,16 @@
 <body data-page="settings">
 <div id="sharedShell"></div>
 <div class="app">
-  <div id="menuView" class="view">
-    <div id="themeModal" class="panel">
-  <div class="card theme-card" role="dialog" aria-modal="true" aria-label="Görünüm ayarları">
+  <main id="menuView" class="view" tabindex="-1">
+    <section id="themeModal" class="panel" aria-labelledby="themeTitle">
+  <div class="card theme-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-      <h2 style="margin:0">Görünüm</h2>
+      <h1 id="themeTitle" style="margin:0">Görünüm</h1>
       <button id="themeCloseBtn" class="secondary small">Kapat</button>
     </div>
 
     <div class="theme-sec">
-      <h3>Tahta teması</h3>
+      <h2>Tahta teması</h2>
       <div class="swatch-row" id="boardPresets"></div>
       <div class="color-row">
         <label style="margin:0;flex:1;color:var(--muted)">Açık kareler<input type="color" id="boardLight" aria-label="Açık kare rengi"></label>
@@ -27,14 +28,14 @@
     </div>
 
     <div class="theme-sec">
-      <h3>Takım</h3>
+      <h2>Takım</h2>
       <div class="swatch-row" id="piecePresets"></div>
       <p class="muted" style="margin:10px 0 6px">Özel taşlar — bir alanı boş bırakırsanız etkin SVG takımı kullanılır.</p>
       <div class="thumb-grid" id="pieceGrid"></div>
     </div>
 
     <div class="theme-sec">
-      <h3>Ses efektleri</h3>
+      <h2>Ses efektleri</h2>
       <div class="swatch-row" id="soundPresets"></div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--muted)">
         <input type="checkbox" id="muteSound" style="width:auto"> Tüm sesleri kapat
@@ -49,7 +50,7 @@
     </div>
 
     <div class="theme-sec">
-      <h3>Uygulama arka planı</h3>
+      <h2>Uygulama arka planı</h2>
       <div class="swatch-row" id="bgPresets"></div>
       <div class="color-row">
         <label style="margin:0;flex:1;color:var(--muted)">Özel renk<input type="color" id="bgColor" aria-label="Arka plan rengi"></label>
@@ -60,7 +61,7 @@
     </div>
 
     <div class="theme-sec">
-      <h3>Klavye ve mobil</h3>
+      <h2>Klavye ve mobil</h2>
       <label style="display:flex;align-items:center;gap:8px;color:var(--muted)">
         <input type="checkbox" id="blindfoldToggle" style="width:auto"> Körle oyna (taşlar gizlenir, varsayılan)
       </label>
@@ -81,7 +82,7 @@
       <p class="muted" style="margin:8px 0 0;text-align:center">Yüklenen varlıkları IndexedDB'den kaldırır ve varsayılanları geri getirir.</p>
     </div>
   </div>
-</div>
+</section>
 
   <div class="panel">
     <h2 style="margin:0">Uygulama tercihleri</h2>
@@ -89,7 +90,7 @@
       Hesap ve dereceler için <a href="/account">Hesap</a> sayfasını kullanın.</p>
   </div>
 
-    </div>
+</main>
 </div>
 <script defer src="/shared-shell.js"></script>
 <script defer src="/core/dom.js"></script>

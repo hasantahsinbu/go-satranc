@@ -12,6 +12,13 @@
       if(!host||!GS.parseFENBoard||!GS.makePieceEl||!window.GSBoard||!window.GSBoard.renderSquares) return;
       const flat=GS.parseFENBoard(fen||state.fen||'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
       window.GSBoard.renderSquares(host,flat,{},p=>GS.makePieceEl(p));
+      if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host,sq=>{
+        const at=state.highlights.indexOf(sq);
+        if(at>=0) state.highlights.splice(at,1); else state.highlights.push(sq);
+        const inp=$('studioHighlight'); if(inp) inp.value=sq;
+        renderOverlays();
+        status(sq+(at>=0?' vurgusu kaldırıldı':' vurgulandı'));
+      });
       renderOverlays();
     }
     function renderOverlays(){
