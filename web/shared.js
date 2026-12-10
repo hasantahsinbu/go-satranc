@@ -299,6 +299,7 @@
     if(t==='Failed to fetch'||t==='Load failed'||t.indexOf('NetworkError when attempting to fetch resource')>=0)
       return 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.';
     if(t==='invalid credentials') return 'Geçersiz kimlik bilgileri';
+    if(t.indexOf('authentication required')>=0) return 'Bu işlem için giriş yapılmalı';
     if(t.indexOf('unsupported or corrupt image')>=0) return 'Desteklenmeyen veya bozuk görsel';
     if(t.indexOf('invalid FEN:')===0){
       let rest=t.slice('invalid FEN:'.length).trim();
@@ -1456,7 +1457,7 @@
       best:'best',good:'good',book:'best',forced:'best',brilliant:'best',
       inaccuracy:'inaccuracy',mistake:'mistake',blunder:'blunder'})[token]||'';
     badge.className='move-badge '+cls;
-    badge.textContent=snap.badge;
+    badge.textContent=classificationLabelTr(snap.badge);
     return badge;
   }
   function jumpToPly(ply){
@@ -1627,6 +1628,18 @@
     if(swing>=CONFIG.review.mistake) return '?';
     return '??';
   }
+  // Classification values stay stable API identifiers; the visible badge
+  // text is always Turkish.
+  const CLASSIFICATION_TR={
+    'Best':'En iyi','Good':'İyi','Brilliant':'Parlak','Great':'Çok iyi','Book':'Kitap',
+    'Forced':'Zorunlu','Inaccuracy':'Küçük hata','Mistake':'Hata','Blunder':'Büyük hata',
+    'Inaccuracy ?!':'Küçük hata','Mistake ?':'Hata','Blunder ??':'Büyük hata',
+    'Brilliant !!':'Parlak','Great !':'Çok iyi','!!':'Parlak','!':'İyi','?!':'Küçük hata','?':'Hata','??':'Büyük hata'
+  };
+  function classificationLabelTr(classification){
+    const key=String(classification==null?'':classification);
+    return CLASSIFICATION_TR[key]||key;
+  }
   function recomputeBadges(){
     for(let i=1;i<reviewSnapshots.length;i++){
       const snap=reviewSnapshots[i];
@@ -1675,7 +1688,7 @@
     viewState=reviewSnapshots[reviewIndex];
     const ply=viewState.ply||0;
     $('reviewLabel').textContent=(ply===0?'Başlangıç':('Hamle '+ply+' · '+formatSanTR(viewState.moves.slice(-1)[0]||'')))
-      +' · '+(viewState.badge||'');
+      +' · '+classificationLabelTr(viewState.badge||'');
     APP.annotations.arrows=APP.annotations.arrows.filter(a=>a.color!=='#3ecf8e');
     renderBoard(); renderCaptured(); renderHistory(); renderEval(viewState.evaluation);
     showReviewBestArrow(viewState,reviewIndex);
@@ -1856,7 +1869,7 @@
       const row=document.createElement('div'); row.className='hrow';
       row.style.gridTemplateColumns='32px 1fr 1fr 56px';
       const badge=p.classification?document.createElement('span'):document.createElement('span');
-      badge.textContent=p.classification||'';
+      badge.textContent=classificationLabelTr(p.classification||'');
       badge.className='move-badge '+({'Blunder':'blunder','Mistake':'mistake','Inaccuracy':'inaccuracy','??':'blunder','?':'mistake','?!':'inaccuracy'}[p.classification]||'best');
       const mv=document.createElement('span'); mv.textContent=formatSanTR(p.san);
       const best=document.createElement('span'); best.className='muted'; best.textContent=formatSanTR(p.bestMoveSan||'');
@@ -2081,7 +2094,7 @@
 
   function outcomeLabel(s){
     const titles={white_won:'Beyaz kazandı',black_won:'Siyah kazandı',draw:'Berabere'};
-    const reasons={checkmate:'Şah mat',stalemate:'Pat',timeout:'Süre doldu',resignation:'Teslim',
+    const reasons={checkmate:'Şah mat',stalemate:'Pat',timeout:'Süre doldu',resignation:'Terk edildi',
       'draw agreed':'Anlaşmalı berabere','fifty-move rule':'50 hamle kuralı','threefold repetition':'Üç tekrar',
       'fivefold repetition':'Beş tekrar','insufficient material':'Yetersiz materyal',
       'insufficient material on time':'Sürede berabere','game aborted':'Oyun iptal'};
@@ -2450,8 +2463,12 @@
     }
   }
   function cancelDrag(){
+    const wasMoved=!!(dragState&&dragState.moved);
     if(dragState&&dragState.ghost) dragState.ghost.remove();
-    dragState=null; selected=null; renderBoard();
+    dragState=null; boardEl.style.touchAction=''; boardEl.classList.remove('dragging');
+    // A tap loses its implicit pointer capture after pointerup. Only a real
+    // drag (threshold crossed) may clear the tap-to-select selection.
+    if(wasMoved){ selected=null; renderBoard(); }
   }
   function squareFromPoint(x,y){
     const el=document.elementFromPoint(x,y);
@@ -2494,6 +2511,7 @@
     if(!dragState.moved&&Math.hypot(dx,dy)<CONFIG.ui.dragThreshold) return;
     if(!dragState.moved){
       dragState.moved=true;
+      boardEl.classList.add('dragging');
       try{ boardEl.setPointerCapture(e.pointerId); }catch(err){}
       const ghost=document.createElement('div');
       ghost.className='drag-ghost';
@@ -2525,7 +2543,7 @@
       e.preventDefault(); return;
     }
     if(!dragState||e.pointerId!==dragState.pointerId) return;
-    const drag=dragState; dragState=null; boardEl.style.touchAction='';
+    const drag=dragState; dragState=null; boardEl.style.touchAction=''; boardEl.classList.remove('dragging');
     try{ boardEl.releasePointerCapture(drag.pointerId); }catch(err){}
     if(drag.ghost) drag.ghost.remove();
     if(!drag.moved) return;
@@ -2580,7 +2598,7 @@
     $('reactionBar').hidden=true; $('chatPills').hidden=true; $('chatBox').hidden=true;
     $('giftTimeBtn').hidden=true; $('arenaBackBtn').hidden=true;
     setDock(false);
-    $('resignBtn').hidden=true; $('drawBtn').hidden=true; $('leaveTableBtn').hidden=true;
+    $('resignBtn').hidden=false; $('drawBtn').hidden=false; $('leaveTableBtn').hidden=true;
     APP.game.reset(); APP.review.reset();
     if(blindfold) blindfold.reset();
     orientation=data.state.playerColor==='b'?'b':'w';
@@ -2980,6 +2998,7 @@
     {key:'bB',label:'Siyah fil'},{key:'bN',label:'Siyah at'},{key:'bP',label:'Siyah piyon'}
   ];
   let editorBoard=Array(64).fill(''), editorSelection='', editorValidateTimer=null;
+  let editorLastPlace={sq:'',tool:null,at:0};
   const EDITOR_PIECE_VAL={K:6,Q:5,R:4,B:3,N:2,P:1};
   function editorFenToBoard(fen){
     const out=Array(64).fill('');
@@ -3013,6 +3032,35 @@
     if(!castle) castle='-';
     return fen+' '+side+' '+castle+' - 0 1';
   }
+  function editorToolLabel(){
+    const found=EDITOR_PIECES.find(p=>p.key===editorSelection);
+    return found?found.label:'Sil';
+  }
+  function syncEditorToolLabel(){
+    const el=$('editorActiveTool');
+    if(el) el.textContent='Aktif araç: '+editorToolLabel();
+  }
+  function placeEditorSquare(sqName,focusIt){
+    const now=Date.now();
+    // An accidental double-tap (or a touch+mouse compatibility pair) on the
+    // same square with the same tool must place the piece exactly once.
+    if(editorLastPlace.sq===sqName&&editorLastPlace.tool===editorSelection&&now-editorLastPlace.at<350) return false;
+    editorLastPlace={sq:sqName,tool:editorSelection,at:now};
+    const f=sqName.charCodeAt(0)-97, r=parseInt(sqName.slice(1),10)-1;
+    if(f<0||f>7||r<0||r>7) return false;
+    const idx=r*8+f;
+    editorBoard[idx]=editorSelection||'';
+    renderEditorBoard();
+    const fenEl=$('editorFen'); if(fenEl) fenEl.value=editorBoardToFen();
+    scheduleEditorValidate();
+    if(focusIt){
+      const again=$('editorBoard');
+      const kids=again?again.children:null;
+      const target=kids&&kids[(7-r)*8+f];
+      if(target&&target.focus) target.focus();
+    }
+    return true;
+  }
   function renderEditorBoard(){
     const host=$('editorBoard'); if(!host) return;
     const EDITOR_TR={K:'şah',Q:'vezir',R:'kale',B:'fil',N:'at',P:'piyon'};
@@ -3034,14 +3082,7 @@
           sq.appendChild(pieceSpan);
         }
         sq.setAttribute('aria-label',sqName+' '+(v?((v[0]==='w'?'beyaz ':'siyah ')+(EDITOR_TR[v[1]]||v[1])):'boş'));
-        sq.onclick=()=>{
-          editorBoard[idx]=editorSelection||'';
-          renderEditorBoard();
-          $('editorFen').value=editorBoardToFen();
-          scheduleEditorValidate();
-          const again=$('editorBoard');
-          if(again&&again.children[(7-r)*8+f]&&again.children[(7-r)*8+f].focus) again.children[(7-r)*8+f].focus();
-        };
+        sq.onclick=()=>placeEditorSquare(sqName,true);
         sq.addEventListener('keydown',e=>{
           const kids=Array.from(host.children); const cur=kids.indexOf(sq); if(cur<0) return;
           const rowStart=cur-(cur%8), rowEnd=rowStart+7;
@@ -3064,16 +3105,38 @@
     host.innerHTML='';
     EDITOR_PIECES.forEach(p=>{
       const btn=document.createElement('button');
-      btn.className='secondary small'+(editorSelection===p.key?' active':'');
+      btn.type='button';
+      const active=editorSelection===p.key;
+      btn.className='secondary small'+(active?' active':'');
+      btn.setAttribute('aria-pressed',active?'true':'false');
       btn.title=p.label||'Sil';
-      btn.setAttribute('aria-label',btn.title);
+      btn.setAttribute('aria-label',(p.label||'Sil')+' aracını seç');
       if(!p.key){ btn.textContent='×'; }
       else{
         const pc=(p.key[0]==='w'?1:-1)*EDITOR_PIECE_VAL[p.key[1]];
         btn.appendChild(makePieceEl(pc));
       }
-      btn.onclick=()=>{ editorSelection=p.key; renderEditorPalette(); };
+      btn.onclick=()=>{
+        editorSelection=p.key;
+        editorLastPlace={sq:'',tool:null,at:0};
+        renderEditorPalette();
+      };
       host.appendChild(btn);
+    });
+    syncEditorToolLabel();
+  }
+  function enableEditorDrag(){
+    const host=$('editorBoard');
+    if(!host||!window.GSBoard||!window.GSBoard.enableDragDrop) return;
+    window.GSBoard.enableDragDrop(host,{
+      canDrag:()=>true,
+      makeGhost:()=>{
+        if(!editorSelection){ const span=document.createElement('span'); span.textContent='×'; span.style.cssText='font-size:36px;line-height:52px;text-align:center;display:block'; return span; }
+        const pc=(editorSelection[0]==='w'?1:-1)*EDITOR_PIECE_VAL[editorSelection[1]];
+        return makePieceEl(pc);
+      },
+      onDrop:(from,to)=>{ placeEditorSquare(to,false); },
+      onDragMove:sq=>{ placeEditorSquare(sq,false); }
     });
   }
   function renderEditorCastling(){
@@ -3103,7 +3166,7 @@
     modal.hidden=false;
     if(!$('editorFen').value) $('editorFen').value='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     applyEditorFEN($('editorFen').value);
-    renderEditorPalette(); renderEditorCastling();
+    renderEditorPalette(); renderEditorCastling(); enableEditorDrag();
     applyEditorFEN($('editorFen').value);
     const b=$('editorCloseBtn'); if(b) b.focus();
   }
@@ -3784,11 +3847,35 @@
   });
   on('leaveRoomBtn', 'click',returnToMenu);
   on('resignBtn', 'click',async()=>{
+    if(mode==='ai'){
+      if(!gameId||!state||state.status!=='playing'){ toast('Aktif oyun yok'); return; }
+      if(!confirm('Bu oyunu terk etmek istiyor musunuz?')) return;
+      freezeClocks();
+      try{
+        const d=await api('/api/game/'+encodeURIComponent(gameId)+'/resign',{});
+        if(d&&d.ok&&d.state){ applyState(d.state); return; }
+        toast((d&&d.error)||'Oyun terk edilemedi');
+      }catch(e){ toast('Oyun terk edilemedi'); }
+      return;
+    }
+    if(mode!=='online') return;
     if(!confirm('Bu oyundan çekilmek istiyor musunuz?')) return;
     freezeClocks();
     await roomAction('resign');
   });
-  on('drawBtn', 'click',()=>roomAction('offerDraw'));
+  on('drawBtn', 'click',async()=>{
+    if(mode==='ai'){
+      if(!gameId||!state||state.status!=='playing'){ toast('Aktif oyun yok'); return; }
+      try{
+        const d=await api('/api/game/'+encodeURIComponent(gameId)+'/draw',{});
+        if(d&&d.ok&&d.accepted&&d.state){ applyState(d.state); toast('Yapay zekâ beraberliği kabul etti'); return; }
+        if(d&&d.ok){ toast(d.messageTr||'Yapay zekâ beraberliği kabul etmedi'); return; }
+        toast((d&&d.error)||'Beraberlik teklifi gönderilemedi');
+      }catch(e){ toast('Beraberlik teklifi gönderilemedi'); }
+      return;
+    }
+    if(mode==='online') roomAction('offerDraw');
+  });
   on('acceptDrawBtn', 'click',()=>{ closeModalEl(drawModal); freezeClocks(); roomAction('acceptDraw'); });
   on('declineDrawBtn', 'click',()=>{ closeModalEl(drawModal); roomAction('declineDraw'); });
 
@@ -4231,6 +4318,7 @@
     })();
   }
   function initEditorPage(){
+    enableEditorDrag();
     if($('editorModal')) openEditor();
     on('customPuzzleSaveBtn','click',async()=>{
       const status=$('customPuzzleStatus');
@@ -4276,6 +4364,7 @@
     $: $, api: api, toast: toast, on: on, PAGE: PAGE, APP: APP, CONFIG: CONFIG,
     parseFENBoard: parseFENBoard, makePieceEl: makePieceEl,
     applyEvalBar: applyEvalBar, evalLabel: evalLabel, formatSanTR: formatSanTR,
+    classificationLabelTr: classificationLabelTr,
     dbGet: dbGet, dbSet: dbSet, dbDelete: dbDelete, openThemeDB: openThemeDB,
     idbDone: idbDone, dbFallback: dbFallback,
     safeStorageGet: safeStorageGet, safeStorageSet: safeStorageSet,

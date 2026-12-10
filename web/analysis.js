@@ -278,8 +278,8 @@
   }
   function mistakeBadge(classification){
     const badge=document.createElement('span');
-    badge.className='move-badge '+({'Blunder':'blunder','Mistake':'mistake','Inaccuracy':'inaccuracy','??':'blunder','?':'mistake','?!':'inaccuracy'}[classification]||'inaccuracy');
-    badge.textContent=classification||'';
+    badge.className='move-badge '+({'Blunder':'blunder','Mistake':'mistake','Inaccuracy':'inaccuracy','??':'blunder','?':'mistake','?!':'inaccuracy','Blunder ??':'blunder','Mistake ?':'mistake','Inaccuracy ?!':'inaccuracy'}[classification]||'inaccuracy');
+    badge.textContent=(GS.classificationLabelTr?GS.classificationLabelTr(classification||''):classification)||'';
     return badge;
   }
   function replayMistake(m){
@@ -406,7 +406,7 @@
   }
   function updateAnalysisEval(cp,mate){
     const label=evalLabel(cp,mate);
-    const te=$('analysisEvalText'); if(te){ te.textContent=label; te.title=label+' (White perspective)'; }
+    const te=$('analysisEvalText'); if(te){ te.textContent=label; te.title=label+' (beyaz perspektifi)'; }
     applyEvalBar($('analysisEvalFill'),cp,mate,analysisOrientation!=='b');
   }
   function scheduleAnalysis(){
@@ -931,9 +931,11 @@
   let analysisDrag=null, analysisSuppressClick=false;
   function cancelAnalysisDrag(){
     const drag=analysisDrag; analysisDrag=null;
-    if(analysisBoard) analysisBoard.style.touchAction='';
+    if(analysisBoard){ analysisBoard.style.touchAction=''; analysisBoard.classList.remove('dragging'); }
     if(drag&&drag.ghost) drag.ghost.remove();
-    analysisSelected=null; renderLiveBoard();
+    // A tap loses its implicit pointer capture after pointerup; only a real
+    // drag may clear the tap-to-select selection.
+    if(drag&&drag.moved){ analysisSelected=null; renderLiveBoard(); }
   }
   const analysisBoard=$('analysisBoard');
   if(analysisBoard){
@@ -964,6 +966,7 @@
       if(!analysisDrag.moved&&Math.hypot(dx,dy)<6) return;
       if(!analysisDrag.moved){
         analysisDrag.moved=true;
+        analysisBoard.classList.add('dragging');
         try{ analysisBoard.setPointerCapture(e.pointerId); }catch(err){}
         const snap=analysisSnap();
         const ghost=document.createElement('div'); ghost.className='drag-ghost';
@@ -975,7 +978,7 @@
     });
     analysisBoard.addEventListener('pointerup',async e=>{
       if(!analysisDrag||e.pointerId!==analysisDrag.id) return;
-      const drag=analysisDrag; analysisDrag=null; analysisBoard.style.touchAction='';
+      const drag=analysisDrag; analysisDrag=null; analysisBoard.style.touchAction=''; analysisBoard.classList.remove('dragging');
       try{ analysisBoard.releasePointerCapture(drag.id); }catch(err){}
       if(drag.ghost) drag.ghost.remove();
       if(!drag.moved) return;

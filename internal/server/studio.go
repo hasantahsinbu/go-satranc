@@ -108,7 +108,7 @@ func handleAnalysisSave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	owner := analysisOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Tree) == "" {
@@ -148,7 +148,7 @@ func handleAnalysisSave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 func handleAnalysisList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := analysisOwner(r, mgr, "")
 	if owner == "" {
-		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {
@@ -183,7 +183,7 @@ func handleAnalysisDelete(w http.ResponseWriter, r *http.Request, mgr *Manager) 
 	}
 	owner := analysisOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, analysisSaveResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	rec, found, _ := mgr.Store().GetAnalysis(req.ID)

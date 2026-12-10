@@ -21,6 +21,28 @@ func EvaluatePosition(p *chess.Position) Evaluation {
 	return Evaluation{Centipawns: cp}
 }
 
+// SmoothCentipawns deterministically blends a fresh White-perspective
+// score toward the previously displayed one. A searched (deep) score gets
+// more weight than a static one and a single transition can move the
+// displayed value by at most 600cp, so the live bar never swings wildly or
+// flips sign on one noisy ply. Mate scores bypass smoothing entirely.
+func SmoothCentipawns(previous, current int, deep bool) int {
+	weight := 0.35
+	if deep {
+		weight = 0.65
+	}
+	moved := int(float64(current-previous)*weight + 0.5)
+	if current < previous {
+		moved = int(float64(current-previous)*weight - 0.5)
+	}
+	if moved > 600 {
+		moved = 600
+	} else if moved < -600 {
+		moved = -600
+	}
+	return previous + moved
+}
+
 // FromScore converts a negamax root score (from the side-to-move's point of
 // view) into a White-perspective Evaluation, including mate-in-N detection.
 func FromScore(score int, stm chess.Color) Evaluation {

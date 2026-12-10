@@ -58,28 +58,35 @@ type Game struct {
 	deepEvalHash    uint64
 	deepEvalDepth   int
 	deepBestMove    chess.Move
-	evalGen         uint64
-	evalPending     bool
-	evalCancel      context.CancelFunc
-	berserkWhite    bool
-	berserkBlack    bool
-	berserkBonusW   int
-	berserkBonusB   int
-	tournamentID    string
-	bestOf          int
-	seriesWhite     int
-	seriesBlack     int
-	seriesDraws     int
-	seriesGame      int
-	store           storage.Store
-	createdAt       time.Time
-	ownerID         string
-	whiteID         string
-	blackID         string
-	moveTimes       []int64
-	tabBlurs        int
-	hiddenMs        int64
-	focusReturns    int
+	// Displayed (smoothed) evaluation for the live bar. It is recomputed at
+	// most once per position hash (and once per deeper result for that
+	// hash), so repeated polls of the same state are perfectly stable.
+	smoothEval    ai.Evaluation
+	smoothHash    uint64
+	smoothDepth   int
+	smoothReady   bool
+	evalGen       uint64
+	evalPending   bool
+	evalCancel    context.CancelFunc
+	berserkWhite  bool
+	berserkBlack  bool
+	berserkBonusW int
+	berserkBonusB int
+	tournamentID  string
+	bestOf        int
+	seriesWhite   int
+	seriesBlack   int
+	seriesDraws   int
+	seriesGame    int
+	store         storage.Store
+	createdAt     time.Time
+	ownerID       string
+	whiteID       string
+	blackID       string
+	moveTimes     []int64
+	tabBlurs      int
+	hiddenMs      int64
+	focusReturns  int
 }
 
 type gameSnapshot struct {
@@ -342,6 +349,10 @@ func (g *Game) reset(s Settings) {
 	g.deepEval = ai.Evaluation{}
 	g.deepEvalHash = 0
 	g.deepEvalDepth = 0
+	g.smoothEval = ai.Evaluation{}
+	g.smoothHash = 0
+	g.smoothDepth = 0
+	g.smoothReady = false
 	ng := newGame(g.ID, s)
 	g.Settings = ng.Settings
 	g.pos = ng.pos
@@ -514,6 +525,104 @@ func (g *Game) ClaimDrawForColor(reason string, color chess.Color) bool {
 		return false
 	}
 	return g.claimDrawLocked(reason)
+}
+
+// smoothEvaluationLocked blends repeated raw evaluations of successive
+// positions into the stable value shown on the live bar. The caller must
+// hold g.mu. Mate scores are shown immediately and never blended.
+func (g *Game) smoothEvaluationLocked(raw ai.Evaluation, depth int) ai.Evaluation {
+	hash := g.pos.Hash
+	if !g.smoothReady {
+		g.smoothEval, g.smoothHash, g.smoothDepth, g.smoothReady = raw, hash, depth, true
+		return g.smoothEval
+	}
+	if hash != g.smoothHash {
+		if raw.Mate != 0 || g.smoothEval.Mate != 0 {
+			g.smoothEval, g.smoothHash, g.smoothDepth = raw, hash, depth
+			return g.smoothEval
+		}
+		g.smoothEval = ai.Evaluation{Centipawns: ai.SmoothCentipawns(g.smoothEval.Centipawns, raw.Centipawns, depth > 0)}
+		g.smoothHash, g.smoothDepth = hash, depth
+		return g.smoothEval
+	}
+	if depth > g.smoothDepth && depth > 0 {
+		if raw.Mate != 0 || g.smoothEval.Mate != 0 {
+			g.smoothEval, g.smoothDepth = raw, depth
+			return g.smoothEval
+		}
+		g.smoothEval = ai.Evaluation{Centipawns: ai.SmoothCentipawns(g.smoothEval.Centipawns, raw.Centipawns, true)}
+		g.smoothDepth = depth
+	}
+	return g.smoothEval
+}
+
+func (g *Game) cancelEnginesLocked() {
+	if g.aiCancel != nil {
+		g.aiCancel()
+		g.aiCancel = nil
+	}
+	if g.evalCancel != nil {
+		g.evalCancel()
+		g.evalCancel = nil
+	}
+	g.evalPending = false
+	g.gen++
+}
+
+// ResignByPlayer ends a single-player game as a resignation by the human.
+func (g *Game) ResignByPlayer() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.result.Over || g.multiplayer {
+		return false
+	}
+	g.finish(chess.Win(g.playerColor.Opponent(), "resignation"))
+	if g.result.Reason != "resignation" {
+		return false // a flag fall during freezing took precedence
+	}
+	g.cancelEnginesLocked()
+	g.persistTransitionLocked()
+	return true
+}
+
+// OfferDrawToAI deterministically evaluates a draw offer against the bot:
+// the bot accepts exactly when the current White-perspective evaluation,
+// from its own side, is at most +100cp (it is not clearly winning). No
+// randomness or wall-clock search is involved, so the same position always
+// gets the same answer. ok=false means the offer itself was not possible
+// (game over or multiplayer).
+func (g *Game) OfferDrawToAI() (accepted, ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.result.Over || g.multiplayer {
+		return false, false
+	}
+	ev := ai.EvaluatePosition(&g.pos)
+	if g.deepEvalHash == g.pos.Hash {
+		ev = g.deepEval
+	}
+	aiColor := g.playerColor.Opponent()
+	aiCp := ev.Centipawns
+	if ev.Mate != 0 {
+		aiMates := (ev.Mate > 0) == (aiColor == chess.White)
+		if aiMates {
+			aiCp = 100000
+		} else {
+			aiCp = -100000
+		}
+	} else if aiColor == chess.Black {
+		aiCp = -ev.Centipawns
+	}
+	if aiCp > 100 {
+		return false, true
+	}
+	g.finish(chess.Draw("draw agreed"))
+	if g.result.Reason != "draw agreed" {
+		return false, true
+	}
+	g.cancelEnginesLocked()
+	g.persistTransitionLocked()
+	return true, true
 }
 
 func (g *Game) claimDrawLocked(reason string) bool {
@@ -816,9 +925,10 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 		ev = g.deepEval
 		depth = g.deepEvalDepth
 	}
+	shown := g.smoothEvaluationLocked(ev, depth)
 	st.Evaluation = EvaluationJSON{
-		Centipawns: ev.Centipawns,
-		Mate:       ev.Mate,
+		Centipawns: shown.Centipawns,
+		Mate:       shown.Mate,
 		Depth:      depth,
 		Pending:    g.evalPending,
 	}

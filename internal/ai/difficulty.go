@@ -104,9 +104,11 @@ func GetLevelProfile(name string) (Profile, bool) {
 	if n, err := strconv.Atoi(key); err == nil {
 		return LevelFromNumber(n)
 	}
-	if strings.HasPrefix(key, "level") {
-		if n, err := strconv.Atoi(strings.TrimPrefix(key, "level")); err == nil {
-			return LevelFromNumber(n)
+	for _, prefix := range []string{"level", "seviye"} {
+		if strings.HasPrefix(key, prefix) {
+			if n, err := strconv.Atoi(strings.TrimPrefix(key, prefix)); err == nil {
+				return LevelFromNumber(n)
+			}
 		}
 	}
 	return Profile{}, false
@@ -267,43 +269,43 @@ func levelDefaults(p Profile) Profile {
 // in docs/MISSION4_REPORT.md; they are not advertised Elo guarantees.
 var Levels = [10]Profile{
 	levelDefaults(Profile{
-		Name: "Level 1", TargetElo: 450, MaxDepth: 1, TimeBudget: 30 * time.Millisecond,
+		Name: "Seviye 1", TargetElo: 450, MaxDepth: 1, TimeBudget: 30 * time.Millisecond,
 		BookPlies: -1, NoiseCP: 220, RandomLegalRate: 0.45, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 2", TargetElo: 650, MaxDepth: 2, TimeBudget: 50 * time.Millisecond,
+		Name: "Seviye 2", TargetElo: 650, MaxDepth: 2, TimeBudget: 50 * time.Millisecond,
 		BookPlies: 2, NoiseCP: 160, RandomLegalRate: 0.30, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 3", TargetElo: 850, MaxDepth: 2, TimeBudget: 80 * time.Millisecond,
+		Name: "Seviye 3", TargetElo: 850, MaxDepth: 2, TimeBudget: 80 * time.Millisecond,
 		BookPlies: 4, NoiseCP: 120, SampleRate: 0.18, SelectionMode: SelectTop3,
 		ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 4", TargetElo: 1050, MaxDepth: 3, TimeBudget: 120 * time.Millisecond,
+		Name: "Seviye 4", TargetElo: 1050, MaxDepth: 3, TimeBudget: 120 * time.Millisecond,
 		BookPlies: 6, NoiseCP: 85, SampleRate: 0.12, SelectionMode: SelectSoftmax3,
 		UseKillers: true, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 5", TargetElo: 1250, MaxDepth: 3, TimeBudget: 180 * time.Millisecond,
+		Name: "Seviye 5", TargetElo: 1250, MaxDepth: 3, TimeBudget: 180 * time.Millisecond,
 		BookPlies: 8, NoiseCP: 55, SampleRate: 0.08, SelectionMode: SelectSoftmax2,
 		UseKillers: true, UseQuiescence: true, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 6", TargetElo: 1450, MaxDepth: 4, TimeBudget: 260 * time.Millisecond,
+		Name: "Seviye 6", TargetElo: 1450, MaxDepth: 4, TimeBudget: 260 * time.Millisecond,
 		BookPlies: 10, NoiseCP: 35, SelectionMode: SelectBounded, AccuracyCap: 90,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 3, MaxCheckPlies: 4,
 		ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 7", TargetElo: 1650, MaxDepth: 5, TimeBudget: 400 * time.Millisecond,
+		Name: "Seviye 7", TargetElo: 1650, MaxDepth: 5, TimeBudget: 400 * time.Millisecond,
 		BookPlies: 12, NoiseCP: 20, SelectionMode: SelectBounded, AccuracyCap: 50,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 3, MaxCheckPlies: 4,
 		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
 		UseHistory: true, LMRMinMove: 4, LMRMinDepth: 3, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 8", TargetElo: 1850, MaxDepth: 6, TimeBudget: 650 * time.Millisecond,
+		Name: "Seviye 8", TargetElo: 1850, MaxDepth: 6, TimeBudget: 650 * time.Millisecond,
 		BookPlies: 14, NoiseCP: 10, SelectionMode: SelectBounded, AccuracyCap: 25,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 4, MaxCheckPlies: 5,
 		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
@@ -312,7 +314,7 @@ var Levels = [10]Profile{
 		LMRReduction1: 1, LMRReduction2: 2, ExactRootScores: true,
 	}),
 	levelDefaults(Profile{
-		Name: "Level 9", TargetElo: 2100, MaxDepth: 8, TimeBudget: 1000 * time.Millisecond,
+		Name: "Seviye 9", TargetElo: 2100, MaxDepth: 8, TimeBudget: 1000 * time.Millisecond,
 		BookPlies: 16, NoiseCP: 3, SelectionMode: SelectBest,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 4, MaxCheckPlies: 6,
 		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
@@ -322,7 +324,7 @@ var Levels = [10]Profile{
 		Weights: EvalWeights{TempoBonus: 8, CheckPenalty: 20},
 	}),
 	levelDefaults(Profile{
-		Name: "Level 10", TargetElo: 0, MaxDepth: 12, TimeBudget: 1600 * time.Millisecond,
+		Name: "Seviye 10", TargetElo: 0, MaxDepth: 12, TimeBudget: 1600 * time.Millisecond,
 		BookPlies: 18, NoiseCP: 0, SelectionMode: SelectBest,
 		UseKillers: true, UseQuiescence: true, QuiescenceDepth: 4, MaxCheckPlies: 6,
 		UseNullMove: true, NullReduction: 3, UseDeltaPruning: true, UseSEEPruning: true,
@@ -350,6 +352,7 @@ func init() {
 		n := strconv.Itoa(i + 1)
 		Profiles[n] = p
 		Profiles["level"+n] = p
+		Profiles["seviye"+n] = p
 	}
 }
 

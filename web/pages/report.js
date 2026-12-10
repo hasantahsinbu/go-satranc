@@ -41,7 +41,7 @@
     if(!list.length){const p=document.createElement('p');p.className='muted';p.textContent='Kritik an işaretlenmedi.';moments.appendChild(p);}
     list.forEach(note=>{
       const card=document.createElement('article'); card.className='report-moment';
-      const h=document.createElement('h3'); h.textContent=(note.ply||'')+'. hamle · '+(note.san||'')+' · '+(note.classification||'');
+      const h=document.createElement('h3'); h.textContent=(note.ply||'')+'. hamle · '+(note.san||'')+' · '+((window.GS&&GS.classificationLabelTr)?GS.classificationLabelTr(note.classification||''):(note.classification||''));
       card.appendChild(h);
       if(note.fen) card.appendChild(boardEl(note.fen));
       const p=document.createElement('p'); p.textContent=note.text||''; card.appendChild(p);

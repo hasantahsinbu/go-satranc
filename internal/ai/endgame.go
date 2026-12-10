@@ -40,15 +40,15 @@ func makeEndgameDrill(id, variant, theme, fen, goal, hint string, rating int, so
 
 var EndgameDrills = []EndgameDrill{
 	makeEndgameDrill("std-mate", "standard", "backRankMate",
-		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "mate", "Ra8 delivers back-rank mate", 800, "a1a8"),
+		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "mate", "Ka8 arka sıra matı verir", 800, "a1a8"),
 	makeEndgameDrill("std-promo", "standard", "promotion",
-		"4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "promote", "Promote the passed pawn to a queen", 700, "a7a8q"),
+		"4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "promote", "Geçer piyonu vezire terfi ettirin", 700, "a7a8q"),
 	makeEndgameDrill("koth-center", "koth", "kingMarch",
-		"4k3/8/8/8/8/3K4/8/8 w - - 0 1 +koth", "reachCenter", "Walk the king onto a centre square", 600, "d3d4"),
+		"4k3/8/8/8/8/3K4/8/8 w - - 0 1 +koth", "reachCenter", "Şahı merkez kareye yürütün", 600, "d3d4"),
 	makeEndgameDrill("atomic-explode", "atomic", "explosion",
-		"k7/1p6/3N4/8/8/8/8/4K3 w - - 0 1 +atomic", "explode", "Capture beside the enemy king", 900, "d6b7"),
+		"k7/1p6/3N4/8/8/8/8/4K3 w - - 0 1 +atomic", "explode", "Rakip şahın yanında patlatın", 900, "d6b7"),
 	makeEndgameDrill("three-check", "threecheck", "thirdCheck",
-		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 2 +2+0", "thirdCheck", "Deliver the third check", 850, "a1a8"),
+		"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 2 +2+0", "thirdCheck", "Üçüncü şahı verin", 850, "a1a8"),
 }
 
 func EndgameDrillByID(id string) (EndgameDrill, bool) {

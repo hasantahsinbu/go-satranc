@@ -77,7 +77,7 @@ func abortedGameRecord(rec storage.GameRecord) bool {
 func handleProgress(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner, ok := exportIdentity(r, mgr)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, ProgressResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, ProgressResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {

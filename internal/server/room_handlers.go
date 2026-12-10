@@ -47,7 +47,7 @@ func handleAblyToken(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	role, clientID := "player", ""
 	if spectatorID != "" {
 		if AuthenticatedUserID(mgr, r, r.URL.Query().Get("sessionToken")) == "" {
-			writeJSON(w, http.StatusUnauthorized, APIError{Error: "authentication required to spectate"})
+			writeJSON(w, http.StatusUnauthorized, APIError{Error: "İzlemek için giriş yapılmalı"})
 			return
 		}
 		room.mu.Lock()
@@ -120,7 +120,7 @@ func requireSSEViewer(w http.ResponseWriter, r *http.Request, mgr *Manager, room
 			return false
 		}
 		if AuthenticatedUserID(mgr, r, r.URL.Query().Get("sessionToken")) == "" {
-			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "authentication required to spectate"})
+			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "İzlemek için giriş yapılmalı"})
 			return false
 		}
 	}
@@ -131,7 +131,7 @@ func requireSSEViewer(w http.ResponseWriter, r *http.Request, mgr *Manager, room
 		return true
 	}
 	if spectatorID != "" || viewerID == "" || requireRoomCredential(mgr, roomID, viewerID, r.URL.Query().Get("sessionToken")) != nil {
-		writeJSON(w, http.StatusForbidden, RoomResponse{Error: "private room: authentication required"})
+		writeJSON(w, http.StatusForbidden, RoomResponse{Error: "Özel oda: giriş yapılmalı"})
 		return false
 	}
 	return true
@@ -341,7 +341,7 @@ func handleRoomState(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	room.mu.Unlock()
 	if !public {
 		if err := requireRoomCredential(mgr, roomID, credential, r.URL.Query().Get("sessionToken")); err != nil {
-			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "private room: authentication required"})
+			writeJSON(w, http.StatusForbidden, RoomResponse{Error: "Özel oda: giriş yapılmalı"})
 			return
 		}
 	}

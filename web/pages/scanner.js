@@ -19,11 +19,19 @@
     const ep=($('scannerEp').value||'-').trim()||'-';
     return parts.join('/')+' '+side+' '+castling+' '+ep+' 0 1';
   }
+  function placeSquare(r,f){
+    const value=($('scannerPicker').value||'');
+    if(state.rows[r]&&state.rows[r][f]===value) return;
+    state.rows[r][f]=value;
+    $('scannerFen').value=toFEN();
+    renderGrid();
+  }
   function renderGrid(){
     const host=$('scannerGrid'); if(!host)return; host.textContent='';
     for(let r=7;r>=0;r--) for(let f=0;f<8;f++){
       const ch=state.rows[r][f]||'';
       const b=document.createElement('button'); b.type='button';
+      b.dataset.sq=String.fromCharCode(97+f)+(r+1);
       b.className='scanner-square '+(((f+r)&1)?'dark':'light');
       const c=state.conf[r]&&state.conf[r][f]?' '+((state.conf[r][f]<0.5)?'low':'ok'):'';
       if(c) b.className+=c;
@@ -42,7 +50,7 @@
         else return;
         e.preventDefault(); if(kids[next]) kids[next].focus();
       });
-      b.addEventListener('click',()=>{ state.rows[r][f]=$('scannerPicker').value||''; $('scannerFen').value=toFEN(); renderGrid(); });
+      b.addEventListener('click',()=>placeSquare(r,f));
       host.appendChild(b);
     }
   }
@@ -60,7 +68,7 @@
     const form=new FormData(); form.append('image',data,'board.png');
     setStatus('Görsel çözümleniyor…');
     fetch('/api/scanner/classify',{method:'POST',body:form,credentials:'same-origin'}).then(r=>r.json()).then(res=>{
-      if(!res||!res.ok){ setStatus((res&&res.error)||'Görsel çözümlenemedi.',true); return; }
+      if(!res||!res.ok){ const errText=res&&res.error==='unsupported or corrupt image'?'Desteklenmeyen veya bozuk görsel.':((res&&res.error)||'Görsel çözümlenemedi.'); setStatus(errText,true); return; }
       state.rows=emptyRows(); state.conf=emptyRows();
       (res.squares||[]).forEach(sq=>{ const file=sq.square.charCodeAt(0)-97, rank=parseInt(sq.square.slice(1),10)-1;
         if(file>=0&&file<8&&rank>=0&&rank<8){ state.rows[rank][file]=sq.piece||''; state.conf[rank][file]=sq.confidence||0; } });
@@ -72,6 +80,22 @@
   }
   function init(){
     state.rows=emptyRows(); state.conf=emptyRows(); renderGrid();
+    const gridHost=$('scannerGrid');
+    if(gridHost&&window.GSBoard&&window.GSBoard.enableDragDrop){
+      const cellOf=sq=>({f:sq.charCodeAt(0)-97,r:parseInt(sq.slice(1),10)-1});
+      const ghostSpan=text=>{ const span=document.createElement('span'); span.textContent=text||'×'; span.style.cssText='font-size:34px;line-height:52px;text-align:center;display:block'; return span; };
+      window.GSBoard.enableDragDrop(gridHost,{
+        canDrag:()=>true,
+        makeGhost:sq=>{
+          const picker=$('scannerPicker').value||'';
+          if(picker) return ghostSpan(glyphs[picker]||picker);
+          const p=cellOf(sq); const ch=state.rows[p.r]&&state.rows[p.r][p.f];
+          return ghostSpan(ch?glyphs[ch]||ch:'');
+        },
+        onDragMove:sq=>{ const p=cellOf(sq); if(p.f>=0&&p.f<8&&p.r>=0&&p.r<8) placeSquare(p.r,p.f); },
+        onDrop:sq=>{ const p=cellOf(sq); if(p.f>=0&&p.f<8&&p.r>=0&&p.r<8) placeSquare(p.r,p.f); }
+      });
+    }
     $('scannerFile').addEventListener('change',()=>{
       const f=$('scannerFile').files&&$('scannerFile').files[0]; if(!f)return;
       revokePreview(); state.file=f; const url=URL.createObjectURL(f); state.objectURL=url; const img=$('scannerPreview');

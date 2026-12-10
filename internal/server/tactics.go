@@ -52,16 +52,59 @@ type TacticsResponse struct {
 }
 
 // verifiedPuzzles returns only puzzle-bank entries that passed engine
-// verification, so theme filters never expose a fabricated solution.
+// verification, so theme filters never expose a fabricated solution. The
+// list is interleaved round-robin across motifs (forks, pins, skewers,
+// discovered attacks, mate nets first) so the opening puzzles a player
+// sees are never a long run of the same back-rank pattern.
 func verifiedPuzzles() []ai.Puzzle {
-	out := make([]ai.Puzzle, 0, len(ai.Puzzles))
+	byMotif := map[string][]ai.Puzzle{}
 	for _, p := range ai.Puzzles {
 		if verified, ok := ai.PuzzleByID(p.ID); ok && verified.ID == p.ID {
-			out = append(out, p)
+			key := p.Motif
+			if key == "" {
+				key = p.Theme
+			}
+			byMotif[key] = append(byMotif[key], p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	for key := range byMotif {
+		group := byMotif[key]
+		sort.Slice(group, func(i, j int) bool { return group[i].ID < group[j].ID })
+		byMotif[key] = group
+	}
+	priority := []string{
+		ai.MotifFork, ai.MotifPin, ai.MotifSkewer, ai.MotifDiscoveredCheck,
+		ai.MotifDiscoveredAttack, ai.MotifMateInN, ai.MotifSmotheredMate,
+		ai.MotifSacrificialMate, ai.MotifBackRank, ai.MotifCorridorMate, ai.MotifTactic,
+	}
+	seen := map[string]bool{}
+	for _, key := range priority {
+		seen[key] = true
+	}
+	var extras []string
+	for key := range byMotif {
+		if !seen[key] {
+			extras = append(extras, key)
+		}
+	}
+	sort.Strings(extras)
+	order := append(append([]string{}, priority...), extras...)
+	out := make([]ai.Puzzle, 0)
+	for {
+		added := false
+		for _, key := range order {
+			group := byMotif[key]
+			if len(group) == 0 {
+				continue
+			}
+			out = append(out, group[0])
+			byMotif[key] = group[1:]
+			added = true
+		}
+		if !added {
+			return out
+		}
+	}
 }
 
 // applyPuzzleResult is a pure rating/streak transition. A puzzle already in

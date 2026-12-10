@@ -14,13 +14,22 @@
       <h1 style="margin:0">Hesap</h1>
       <div id="accountStatus" class="muted" aria-live="polite">Misafir olarak oynuyorsunuz</div>
       <div id="accountGuestControls">
-        <label>Kullanıcı adı<input id="accountUsername" type="text" maxlength="32" autocomplete="username"></label>
+        <label>Kullanıcı adı<input id="accountUsername" type="text" maxlength="32" autocomplete="username" aria-describedby="accountRequirements"></label>
         <label>E-posta (isteğe bağlı)<input id="accountEmail" type="email" maxlength="120" autocomplete="email"></label>
-        <label>Şifre<input id="accountPassword" type="password" maxlength="200" autocomplete="new-password" aria-describedby="accountStatus"></label>
+        <label>Şifre<input id="accountPassword" type="password" maxlength="200" autocomplete="new-password" aria-describedby="accountRequirements"></label>
+        <p id="accountRequirements" class="muted">Kullanıcı adı: 3-32 karakter; küçük harf, rakam ve <b>._-</b> işaretleri içerebilir, harf veya rakamla başlamalıdır. Şifre: en az 8 karakter (en fazla 200).</p>
         <div class="row" style="margin-top:8px">
           <button id="accountRegisterBtn" class="small">Kayıt Ol</button>
           <button id="accountLoginBtn" class="secondary small">Giriş Yap</button>
         </div>
+        <p class="muted" style="margin-top:12px">veya dış hesapla giriş yapın / hesabınızı bağlayın:</p>
+        <div class="row oauth-row" style="flex-wrap:wrap">
+          <button id="oauthGoogleBtn" type="button" class="secondary small" data-oauth-provider="google" disabled>Google ile giriş</button>
+          <button id="oauthGithubBtn" type="button" class="secondary small" data-oauth-provider="github" disabled>GitHub ile giriş</button>
+          <button id="oauthLichessBtn" type="button" class="secondary small" data-oauth-provider="lichess" disabled>Lichess ile giriş</button>
+          <button id="oauthChesscomBtn" type="button" class="secondary small" data-oauth-provider="chesscom" disabled>Chess.com ile giriş</button>
+        </div>
+        <div id="oauthStatus" class="muted" role="status" aria-live="polite">Dış girişler bu sunucuda yapılandırılmadı.</div>
       </div>
       <div id="accountSignedInControls" hidden style="margin-top:8px">
         <button id="accountLogoutBtn" type="button" class="secondary small">Çıkış Yap</button>

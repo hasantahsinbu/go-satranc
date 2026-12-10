@@ -164,7 +164,7 @@ func generatedPuzzleDTO(rec storage.CustomPuzzle) (GeneratedPuzzleDTO, bool) {
 func handleGeneratedPuzzles(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := generatedPuzzleOwner(r, mgr, r.URL.Query().Get("sessionToken"))
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, GeneratedPuzzlesResponse{Error: "authentication required", Puzzles: []GeneratedPuzzleDTO{}})
+		writeJSON(w, http.StatusForbidden, GeneratedPuzzlesResponse{Error: "Bu işlem için giriş yapılmalı", Puzzles: []GeneratedPuzzleDTO{}})
 		return
 	}
 	puzzles := []GeneratedPuzzleDTO{}
@@ -219,7 +219,7 @@ func handleGeneratedPuzzleDelete(w http.ResponseWriter, r *http.Request, mgr *Ma
 	}
 	owner := generatedPuzzleOwner(r, mgr, token)
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, GeneratedPuzzlesResponse{Error: "authentication required", Puzzles: []GeneratedPuzzleDTO{}})
+		writeJSON(w, http.StatusForbidden, GeneratedPuzzlesResponse{Error: "Bu işlem için giriş yapılmalı", Puzzles: []GeneratedPuzzleDTO{}})
 		return
 	}
 	if id == "" {

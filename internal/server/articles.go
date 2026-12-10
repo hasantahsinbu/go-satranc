@@ -118,7 +118,7 @@ func handleArticleCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	owner := articleOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, articleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, articleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	blocks, err := SanitizeArticleBlocks(req.Blocks)
@@ -154,10 +154,92 @@ func handleArticleCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	writeJSON(w, http.StatusOK, articleResponse{OK: true, Article: &record})
 }
 
+// starterArticles are built-in Turkish chess guides shipped with the
+// server so the article list is useful on the very first visit, before any
+// user has published. They are read-only (owner "go-satranc") and are
+// merged into list/get responses only when no stored article reuses their
+// id.
+func starterArticles() []storage.Article {
+	created := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
+	para := func(text string) storage.ContentBlock { return storage.ContentBlock{Type: "paragraph", Text: text} }
+	head := func(text string) storage.ContentBlock { return storage.ContentBlock{Type: "heading", Text: text} }
+	return []storage.Article{
+		{
+			ID: "baslangic-acilis-ilkeleri", OwnerID: "go-satranc",
+			Title:    "Satrançta Açılış İlkeleri: İlk Hamlelerde Üç Kural",
+			Summary:  "Merkezi kontrol edin, taşlarınızı geliştirin ve şahınızı güvende tutun. İlk beş hamlede oyunu kazandıran alışkanlıklar.",
+			Category: "Açılış", Tags: []string{"başlangıç", "açılış"},
+			Blocks: []storage.ContentBlock{
+				head("Neden ilk hamleler önemlidir?"),
+				para("Açılış, oyunun geri kalanının sahnesidir. Ezbere uzun varyantlar öğrenmek yerine üç basit ilkeyi uygulamak, her pozisyonda size yol gösterir: merkez karelerini (d4, e4, d5, e5) piyonlarla tutun, at ve fillerinizi geliştirin ve şahınızı rok ile köşeye hazırlayın."),
+				head("1. Merkezi piyonlarla tutun"),
+				para("1.e4 veya 1.d4 gibi merkezden açılan hamleler hem alan kazandırır hem de fil ve vezirinizin yollarını açar. Piyonu iki kare sürmek temposu kaybetmeden gelişim sağlar."),
+				head("2. Taşları geliştirin, erken vezir çıkarmayın"),
+				para("Atları önce merkeze yakın karelere (f3, c3, f6, c6) geliştirin. Veziri erken çıkarmak rakibin tempolu ataklarına davetiye çıkarır; vezir genellikle gelişim tamamlandıktan sonra en güçlüdür."),
+				para("3. Erken rok atın. Şahınızı merkezde bırakmak, özellikle açık hatlarda karşı taktiklere açık kapı bırakır. Rok, aynı zamanda kalenizi köşeden merkeze getirir."),
+				{Type: "fen", FEN: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", Caption: "1.e4: merkez piyonu, gelişim yolları açık."},
+				head("Özet"),
+				para("Merkez, gelişim, güvenlik. Bu üç ilkeyi ilk beş hamlenizde uyguladığınızda açılışınız, uzun ezberlerden daha dayanıklı olacaktır."),
+			},
+			Status: "published", CreatedAt: created, UpdatedAt: created,
+		},
+		{
+			ID: "baslangic-taktik-catala-acmaz", OwnerID: "go-satranc",
+			Title:    "Çatal ve Açmaz: En Temel İki Taktik Motif",
+			Summary:  "Bir taşla iki hedefe birden saldırmak (çatal) ve rakibin taşını şahına mıhlamak (açmaz): oyun kazandıran iki temel fikir.",
+			Category: "Taktik", Tags: []string{"taktik", "çatal", "açmaz"},
+			Blocks: []storage.ContentBlock{
+				head("Çatal nedir?"),
+				para("Çatal, bir taşın aynı anda iki (veya daha fazla) rakibe saldırmasıdır. En sık atlarla yapılır çünkü atın L biçimindeki hamlesi uzak hedeflere sıçrayabilir. Şaha çatal atıldığında kral kaçmak zorundadır; at dönerken ikinci hedefi de alır."),
+				{Type: "fen", FEN: "3q3k/8/3N4/8/8/8/8/6K1 w - - 0 1", Caption: "At d6'dan f7'ye: şah h8'de ve vezir d8'de aynı anda tehdit altında."},
+				head("Açmaz nedir?"),
+				para("Açmaz, bir taşın arkasındaki daha değerli bir taşın (genellikle şahın) korumasına kaldığı için kımıldayamadığı durumdur. Açmaz edilmiş taşa saldırmak güvenlidir: savunan taş, şahı tehlikeye atmamak için onu koruyamaz. Açmazdaki taşa bir kez daha saldırın, materyal kazanın."),
+				head("Nasıl çalışırsınız?"),
+				para("Her hamlenizden önce rakibin açık hatlarını ve zayıf karelerini tarayın. Atlarınızı çatal atabileceği merkez karelere yerleştirin, fillerinizle çaprazları açın ve açmaz edilmiş taşlara ikinci bir saldırgan yöneltin. Bulmacalar sayfasındaki çatal ve açmaz görevleri bu gözü eğitir."),
+			},
+			Status: "published", CreatedAt: created, UpdatedAt: created,
+		},
+		{
+			ID: "baslangic-oyun-sonu-kral", OwnerID: "go-satranc",
+			Title:    "Oyun Sonunda Kralı Aktifleştirin",
+			Summary:  "Oyun sonunda kral saklanmaz, savaşır: merkezileşen kral hem piyon terfisini korur hem de karşı piyonları toplar.",
+			Category: "Oyun Sonu", Tags: []string{"oyun sonu", "kral"},
+			Blocks: []storage.ContentBlock{
+				head("Kral neden oyunun sonunda güçlenir?"),
+				para("Tahtadaki taş sayısı azaldıkça mat tehdidi uzaklaşır ve kralın değeri artar. Orta oyunda dokunulmaz köşesinde duran kral, oyun sonunda en aktif savaşçılardan biridir: karşı piyonları kovalar, kendi piyonunu korur ve köşe sıkışmalarını çözer."),
+				head("Üç pratik kural"),
+				para("Birinci kural: kralınızı merkeze yürütün. İkinci kural: ilerleyen piyonunuzun yanında durun; piyonun önünde değil, yanındaki kareler güvenli ve etkilidir. Üçüncü kural: karşılaştırma yapın — rakibin kralı piyonunuzdan uzaksa terfi yarışı sizindir."),
+				{Type: "fen", FEN: "8/8/4k3/8/4P3/4K3/8/8 w - - 0 1", Caption: "Beyaz kral merkezde: hem kendi piyonunu koruyor hem rakibi uzaklaştırıyor."},
+				head("Unutmayın"),
+				para("Şah-piyon oyun sonlarında tempo her şeydir. Kralınızı erken merkeze getirmek, rakibin kralından önce kritik karelere varmanızı sağlar."),
+			},
+			Status: "published", CreatedAt: created, UpdatedAt: created,
+		},
+	}
+}
+
+func starterArticleByID(id string) (storage.Article, bool) {
+	for _, article := range starterArticles() {
+		if article.ID == id {
+			return article, true
+		}
+	}
+	return storage.Article{}, false
+}
+
 func handleArticleList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	all := []storage.Article{}
 	if mgr.Store() != nil {
 		all, _ = mgr.Store().ListArticles()
+	}
+	stored := map[string]bool{}
+	for _, article := range all {
+		stored[article.ID] = true
+	}
+	for _, starter := range starterArticles() {
+		if !stored[starter.ID] {
+			all = append(all, starter)
+		}
 	}
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
@@ -184,13 +266,19 @@ func handleArticleList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 func handleArticleGet(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if mgr.Store() == nil {
-		writeJSON(w, http.StatusServiceUnavailable, articleResponse{Error: "storage unavailable"})
-		return
+	var article storage.Article
+	found := false
+	if mgr.Store() != nil {
+		article, found, _ = mgr.Store().GetArticle(id)
 	}
-	article, found, _ := mgr.Store().GetArticle(id)
+	if !found {
+		if starter, ok := starterArticleByID(id); ok {
+			writeJSON(w, http.StatusOK, articleResponse{OK: true, Article: &starter})
+			return
+		}
+	}
 	if !found || (article.Status != "published" && articleOwner(r, mgr, "") != article.OwnerID) {
-		writeJSON(w, http.StatusNotFound, articleResponse{Error: "article not found"})
+		writeJSON(w, http.StatusNotFound, articleResponse{Error: "makale bulunamadı"})
 		return
 	}
 	writeJSON(w, http.StatusOK, articleResponse{OK: true, Article: &article})
@@ -204,7 +292,7 @@ func handleArticleUpdate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	owner := articleOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, articleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, articleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {
@@ -272,7 +360,7 @@ func handleArticleReact(w http.ResponseWriter, r *http.Request, mgr *Manager, ki
 	}
 	owner := articleOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, articleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, articleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {
@@ -367,7 +455,7 @@ func handleArticleModerate(w http.ResponseWriter, r *http.Request, mgr *Manager)
 func handleArticleModerationQueue(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := articleOwner(r, mgr, "")
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, articleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, articleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	all, _ := mgr.Store().ListArticles()

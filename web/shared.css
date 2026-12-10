@@ -87,7 +87,7 @@
    .eval-bar { position:relative; width:13px; flex:1; border-radius:7px; background:#292e39; overflow:hidden; box-shadow:inset 0 0 0 1px #ffffff12; }
    .eval-fill { position:absolute; left:0; right:0; bottom:0; background:#f2f4f7; transition:height .35s ease, background .35s ease; }
     .board-wrap { position:relative; display:flex; justify-content:center; flex:1 1 auto; min-width:0; aspect-ratio:1 / 1; }
-   #boardOverlay, #analysisEngineOverlay, #analysisAnnoOverlay, #endgameOverlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:7; overflow:visible; }
+   #boardOverlay, #analysisEngineOverlay, #analysisAnnoOverlay, #endgameOverlay, #drillOverlay, #battleOverlay, #simulOverlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:7; overflow:visible; }
    #analysisAnnoOverlay { z-index:8; }
     .board { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(8,minmax(0,1fr));
             width:100%; height:100%; background:var(--dark);
@@ -114,6 +114,9 @@
    .coord { position:absolute; font-size:10px; font-weight:700; color:#fff; background:#14181f; padding:1px 3px; border-radius:3px; z-index:6; pointer-events:none; line-height:1; }
    .coord-rank { top:2px; left:3px; }
    .coord-file { bottom:2px; right:3px; }
+   /* Coordinate trainer: while a drill is running every visual rank/file
+      label is hidden so squares must be found from memory. */
+   .board.no-coords .coord { display:none; }
    .sq.dark .coord { color:#fff; background:#14181f; }
    #inviteUrl { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
     .board-dock { width:100%; max-width:420px; margin:8px auto 0; }
@@ -381,8 +384,21 @@ header{ padding-top:calc(6px + var(--safe-top));
 .opening-rate-bar{position:absolute;inset:0;opacity:.65}
 .opening-rate-text{position:relative;display:block;padding:2px 4px;color:#fff;font-size:10px;white-space:nowrap;text-shadow:0 1px 2px #000}
 #explorerTable{table-layout:fixed;width:100%}#explorerTable td{overflow-wrap:anywhere;padding:5px 3px}
-#explorerTable .opening-rates{display:flex;width:100%}
+#explorerTable th:last-child,#explorerTable td.opening-rates{width:36%}
+#explorerTable .opening-rates{display:table-cell;width:100%;min-width:118px;height:20px}
+#explorerTable .opening-rates-flex{display:flex;width:100%;height:20px;min-width:0;border-radius:5px;overflow:hidden;background:#202632}
 @media (max-width:520px){.opening-row{grid-template-columns:54px minmax(0,1fr)}.opening-rate-text{font-size:9px;padding:2px}.opening-rates{height:18px}}
+@media (max-width:520px){
+  #explorerTable th:nth-child(2),#explorerTable td:nth-child(2){display:none}
+  #explorerTable th:last-child,#explorerTable td.opening-rates{width:46%}
+  #explorerTable .opening-rates{min-width:106px}
+  #explorerTable td{padding:5px 2px;font-size:12px}
+}
+/* Opening drill board: full container width (same 420px cap as the play
+   board) instead of shrinking inside the panel. */
+.drill-board-wrap{width:100%;max-width:420px;margin:8px auto}
+.drill-board-wrap .board{width:100%;height:100%}
+.editor-palette button[aria-pressed="true"]{outline:3px solid var(--accent);outline-offset:-3px;background:#5b8cff33}
 
 /* Dependency-free responsive progress charts. */
 .charts-panel{min-width:0;overflow:hidden}

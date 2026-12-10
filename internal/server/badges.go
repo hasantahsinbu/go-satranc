@@ -179,7 +179,7 @@ func handleBadgeEvaluate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	identity := IdentityFromToken(mgr.Sessions(), token)
 	if identity == "" || (req.UserID != "" && identity != req.UserID) {
-		writeJSON(w, http.StatusForbidden, badgeResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, badgeResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	// Never trust a client-supplied `verified` flag: rebuild the event stream

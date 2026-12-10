@@ -189,6 +189,22 @@ func buildPuzzleBank() []Puzzle {
 		// Verified motifs from the V21-46 tactical suite. Each first move was
 		// checked against the engine's best line by VerifyPuzzleUnique.
 		makeTaggedPuzzle("mf01", "3q3k/8/3N4/8/8/8/8/6K1 w - - 0 1", "fork", MotifFork, 1300, "d6f7"),
+		// Knight fork of king and rook (same geometry, rook instead of queen).
+		makeTaggedPuzzle("mf02", "3r3k/8/3N4/8/8/8/8/6K1 w - - 0 1", "fork", MotifFork, 1250, "d6f7"),
+		// Pin: cxd7 wins the queen — after the pawn vacates c6 the Bb5
+		// diagonal opens onto d7, so Kxd7 would walk into the bishop.
+		makeTaggedPuzzle("pn01", "4k3/3q4/2P5/1B6/8/8/8/4K3 w - - 0 1", "pin", MotifPin, 1350, "c6d7"),
+		// Skewer: Bd4+ checks along the a1-h8 diagonal with the queen on f6
+		// directly behind the king; the king must move and Bxf6 wins.
+		makeTaggedPuzzle("sk01", "8/8/5q2/4k3/8/2P5/1P3B2/6K1 w - - 0 1", "skewer", MotifSkewer, 1400, "f2d4"),
+		// Discovered attack: Nxg3 captures the queen while uncovering the
+		// rook check on the e-file.
+		makeTaggedPuzzle("dc01", "4k3/8/8/8/8/6q1/4N3/K3R3 w - - 0 1", "discoveredAttack", MotifDiscoveredCheck, 1300, "e2g3"),
+		// Mate in two (Philidor smothered pattern): the queen sacrifice
+		// Qg8+ forces Rxg8, then Nf7 is smothered mate.
+		makeTaggedPuzzle("m202", "5r1k/6pp/7N/8/8/1Q6/8/K7 w - - 0 1", "mateIn2", MotifMateInN, 1500, "b3g8", "f8g8", "h6f7"),
+		// Mirrored Philidor mate in two on the queenside.
+		makeTaggedPuzzle("m203", "k1r5/pp6/N7/8/8/6Q1/8/7K w - - 0 1", "mateIn2", MotifMateInN, 1520, "g3b8", "c8b8", "a6c7"),
 	)
 	return out
 }

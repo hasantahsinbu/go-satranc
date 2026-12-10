@@ -5,21 +5,93 @@
     const $=id=>document.getElementById(id);
     const api=(p,body)=>(GS&&GS.api?GS.api(p,body):Promise.resolve({ok:false}));
     const initialFen='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const state={tree:[],node:null,nodeIndex:-1,fen:initialFen,arrows:[],highlights:[],startFen:initialFen,variant:'standard',loadGeneration:0};
+    const state={tree:[],node:null,nodeIndex:-1,fen:initialFen,arrows:[],highlights:[],startFen:initialFen,variant:'standard',loadGeneration:0,boardSelected:null,boardLegal:[],boardLegalFen:''};
     const status=text=>{const el=$('studioStatus'); if(el) el.textContent=text||'';};
+    function idxOf(sq){ return (sq.charCodeAt(0)-97)+(parseInt(sq[1],10)-1)*8; }
     function renderBoard(fen){
       const host=$('studioBoard');
       if(!host||!GS.parseFENBoard||!GS.makePieceEl||!window.GSBoard||!window.GSBoard.renderSquares) return;
       const flat=GS.parseFENBoard(fen||state.fen||'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
-      window.GSBoard.renderSquares(host,flat,{},p=>GS.makePieceEl(p));
-      if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host,sq=>{
-        const at=state.highlights.indexOf(sq);
-        if(at>=0) state.highlights.splice(at,1); else state.highlights.push(sq);
-        const inp=$('studioHighlight'); if(inp) inp.value=sq;
-        renderOverlays();
-        status(sq+(at>=0?' vurgusu kaldırıldı':' vurgulandı'));
-      });
+      const targets=state.boardSelected?(state.boardLegal||[]).filter(m=>m.from===state.boardSelected).map(m=>m.to):[];
+      window.GSBoard.renderSquares(host,flat,{selected:state.boardSelected||null,targets:targets},p=>GS.makePieceEl(p));
+      if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host,sq=>{ handleBoardSquare(sq).catch(()=>{}); });
       renderOverlays();
+    }
+    async function ensureBoardLegal(){
+      if(state.boardLegalFen===state.fen&&(state.boardLegal||[]).length) return state.boardLegal;
+      try{
+        const d=await api('/api/analysis/move',{fen:state.fen,from:'',to:'',variant:state.variant||'standard'});
+        if(d&&d.ok){ state.boardLegal=d.legalMoves||[]; state.boardLegalFen=state.fen; }
+      }catch(e){ state.boardLegal=[]; }
+      return state.boardLegal;
+    }
+    async function handleBoardSquare(sq){
+      if(!sq) return;
+      const flat=GS.parseFENBoard?GS.parseFENBoard(state.fen):[];
+      const pc=flat[idxOf(sq)]||0;
+      const turn=(String(state.fen||'').split(' ')[1]||'w');
+      const mine=turn==='w'?pc>0:pc<0;
+      if(state.boardSelected===null){
+        if(!mine){ status(sq+' · taş yok veya rakibin taşı'); return; }
+        await ensureBoardLegal();
+        if(!(state.boardLegal||[]).some(m=>m.from===sq)){ status(sq+' · bu taşın hamlesi yok'); return; }
+        state.boardSelected=sq; renderBoard(state.fen); return;
+      }
+      if(sq===state.boardSelected){ state.boardSelected=null; renderBoard(state.fen); return; }
+      const from=state.boardSelected;
+      if((state.boardLegal||[]).some(m=>m.from===from&&m.to===sq)){
+        await playBoardMove(from,sq);
+        return;
+      }
+      if(mine&&(state.boardLegal||[]).some(m=>m.from===sq)){ state.boardSelected=sq; renderBoard(state.fen); return; }
+      state.boardSelected=null; renderBoard(state.fen);
+    }
+    function mainlineIndexOf(target){
+      let node=state.tree[0], index=-1;
+      while(node){ index++; if(node===target) return index; node=node.variations&&node.variations[0]; }
+      return -1;
+    }
+    async function playBoardMove(from,to){
+      if(!from||!to||from===to) return null;
+      const flat=GS.parseFENBoard?GS.parseFENBoard(state.fen):[];
+      const src=flat[idxOf(from)]||0;
+      const rank=parseInt(String(to).slice(1),10);
+      const promo=Math.abs(src)===1&&(rank===1||rank===8)?'q':'';
+      let d=null;
+      try{ d=await api('/api/analysis/move',{fen:state.fen,from:from,to:to,promo:promo,variant:state.variant||'standard'}); }
+      catch(e){ status('Sunucuya ulaşılamadı'); return null; }
+      if(!d||!d.ok){ status('Geçersiz hamle'); state.boardSelected=null; renderBoard(state.fen); return null; }
+      const parent=state.node||null;
+      let node={san:d.san||'',variations:[],nodeId:''};
+      let isMainline=false;
+      if(!parent){
+        if(!state.tree.length){ state.tree.push(node); isMainline=true; }
+        else if(state.tree[0]&&state.tree[0].san===node.san){ node=state.tree[0]; isMainline=true; }
+        else{ state.tree.push(node); }
+      }else if(parent.variations&&parent.variations[0]&&parent.variations[0].san===node.san){
+        node=parent.variations[0]; isMainline=true;
+      }else if(!parent.variations||!parent.variations.length){
+        parent.variations=[node]; isMainline=true;
+      }else{
+        parent.sideVariations=parent.sideVariations||[];
+        parent.sideVariations.push(node);
+      }
+      state.boardSelected=null; state.boardLegal=d.legalMoves||[]; state.boardLegalFen=d.fen||'';
+      state.fen=d.fen;
+      const fenEl=$('studioFen'); if(fenEl) fenEl.value=d.fen;
+      const pgnEl=$('studioPgn');
+      if(pgnEl&&isMainline) pgnEl.value=chainSAN(999).join(' ');
+      renderTree();
+      const index=mainlineIndexOf(node);
+      if(isMainline&&index>=0){
+        await selectNode(node,index);
+      }else{
+        renderBoard(d.fen);
+        status('Yan varyant eklendi: '+(d.san||''));
+        return d;
+      }
+      status('Hamle eklendi: '+(d.san||''));
+      return d;
     }
     function renderOverlays(){
       const svg=$('studioArrowsOverlay');
@@ -46,6 +118,7 @@
     }
     async function selectNode(node,index){
       const generation=++state.loadGeneration;
+      state.boardSelected=null; state.boardLegal=[]; state.boardLegalFen='';
       state.node=node;state.nodeIndex=index;
       try{
         const d=await api('/api/analysis/move',{fen:state.startFen||state.fen,moves:chainSAN(index),variant:state.variant||'standard'});
@@ -73,6 +146,7 @@
         if(generation!==state.loadGeneration)return null;
         if(!d||!d.ok){ status(d&&d.error||'İçe aktarma başarısız'); return d; }
         state.fen=d.fen;state.startFen=d.fen;state.tree=d.tree||[];state.arrows=[];state.highlights=[];
+        state.boardSelected=null;state.boardLegal=[];state.boardLegalFen='';
         state.node=null;state.nodeIndex=-1;state.variant=d.variant||(d.info&&d.info.variant)||'standard';
         if($('studioFen'))$('studioFen').value=d.fen;
         renderBoard(d.fen);renderTree();status('Ağaç yüklendi · '+chainSAN(999).length+' hamle · Sıra: '+(d.fen.split(' ')[1]==='b'?'Siyah':'Beyaz'));
@@ -159,6 +233,34 @@
         window.location.href='/';
       }catch(e){status('Oyuna aktarılamadı');}
     }
+    const studioBoardEl=$('studioBoard');
+    if(studioBoardEl){
+      studioBoardEl.addEventListener('click',e=>{
+        const cell=e.target&&e.target.closest?e.target.closest('[data-sq]'):null;
+        if(cell&&studioBoardEl.contains(cell)) handleBoardSquare(cell.dataset.sq).catch(()=>{});
+      });
+      if(window.GSBoard&&window.GSBoard.enableDragDrop){
+        window.GSBoard.enableDragDrop(studioBoardEl,{
+          canDrag:sq=>{
+            const flat=GS.parseFENBoard?GS.parseFENBoard(state.fen):[];
+            const pc=flat[idxOf(sq)]||0;
+            const turn=(String(state.fen||'').split(' ')[1]||'w');
+            return turn==='w'?pc>0:pc<0;
+          },
+          makeGhost:sq=>{
+            const flat=GS.parseFENBoard?GS.parseFENBoard(state.fen):[];
+            const pc=flat[idxOf(sq)]||0;
+            return pc&&GS.makePieceEl?GS.makePieceEl(pc):null;
+          },
+          onDragStart:from=>{
+            state.boardSelected=from;
+            ensureBoardLegal().then(()=>renderBoard(state.fen)).catch(()=>{});
+          },
+          onDrop:(from,to)=>playBoardMove(from,to),
+          onCancel:()=>{ state.boardSelected=null; renderBoard(state.fen); }
+        });
+      }
+    }
     const wire=(id,fn)=>{const el=$(id); if(el) el.addEventListener('click',fn);};
     wire('studioImportBtn',load);
     wire('studioArrowBtn',addArrow);
@@ -169,7 +271,7 @@
     wire('studioPlayBtn',playPosition);
     wire('studioCopyPgnBtn',()=>copyText($('studioPgn')&&$('studioPgn').value,'PGN'));
     wire('studioCopyFenBtn',()=>copyText(state.fen,'FEN'));
-    const result={load:load,selectNode:selectNode,addArrow:addArrow,addHighlight:addHighlight,drawPNG:drawPNG,openInAnalysis:openInAnalysis,playPosition:playPosition,state:state};
+    const result={load:load,selectNode:selectNode,addArrow:addArrow,addHighlight:addHighlight,drawPNG:drawPNG,openInAnalysis:openInAnalysis,playPosition:playPosition,handleBoardSquare:handleBoardSquare,playBoardMove:playBoardMove,state:state};
     window.GSStudio=result;
     renderBoard(state.fen);
     if(window.GSOpenings)window.GSOpenings.onStudioPosition(state);

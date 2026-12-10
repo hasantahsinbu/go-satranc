@@ -16,6 +16,7 @@
         sq.className='variant-square '+(((file+rank)&1)?'dark':'light');
         if(opts.selected&&opts.selected.file===file&&opts.selected.rank===rank) sq.classList.add('selected');
         sq.dataset.file=String(file); sq.dataset.rank=String(rank);
+        sq.dataset.sq=String.fromCharCode(97+file)+(rank+1);
         const code=rows[rank]&&rows[rank][file]?rows[rank][file]:'';
         const TR={P:'piyon',N:'at',B:'fil',R:'kale',Q:'vezir',K:'şah',A:'başpiskopos',C:'şansölye',M:'amazon',H:'gece binicisi'};
         sq.setAttribute('aria-label',String.fromCharCode(97+file)+(rank+1)+' '+(code?((code===code.toUpperCase()?'beyaz ':'siyah ')+(TR[code.toUpperCase()]||code.toUpperCase())):'boş'));

@@ -10,7 +10,7 @@ import (
 // logged-out accounts are rejected on the server, never only in the UI.
 func handleLobbyList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if AuthenticatedUserID(mgr, r, spectatorToken(r)) == "" {
-		writeJSON(w, http.StatusUnauthorized, APIError{Error: "authentication required to spectate"})
+		writeJSON(w, http.StatusUnauthorized, APIError{Error: "İzlemek için giriş yapılmalı"})
 		return
 	}
 	rooms := mgr.Rooms().PublicRooms()
@@ -22,7 +22,7 @@ func handleLobbyList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 func handleSpectate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if AuthenticatedUserID(mgr, r, spectatorToken(r)) == "" {
-		writeJSON(w, http.StatusUnauthorized, APIError{Error: "authentication required to spectate"})
+		writeJSON(w, http.StatusUnauthorized, APIError{Error: "İzlemek için giriş yapılmalı"})
 		return
 	}
 	roomID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/rooms/"), "/spectate")

@@ -5,6 +5,7 @@
   const $=GS.$||((id)=>document.getElementById(id));
   const NS="http://www.w3.org/2000/svg";
   const mistakeLabels=new Set(["Inaccuracy ?!","Mistake ?","Blunder ??"]);
+  const classTr=c=>(GS.classificationLabelTr?GS.classificationLabelTr(c||""):c)||"";
   let review=null, identity="", generation=0, pollTimer=null, controller=null;
   let graphPoints=[], drill=null, drillGeneration=0;
   const retryBoard=$("retryBoard");
@@ -12,6 +13,12 @@
     const cell=event.target&&event.target.closest?event.target.closest("[data-sq]"):null;
     if(cell&&retryBoard.contains(cell)) attemptSquare(cell.dataset.sq);
   });
+  if(retryBoard&&window.GSBoard&&window.GSBoard.enableDragDrop){
+    window.GSBoard.enableDragDrop(retryBoard,{
+      canDrag:()=>true,
+      onDrop:(from,to)=>attemptSquare(to)
+    });
+  }
 
   function gameIdentity(){
     const online=GS.mode==="online";
@@ -100,7 +107,7 @@
     const counts=document.createElement("div"); counts.className="review-classification-counts";
     Object.keys(review.summary.counts||{}).sort().forEach(label=>{
       const item=document.createElement("span"); item.className="pill";
-      item.textContent=label+": "+review.summary.counts[label]; counts.appendChild(item);
+      item.textContent=classTr(label)+": "+review.summary.counts[label]; counts.appendChild(item);
     });
     host.appendChild(counts);
   }
@@ -138,7 +145,7 @@
   }
   function graphDetail(point){
     const meta=$("gameReviewGraphDetail"); if(!meta||!point) return;
-    meta.textContent=point.label+" · Beyaz kazanma olasılığı "+point.wp.toFixed(1)+"%"+(point.classification?" · "+point.classification:"");
+    meta.textContent=point.label+" · Beyaz kazanma olasılığı "+point.wp.toFixed(1)+"%"+(point.classification?" · "+classTr(point.classification):"");
   }
   function selectPly(ply){
     if(!review) return;
@@ -185,7 +192,7 @@
     if(!list.length){ host.textContent="Tekrarlanacak hata bulunamadı."; return; }
     list.forEach((p,index)=>{
       const button=document.createElement("button"); button.type="button"; button.className="secondary small";
-      button.textContent=p.ply+". "+p.playedSan+" · "+p.classification;
+      button.textContent=p.ply+". "+p.playedSan+" · "+classTr(p.classification);
       button.setAttribute("aria-label",(index+1)+". hatayı çalış: "+p.playedSan);
       button.addEventListener("click",()=>selectMistake(p.ply)); host.appendChild(button);
     });
@@ -215,7 +222,7 @@
       if(token!==drillGeneration||!drill||drill.ply!==ply) return null;
       if(!d||!d.ok){drillText(d&&d.error||"Pozisyon yüklenemedi");return d;}
       drill.legal=d.legalMoves||[];
-      drillText(ply.ply+". hamle · "+ply.classification+" · "+(ply.color==="white"?"Beyaz":"Siyah")+" için daha iyi hamleyi bul");
+      drillText(ply.ply+". hamle · "+classTr(ply.classification)+" · "+(ply.color==="white"?"Beyaz":"Siyah")+" için daha iyi hamleyi bul");
       drillPosition();
       return d;
     }catch(e){if(token===drillGeneration)drillText("Çevrimdışı: pozisyon tekrar denenebilir");return null;}

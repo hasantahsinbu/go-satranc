@@ -142,10 +142,25 @@
     render();
     notifyAccountChanged();
   }
+  const USERNAME_RE=/^[a-z0-9][a-z0-9_.-]{2,31}$/;
+  function validateCredentials(path,req){
+    if(!req.username||!req.password){ markInvalid(); toast('Kullanıcı adı ve şifre gerekli'); return false; }
+    if(!USERNAME_RE.test(req.username.toLowerCase())){
+      markInvalid();
+      toast('Kullanıcı adı 3-32 karakter olmalı; küçük harf, rakam ve ._- içerebilir, harf veya rakamla başlamalıdır');
+      return false;
+    }
+    if(path.indexOf('register')>=0&&(req.password.length<8||req.password.length>200)){
+      markInvalid();
+      toast('Şifre en az 8 karakter olmalıdır');
+      return false;
+    }
+    return true;
+  }
   async function submit(path){
     const gen=++authGeneration;
     const req=fields();
-    if(!req.username||!req.password){ markInvalid(); toast('Kullanıcı adı ve şifre gerekli'); return; }
+    if(!validateCredentials(path,req)) return;
     try{
       const d=await api(path,path.indexOf('register')>=0
         ?{username:req.username,password:req.password,email:req.email}
@@ -191,6 +206,38 @@
   if(reg) reg.addEventListener('click',()=>submit('/api/auth/register'));
   if(login) login.addEventListener('click',()=>submit('/api/auth/login'));
   if(out) out.addEventListener('click',logout);
+  // Optional external sign-in. Buttons stay disabled until the server
+  // reports a configured client id for that provider, so an unconfigured
+  // deployment shows a clean notice instead of a broken redirect.
+  const oauthButtons=Array.from(document.querySelectorAll('[data-oauth-provider]'));
+  function setOAuthStatus(text){ const el=$('oauthStatus'); if(el) el.textContent=text; }
+  oauthButtons.forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const provider=btn.getAttribute('data-oauth-provider');
+      if(!provider||btn.disabled) return;
+      window.location.href='/api/auth/oauth/'+encodeURIComponent(provider);
+    });
+  });
+  (async function loadOAuthProviders(){
+    if(!oauthButtons.length) return;
+    try{
+      const r=await fetch('/api/auth/oauth/providers',{credentials:'same-origin',cache:'no-store'});
+      const d=await r.json();
+      const providers=(d&&d.providers)||{};
+      let anyConfigured=false;
+      oauthButtons.forEach(btn=>{
+        const provider=btn.getAttribute('data-oauth-provider');
+        const info=providers[provider];
+        const configured=!!(info&&info.configured);
+        btn.disabled=!configured;
+        if(configured) anyConfigured=true;
+      });
+      setOAuthStatus(anyConfigured?'Dış hesapla giriş kullanıma hazır.':'Dış girişler bu sunucuda yapılandırılmadı.');
+    }catch(e){
+      oauthButtons.forEach(btn=>{ btn.disabled=true; });
+      setOAuthStatus('Dış girişler bu sunucuda yapılandırılmadı.');
+    }
+  })();
   window.GSAccount.logout=logout;
   window.GSAccount.ready=true;
   if(GS) GS.initAccountPage=()=>refresh();

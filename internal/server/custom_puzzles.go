@@ -117,7 +117,7 @@ func handleCustomPuzzleCreate(w http.ResponseWriter, r *http.Request, mgr *Manag
 	}
 	owner := arenaHostIdentity(r, mgr, req.token(r))
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	fen, solution := req.FEN, req.Solution
@@ -180,7 +180,7 @@ func (c customPuzzleRequest) token(r *http.Request) string {
 func handleCustomPuzzleList(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := arenaHostIdentity(r, mgr, "")
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {
@@ -203,7 +203,7 @@ func handleCustomPuzzleDelete(w http.ResponseWriter, r *http.Request, mgr *Manag
 	}
 	owner := arenaHostIdentity(r, mgr, req.token(r))
 	if owner == "" {
-		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, customPuzzleResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {

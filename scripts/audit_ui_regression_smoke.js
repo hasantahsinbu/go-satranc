@@ -21,11 +21,11 @@ assert.ok(shared.includes("roomPost('ping').catch(()=>{})"),'background ping has
 // retargets the compatibility click and breaks tap-to-move.
 const playDown=shared.match(/if\(e\.pointerType==='mouse'&&e\.button!==0\) return;[\s\S]*?\n  \}\);/);
 assert.ok(playDown&&!playDown[0].includes('setPointerCapture'),'play board captures plain taps');
-assert.ok(shared.includes("dragState.moved=true;\n      try{ boardEl.setPointerCapture"),
+assert.ok(shared.includes("dragState.moved=true;")&&shared.includes("boardEl.classList.add('dragging')")&&shared.includes("try{ boardEl.setPointerCapture"),
   'play board does not capture a real drag');
 const analysisDown=analysis.match(/analysisBoard\.addEventListener\('pointerdown',[\s\S]*?\n    \}\);/);
 assert.ok(analysisDown&&!analysisDown[0].includes('setPointerCapture'),'analysis board captures plain taps');
-assert.ok(analysis.includes("analysisDrag.moved=true;\n        try{ analysisBoard.setPointerCapture"),
+assert.ok(analysis.includes("analysisDrag.moved=true;")&&analysis.includes("try{ analysisBoard.setPointerCapture"),
   'analysis board does not capture a real drag');
 for(const event of ['pointercancel','lostpointercapture']){
   assert.ok(analysis.includes(`addEventListener('${event}',cancelAnalysisDrag)`),`analysis ${event} leaves a ghost`);

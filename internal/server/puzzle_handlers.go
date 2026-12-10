@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/rand"
 	"net/http"
+	"sort"
 	"strings"
 
 	"go-satranc/internal/ai"
@@ -47,7 +48,23 @@ func handleRandomPuzzle(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		writeJSON(w, http.StatusServiceUnavailable, PuzzleRandomResponse{Error: "no verified puzzles available"})
 		return
 	}
-	p := verified[rand.Intn(len(verified))]
+	// Pick a motif first, then a puzzle inside it, so the many back-rank
+	// entries cannot drown out forks, pins, skewers and mate nets.
+	groups := map[string][]ai.Puzzle{}
+	var keys []string
+	for _, candidate := range verified {
+		key := candidate.Motif
+		if key == "" {
+			key = candidate.Theme
+		}
+		if _, ok := groups[key]; !ok {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], candidate)
+	}
+	sort.Strings(keys)
+	group := groups[keys[rand.Intn(len(keys))]]
+	p := group[rand.Intn(len(group))]
 	writeJSON(w, http.StatusOK, PuzzleRandomResponse{OK: true, Puzzle: &p})
 }
 

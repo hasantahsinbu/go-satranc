@@ -31,7 +31,9 @@
             const move=document.createElement('td');move.textContent=m.san||m.uci;row.appendChild(move);
             [m.games,m.white,m.draw,m.black].forEach(v=>{const cell=document.createElement('td');cell.textContent=String(v);row.appendChild(cell);});
             const rates=document.createElement('td');rates.className='opening-rates';
-            rates.append(rate(m.rates.white,'B','#e9edf3'),rate(m.rates.draw,'B+','#8c95a3'),rate(m.rates.black,'S','#3f699e'));row.appendChild(rates);
+            const ratesFlex=document.createElement('span');ratesFlex.className='opening-rates-flex';
+            ratesFlex.append(rate(m.rates.white,'B','#e9edf3'),rate(m.rates.draw,'B+','#8c95a3'),rate(m.rates.black,'S','#3f699e'));
+            rates.appendChild(ratesFlex);row.appendChild(rates);
             row.setAttribute('aria-label',(m.san||m.uci)+' · '+m.games+' oyun · kaynak '+m.sourceKey);
             row.addEventListener('click',()=>showContinuations(m));
             row.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showContinuations(m);}});

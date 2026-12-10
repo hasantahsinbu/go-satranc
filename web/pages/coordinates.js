@@ -34,7 +34,10 @@
 
     function renderBoard(){
       if(!board || !window.GSBoard || !window.GSBoard.renderSquares) return;
-      window.GSBoard.renderSquares(board, new Array(64).fill(0), { orientation: orientation() }, null);
+      // While training is active all visual rank/file labels are hidden so
+      // the player must find squares from memory, not by reading labels.
+      const training = !!(state && !finished);
+      window.GSBoard.renderSquares(board, new Array(64).fill(0), { orientation: orientation(), hideCoords: training }, null);
       board.setAttribute('aria-label', 'Koordinat tahtası');
       // Live states must survive a re-render because renderSquares diffs in place.
       if(target){
@@ -130,6 +133,7 @@
       target = '';
       if(state) state.target = '';
       renderTarget();
+      renderBoard();
       if(startBtn) startBtn.textContent = 'Tekrar Dene';
       if(orientationSelect) orientationSelect.disabled = false;
       flashAllDone();
@@ -140,6 +144,9 @@
       setTimeout(() => { if(board) board.classList.remove('coord-done'); }, 450);
     }
     function handleSquare(square){
+      // A tap must never leave the tapped square focused: on touch devices
+      // a focused gridcell swallows the next tap, freezing the drill.
+      if(document.activeElement && board && board.contains(document.activeElement) && document.activeElement.blur) document.activeElement.blur();
       if(!state || finished) { setStatus('Başlamak için "Başlat" düğmesine basın', ''); return; }
       const now = clock();
       const next = C.scoreAttempt(state, square, now);
@@ -160,7 +167,27 @@
     }
 
     if(board){
+      // Score on pointerup for a genuine tap: a focused gridcell may delay
+      // or swallow the compatibility click on touch screens. The trailing
+      // click is then suppressed so one tap scores exactly once.
+      let downAt = null, suppressClickUntil = 0;
+      board.addEventListener('pointerdown', event => {
+        const cell = event.target && event.target.closest ? event.target.closest('[data-sq]') : null;
+        downAt = cell && board.contains(cell) ? { sq: cell.dataset.sq, x: event.clientX, y: event.clientY } : null;
+      });
+      board.addEventListener('pointerup', event => {
+        if(!downAt) return;
+        const down = downAt; downAt = null;
+        if(Math.hypot(event.clientX - down.x, event.clientY - down.y) > 12) return;
+        const el = document.elementFromPoint(event.clientX, event.clientY);
+        const cell = el && el.closest ? el.closest('[data-sq]') : null;
+        if(!cell || !board.contains(cell) || cell.dataset.sq !== down.sq) return;
+        suppressClickUntil = Date.now() + 400;
+        handleSquare(cell.dataset.sq);
+      });
+      board.addEventListener('pointercancel', () => { downAt = null; });
       board.addEventListener('click', event => {
+        if(Date.now() < suppressClickUntil) return;
         const cell = event.target && event.target.closest ? event.target.closest('[data-sq]') : null;
         if(cell && board.contains(cell)) handleSquare(cell.dataset.sq);
       });

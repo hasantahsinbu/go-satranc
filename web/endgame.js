@@ -72,33 +72,42 @@
       }
     }catch(e){ toast('Dersler yüklenemedi'); }
   }
+  async function ensureLegal(){
+    try{
+      const d=await api('/api/analysis/move',{fen:fen,from:'',to:'',variant:drill.variant});
+      legal=(d&&d.legalMoves)||[];
+    }catch(e){ legal=[]; }
+    return legal;
+  }
+  async function submitMove(from,to){
+    const rank=parseInt(to[1],10);
+    const src=parseFENBoard(fen)[idxOf(from)]||0;
+    const promo=Math.abs(src)===1&&(rank===1||rank===8)?'q':'';
+    try{
+      const d=await api('/api/analysis/move',{
+        fen:fen,from:from,to:to,promo:promo,variant:drill.variant
+      });
+      if(!d||!d.ok){ toast('Geçersiz hamle'); selected=null; render(); return; }
+      plays.push({uci:d.uci||'',san:d.san||''});
+      fen=d.fen; lastMove={from:from,to:to}; selected=null; legal=[]; render();
+    }catch(e){ toast('Hamle uygulanamadı'); selected=null; render(); }
+  }
   async function tap(sq){
     if(!drill||!fen) return;
     if(selected===null){
       const pc=parseFENBoard(fen)[idxOf(sq)]||0;
       const turn=(fen.split(' ')[1]||'w');
       if((turn==='w')!==(pc>0)) return;
-      try{
-        const d=await api('/api/analysis/move',{fen:fen,from:'',to:'',variant:drill.variant});
-        legal=(d&&d.legalMoves)||[];
-      }catch(e){ legal=[]; }
+      await ensureLegal();
       if(!legal.some(m=>m.from===sq)) return;
       selected=sq; render(); return;
     }
     if(sq===selected){ selected=null; render(); return; }
     const target=legal.find(m=>m.from===selected&&m.to===sq);
     if(!target){ selected=null; render(); return; }
-    const rank=parseInt(sq[1],10);
-    const src=parseFENBoard(fen)[idxOf(selected)]||0;
-    const promo=Math.abs(src)===1&&(rank===1||rank===8)?'q':'';
-    try{
-      const d=await api('/api/analysis/move',{
-        fen:fen,from:selected,to:sq,promo:promo,variant:drill.variant
-      });
-      if(!d||!d.ok){ toast((d&&d.error)||'Geçersiz hamle'); return; }
-      plays.push({uci:d.uci||'',san:d.san||''});
-      fen=d.fen; lastMove={from:selected,to:sq}; selected=null; legal=[]; render();
-    }catch(e){ toast('Hamle uygulanamadı'); }
+    const from=selected;
+    selected=null;
+    await submitMove(from,sq);
   }
   async function checkSolution(){
     if(!drill) return;
@@ -115,6 +124,30 @@
     if(cell&&cell.dataset.sq) tap(cell.dataset.sq).catch(err=>toast((err&&err.message)||'Hamle hatası'));
   });
   if(window.GSBoard&&window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(boardHost,sq=>tap(sq).catch(err=>toast((err&&err.message)||'Hamle hatası')));
+  if(window.GSBoard&&window.GSBoard.enableDragDrop){
+    window.GSBoard.enableDragDrop(boardHost,{
+      canDrag:sq=>{
+        if(!drill||!fen) return false;
+        const pc=parseFENBoard(fen)[idxOf(sq)]||0;
+        const turn=(fen.split(' ')[1]||'w');
+        return (turn==='w')===(pc>0);
+      },
+      makeGhost:sq=>{
+        const pc=parseFENBoard(fen)[idxOf(sq)]||0;
+        return pc?makePieceEl(pc):null;
+      },
+      onDragStart:from=>{
+        selected=from;
+        ensureLegal().then(()=>render()).catch(()=>{});
+      },
+      onDrop:(from,to)=>{
+        if(from===to){ selected=null; render(); return Promise.resolve(); }
+        selected=null;
+        return submitMove(from,to);
+      },
+      onCancel:()=>{ selected=null; render(); }
+    });
+  }
   on('endgameNextBtn','click',()=>startDrill(Math.floor(Math.random()*drills.length)));
   on('endgameResetBtn','click',()=>startDrill(Math.max(0,drills.indexOf(drill))));
   on('endgameCheckBtn','click',checkSolution);

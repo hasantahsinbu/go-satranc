@@ -23,7 +23,7 @@ func arenaHostIdentity(r *http.Request, mgr *Manager, token string) string {
 func requireHostIdentity(w http.ResponseWriter, r *http.Request, mgr *Manager, token string) (string, bool) {
 	identity := arenaHostIdentity(r, mgr, token)
 	if identity == "" {
-		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, ArenaResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return "", false
 	}
 	return identity, true

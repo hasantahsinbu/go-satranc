@@ -106,6 +106,31 @@
     const side=$("drillSide");if(side)side.addEventListener("change",load);
     const board=$("drillBoard");if(board)board.addEventListener("click",e=>{const cell=e.target.closest(".sq");if(cell&&cell.dataset.sq)tap(cell.dataset.sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası"));});
     if(board&&window.GSBoard&&window.GSBoard.enableKeyboard)window.GSBoard.enableKeyboard(board,sq=>tap(sq).catch(err=>GS.toast&&GS.toast((err&&err.message)||"Hamle hatası")));
+    if(board&&window.GSBoard&&window.GSBoard.enableDragDrop){
+      const idxOf=sq=>(sq.charCodeAt(0)-97)+(parseInt(sq[1],10)-1)*8;
+      window.GSBoard.enableDragDrop(board,{
+        canDrag:sq=>{
+          if(!drill||!fen||done||busy) return false;
+          const turn=(fen.split(" ")[1]||"w");
+          if(turn!==orientation()) return false;
+          const pc=(GS.parseFENBoard(fen)||[])[idxOf(sq)]||0;
+          return turn==="w"?pc>0:pc<0;
+        },
+        makeGhost:sq=>{
+          const pc=(GS.parseFENBoard(fen)||[])[idxOf(sq)]||0;
+          return pc&&GS.makePieceEl?GS.makePieceEl(pc):null;
+        },
+        onDragStart:from=>{
+          selected=from;
+          legalFor(fen).then(list=>{ legal=list; renderBoard(); }).catch(()=>{});
+        },
+        onDrop:(from,to)=>{
+          selected=from;
+          return tap(to);
+        },
+        onCancel:()=>{ selected=""; renderBoard(); }
+      });
+    }
   }
   async function load(){
     const side=($("drillSide")||{}).value||"";

@@ -66,7 +66,7 @@ func exportIdentity(r *http.Request, mgr *Manager) (string, bool) {
 func handleExport(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner, ok := exportIdentity(r, mgr)
 	if !ok {
-		writeJSON(w, http.StatusUnauthorized, ExportResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, ExportResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	format := r.URL.Query().Get("format")
@@ -258,7 +258,7 @@ func filterBackupForOwner(in storage.BackupArchive, owner string) storage.Backup
 func handleBackupExport(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	owner := backupOwner(r, mgr, strings.TrimSpace(r.URL.Query().Get("sessionToken")))
 	if owner == "" {
-		writeJSON(w, http.StatusUnauthorized, backupResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, backupResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if mgr.Store() == nil {
@@ -289,7 +289,7 @@ func handleBackupImport(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	owner := backupOwner(r, mgr, req.SessionToken)
 	if owner == "" {
-		writeJSON(w, http.StatusUnauthorized, backupResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, backupResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	if err := storage.VerifyBackup(req.Archive); err != nil {

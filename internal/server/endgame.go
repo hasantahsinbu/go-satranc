@@ -47,7 +47,7 @@ func handleEndgameVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	var req EndgameVerifyRequest
 	if err := decode(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, EndgameVerifyResponse{Error: "invalid JSON"})
+		writeJSON(w, http.StatusBadRequest, EndgameVerifyResponse{Error: "geçersiz JSON"})
 		return
 	}
 	drill, ok := ai.EndgameDrillByID(req.ID)
@@ -61,7 +61,7 @@ func handleEndgameVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	pos, err := chess.FromFEN(drill.FEN)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, EndgameVerifyResponse{Error: "invalid drill FEN"})
+		writeJSON(w, http.StatusInternalServerError, EndgameVerifyResponse{Error: "geçersiz ders konumu"})
 		return
 	}
 	solved := len(req.Moves) == len(drill.Solution)
@@ -77,9 +77,9 @@ func handleEndgameVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := EndgameVerifyResponse{OK: true, Solved: solved}
 	if solved {
-		resp.Message = "Drill solved"
+		resp.Message = "Ders çözüldü"
 	} else {
-		resp.Message = "Not the drill solution"
+		resp.Message = "Çözüm hamlesi değil"
 		resp.Solution = drill.Solution[0]
 	}
 	writeJSON(w, http.StatusOK, resp)

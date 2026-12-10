@@ -299,7 +299,7 @@ func handleChallengeAccept(w http.ResponseWriter, r *http.Request, mgr *Manager)
 			return
 		}
 	} else if !authenticated && !seatCredential {
-		writeJSON(w, http.StatusForbidden, challengeResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusForbidden, challengeResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	seat, err := mgr.Rooms().Join(req.RoomID, req.ClientID)

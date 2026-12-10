@@ -158,7 +158,16 @@ func TestTacticsThemeFiltering(t *testing.T) {
 	if err := json.Unmarshal(puzzleRec.Body.Bytes(), &filtered); err != nil || !filtered.OK {
 		t.Fatalf("fork puzzles: %v %s", err, puzzleRec.Body.String())
 	}
-	if len(filtered.Puzzles) != 1 || filtered.Puzzles[0].ID != "mf01" || filtered.Puzzles[0].Motif != ai.MotifFork {
+	foundMF01 := false
+	for _, p := range filtered.Puzzles {
+		if p.Motif != ai.MotifFork {
+			t.Fatalf("fork filter returned non-fork %+v", filtered.Puzzles)
+		}
+		if p.ID == "mf01" {
+			foundMF01 = true
+		}
+	}
+	if len(filtered.Puzzles) == 0 || !foundMF01 {
 		t.Fatalf("fork filter returned %+v", filtered.Puzzles)
 	}
 

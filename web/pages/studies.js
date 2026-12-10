@@ -29,7 +29,10 @@
       nodeGeneration: 0,
       loadGeneration: 0,
       mobileTab: 'board',
-      shareToken: ''
+      shareToken: '',
+      boardSelected: null,
+      boardLegal: [],
+      boardLegalFen: ''
     };
 
     function setStatus(text, kind){
@@ -314,26 +317,107 @@
       window.GSBoard.drawArrows(svg, arrows, 'w', 0.11);
       window.GSBoard.drawSquares(svg, highlights.map(sq => ({ sq: sq, color: '#f6f669' })), 'w');
     }
+    function boardIdxOf(sq){ return (sq.charCodeAt(0) - 97) + (parseInt(sq[1], 10) - 1) * 8; }
+    function boardFlat(){
+      return GS && GS.parseFENBoard ? GS.parseFENBoard(state.fen || START) : S.fenBoard(state.fen || START);
+    }
+    async function ensureBoardLegal(){
+      if(state.boardLegalFen === state.fen && (state.boardLegal || []).length) return state.boardLegal;
+      try{
+        const d = await api('/api/analysis/move', { fen: state.fen || START, from: '', to: '', variant: state.variant || 'standard' });
+        if(d && d.ok){ state.boardLegal = d.legalMoves || []; state.boardLegalFen = state.fen; }
+      }catch(e){ state.boardLegal = []; }
+      return state.boardLegal;
+    }
+    async function playBoardMove(from, to){
+      if(!state.chapter || readOnly() || !from || !to || from === to) return null;
+      const flat = boardFlat();
+      const src = flat[boardIdxOf(from)] || 0;
+      const rank = parseInt(String(to).slice(1), 10);
+      const promo = Math.abs(src) === 1 && (rank === 1 || rank === 8) ? 'q' : '';
+      let d = null;
+      try{
+        d = await api('/api/analysis/move', { fen: state.fen || START, from: from, to: to, promo: promo, variant: state.variant || 'standard' });
+      }catch(e){ setStatus('Hamle doğrulanamadı', 'error'); return null; }
+      if(!d || !d.ok){ setStatus('Geçersiz hamle', 'error'); state.boardSelected = null; renderBoard(); return null; }
+      const parent = state.selected;
+      let node = S.newNode(d.san || '', parent ? (Number(parent.ply) || 0) + 1 : 1);
+      const existingMain = parent && parent.variations && parent.variations[0] && parent.variations[0].san === (d.san || '');
+      const existingRoot = !parent && state.chapter.tree[0] && state.chapter.tree[0].san === (d.san || '');
+      if(existingMain) node = parent.variations[0];
+      else if(existingRoot) node = state.chapter.tree[0];
+      else if(!parent){
+        if(!state.chapter.tree.length) state.chapter.tree.push(node);
+        else S.attachVariation(state.chapter.tree, null, node);
+      }else if(!parent.variations || !parent.variations.length){
+        S.attachMainline(state.chapter.tree, parent, node);
+      }else{
+        parent.sideVariations = parent.sideVariations || [];
+        parent.sideVariations.push(node);
+      }
+      state.boardSelected = null;
+      state.boardLegal = d.legalMoves || [];
+      state.boardLegalFen = d.fen || '';
+      rebuildParents();
+      markDirty();
+      renderTree();
+      await selectNode(node);
+      setStatus('Hamle eklendi: ' + fmt(d.san || ''), 'success');
+      return d;
+    }
+    async function handleBoardSquare(sq){
+      if(!sq) return;
+      const flat = boardFlat();
+      const pc = flat[boardIdxOf(sq)] || 0;
+      const turn = (String(state.fen || START).split(' ')[1] || 'w');
+      const mine = turn === 'w' ? pc > 0 : pc < 0;
+      if(readOnly()){
+        const name = pc === 0 ? 'boş' : window.GSBoard && window.GSBoard.pieceNameTr ? window.GSBoard.pieceNameTr(pc) : 'taş';
+        setStatus(sq + ' · ' + name + ' · paylaşılan çalışma salt okunur', '');
+        return;
+      }
+      if(state.boardSelected === null){
+        if(!mine){
+          const name = pc === 0 ? 'boş' : window.GSBoard && window.GSBoard.pieceNameTr ? window.GSBoard.pieceNameTr(pc) : 'taş';
+          setStatus(sq + ' · ' + name, '');
+          return;
+        }
+        await ensureBoardLegal();
+        if(!(state.boardLegal || []).some(m => m.from === sq)){ setStatus(sq + ' · bu taşın hamlesi yok', 'error'); return; }
+        state.boardSelected = sq;
+        renderBoard();
+        return;
+      }
+      if(sq === state.boardSelected){ state.boardSelected = null; renderBoard(); return; }
+      const from = state.boardSelected;
+      if((state.boardLegal || []).some(m => m.from === from && m.to === sq)){
+        await playBoardMove(from, sq);
+        return;
+      }
+      if(mine && (state.boardLegal || []).some(m => m.from === sq)){ state.boardSelected = sq; renderBoard(); return; }
+      state.boardSelected = null;
+      renderBoard();
+    }
     function renderBoard(){
       const host = $('studiesBoard');
       if(!host) return;
-      const flat = GS && GS.parseFENBoard ? GS.parseFENBoard(state.fen || START) : S.fenBoard(state.fen || START);
+      const flat = boardFlat();
       if(window.GSBoard && window.GSBoard.renderSquares){
+        const targets = state.boardSelected ? (state.boardLegal || []).filter(m => m.from === state.boardSelected).map(m => m.to) : [];
         window.GSBoard.renderSquares(host, flat, {
           orientation: 'w',
+          selected: state.boardSelected,
+          targets: targets,
           lastMove: state.lastMove
         }, GS && GS.makePieceEl ? GS.makePieceEl : null);
-        if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host, sq => {
-          const now = GS && GS.parseFENBoard ? GS.parseFENBoard(state.fen || START) : flat;
-          const idx = (sq.charCodeAt(0) - 97) + (parseInt(sq[1], 10) - 1) * 8;
-          const pc = (now && now[idx]) || 0;
-          const name = pc === 0 ? 'boş' : window.GSBoard.pieceNameTr ? window.GSBoard.pieceNameTr(pc) : 'taş';
-          setStatus(sq + ' · ' + name, '');
-        });
+        if(window.GSBoard.enableKeyboard) window.GSBoard.enableKeyboard(host, sq => { handleBoardSquare(sq).catch(() => {}); });
       }
       renderOverlay();
     }
     async function selectNode(node, options){
+      state.boardSelected = null;
+      state.boardLegal = [];
+      state.boardLegalFen = '';
       state.selected = node || null;
       renderTree();
       renderNodeEditor();
@@ -751,6 +835,35 @@
       renderTree();
       setStatus('Vurgu kaldırıldı', '');
     });
+    const studiesBoardEl = $('studiesBoard');
+    if(studiesBoardEl){
+      studiesBoardEl.addEventListener('click', event => {
+        const cell = event.target && event.target.closest ? event.target.closest('[data-sq]') : null;
+        if(cell && studiesBoardEl.contains(cell)) handleBoardSquare(cell.dataset.sq).catch(() => {});
+      });
+      if(window.GSBoard && window.GSBoard.enableDragDrop){
+        window.GSBoard.enableDragDrop(studiesBoardEl, {
+          canDrag: sq => {
+            if(readOnly()) return false;
+            const flat = boardFlat();
+            const pc = flat[boardIdxOf(sq)] || 0;
+            const turn = (String(state.fen || START).split(' ')[1] || 'w');
+            return turn === 'w' ? pc > 0 : pc < 0;
+          },
+          makeGhost: sq => {
+            const flat = boardFlat();
+            const pc = flat[boardIdxOf(sq)] || 0;
+            return pc && GS && GS.makePieceEl ? GS.makePieceEl(pc) : null;
+          },
+          onDragStart: from => {
+            state.boardSelected = from;
+            ensureBoardLegal().then(() => renderBoard()).catch(() => {});
+          },
+          onDrop: (from, to) => playBoardMove(from, to),
+          onCancel: () => { state.boardSelected = null; renderBoard(); }
+        });
+      }
+    }
     const chapterSelect = $('studiesList');
     if(chapterSelect) chapterSelect.addEventListener('change', () => { if(chapterSelect.value) loadById(chapterSelect.value); });
     const jump = $('studiesJump');
@@ -815,6 +928,8 @@
       selectChapter,
       selectNode,
       addMove,
+      handleBoardSquare,
+      playBoardMove,
       saveStudy,
       shareStudy,
       setMobileTab,

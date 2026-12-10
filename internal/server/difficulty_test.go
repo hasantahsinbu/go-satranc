@@ -142,7 +142,7 @@ func TestDifficultyPatchCancelsInFlightSearch(t *testing.T) {
 	if plies != 1 {
 		t.Fatalf("cancelled search applied %d moves, want exactly 1", plies)
 	}
-	if level != "Level 1" {
+	if level != "Seviye 1" {
 		t.Fatalf("engine profile not updated: %q", level)
 	}
 }

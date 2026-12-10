@@ -55,10 +55,10 @@ func expireSessionCookie(w http.ResponseWriter) {
 }
 
 var (
-	errInvalidAccount  = errors.New("invalid username or password")
-	errAccountConflict = errors.New("username already registered")
-	errBadCredentials  = errors.New("invalid credentials")
-	errAccountsOff     = errors.New("accounts unavailable")
+	errInvalidAccount  = errors.New("geçersiz kullanıcı adı veya şifre")
+	errAccountConflict = errors.New("bu kullanıcı adı zaten kayıtlı")
+	errBadCredentials  = errors.New("geçersiz kimlik bilgileri")
+	errAccountsOff     = errors.New("hesaplar kullanılamıyor")
 	usernamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
 )
 
@@ -266,7 +266,7 @@ func handleAuthRegister(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	var req AuthRequest
 	if err := decode(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "geçersiz JSON"})
 		return
 	}
 	user, sess, err := mgr.Accounts().Register(req.Username, req.Password, req.Email)
@@ -288,7 +288,7 @@ func handleAuthLogin(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	var req AuthRequest
 	if err := decode(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "geçersiz JSON"})
 		return
 	}
 	user, sess, err := mgr.Accounts().Login(req.Username, req.Password)
@@ -308,7 +308,7 @@ func handleAuthMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	var req AuthRequest
 	if err := decode(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "invalid JSON"})
+		writeJSON(w, http.StatusBadRequest, AuthResponse{Error: "geçersiz JSON"})
 		return
 	}
 	user, err := mgr.Accounts().Current(requestToken(r, req.Token))

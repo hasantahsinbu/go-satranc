@@ -209,6 +209,10 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleGameReview(w, r, mgr)
 		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/difficulty") && r.Method == http.MethodPatch:
 			handleSetDifficulty(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/resign") && r.Method == http.MethodPost:
+			handleGameResign(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/game/") && strings.HasSuffix(r.URL.Path, "/draw") && r.Method == http.MethodPost:
+			handleGameOfferDraw(w, r, mgr)
 		case r.URL.Path == "/api/move" && r.Method == http.MethodPost:
 			handleMove(w, r, mgr)
 		case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
@@ -437,6 +441,10 @@ func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 			handleAuthMe(w, r, mgr)
 		case r.URL.Path == "/api/auth/logout" && r.Method == http.MethodPost:
 			handleAuthLogout(w, r, mgr)
+		case r.URL.Path == "/api/auth/oauth/providers" && r.Method == http.MethodGet:
+			handleOAuthProviders(w, r, mgr)
+		case strings.HasPrefix(r.URL.Path, "/api/auth/oauth/") && r.Method == http.MethodGet:
+			handleOAuthFlow(w, r, mgr)
 		case r.URL.Path == "/api/logout" && r.Method == http.MethodPost:
 			handleAuthLogout(w, r, mgr)
 		case r.URL.Path == "/api/me" && r.Method == http.MethodGet:
@@ -880,6 +888,78 @@ func handleAbort(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	writeJSON(w, http.StatusOK, GameResponse{OK: true})
+}
+
+type aiDrawResponse struct {
+	OK        bool       `json:"ok"`
+	Error     string     `json:"error,omitempty"`
+	Accepted  bool       `json:"accepted"`
+	MessageTr string     `json:"messageTr,omitempty"`
+	State     *GameState `json:"state,omitempty"`
+}
+
+func gameIDFromActionPath(path, suffix string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(path, "/api/game/"), suffix)
+}
+
+// handleGameResign lets the human resign a single-player game against the bot.
+func handleGameResign(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := gameIDFromActionPath(r.URL.Path, "/resign")
+	var req MoveRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "geçersiz JSON"})
+		return
+	}
+	g, ok := mgr.Get(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, APIError{Error: "oyun bulunamadı"})
+		return
+	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, APIError{Error: "bu oyun için yetki gerekli"})
+		return
+	}
+	if !g.ResignByPlayer() {
+		writeJSON(w, http.StatusBadRequest, APIError{Error: "oyun terk edilemedi: oyun bitti veya çevrimiçi oyun"})
+		return
+	}
+	g.mu.Lock()
+	st := g.stateLocked()
+	g.mu.Unlock()
+	writeJSON(w, http.StatusOK, GameResponse{OK: true, State: &st})
+}
+
+// handleGameOfferDraw offers a draw to the bot in a single-player game. The
+// bot's decision is the deterministic evaluation rule in OfferDrawToAI.
+func handleGameOfferDraw(w http.ResponseWriter, r *http.Request, mgr *Manager) {
+	id := gameIDFromActionPath(r.URL.Path, "/draw")
+	var req MoveRequest
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, aiDrawResponse{Error: "geçersiz JSON"})
+		return
+	}
+	g, ok := mgr.Get(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, aiDrawResponse{Error: "oyun bulunamadı"})
+		return
+	}
+	if !authorizeGame(mgr, r, g, req.SessionToken) {
+		writeJSON(w, http.StatusForbidden, aiDrawResponse{Error: "bu oyun için yetki gerekli"})
+		return
+	}
+	accepted, possible := g.OfferDrawToAI()
+	if !possible {
+		writeJSON(w, http.StatusBadRequest, aiDrawResponse{Error: "beraberlik teklif edilemedi: oyun bitti veya çevrimiçi oyun"})
+		return
+	}
+	g.mu.Lock()
+	st := g.stateLocked()
+	g.mu.Unlock()
+	message := "yapay zekâ beraberliği kabul etmedi"
+	if accepted {
+		message = "yapay zekâ beraberliği kabul etti"
+	}
+	writeJSON(w, http.StatusOK, aiDrawResponse{OK: true, Accepted: accepted, MessageTr: message, State: &st})
 }
 
 func handleRematch(w http.ResponseWriter, r *http.Request, mgr *Manager) {

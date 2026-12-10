@@ -13,7 +13,7 @@ func TestTenLevelRegistry(t *testing.T) {
 		t.Fatalf("got %d levels, want exactly 10", len(Levels))
 	}
 	for i, level := range Levels {
-		if level.Name != "Level "+strconv.Itoa(i+1) {
+		if level.Name != "Seviye "+strconv.Itoa(i+1) {
 			t.Fatalf("level %d has name %q", i+1, level.Name)
 		}
 		if i > 0 {

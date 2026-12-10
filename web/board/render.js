@@ -101,6 +101,7 @@
         if(host.dataset) host.dataset.boardHelp=help.id;
       }catch(e){}
     }
+    if(host.classList&&host.classList.toggle) host.classList.toggle('no-coords',!!opts.hideCoords);
     const entry=ensureBoard(host);
     const order=visualOrder(flip);
     const targets=new Set(opts.targets||[]);
@@ -214,6 +215,103 @@
       const p=board.xy(a.sq,orientation==='b');
       svg.appendChild(make('rect',{x:p.x,y:p.y,width:1,height:1,fill:a.color||'#ffd23f','fill-opacity':'0.35','class':'anno-square'}));
     });
+  };
+  // Universal pointer drag-and-drop for every interactive board. A plain
+  // tap never captures the pointer, so the compatibility click (and with it
+  // tap-to-select + tap-to-move) fires untouched. Once the gesture crosses
+  // the drag threshold the host captures the pointer, touch-action is
+  // disabled for the duration of the drag only, and the following click is
+  // suppressed so a drop cannot also register as a tap.
+  board.enableDragDrop=(host,opts)=>{
+    if(!host||!opts||host.dataset.dragDropReady) return null;
+    host.dataset.dragDropReady='1';
+    let drag=null, suppress=false, suppressTimer=null;
+    const sqAt=(x,y)=>{
+      const el=document.elementFromPoint(x,y);
+      const cell=el&&el.closest?el.closest('[data-sq]'):null;
+      return cell&&host.contains(cell)?cell.dataset.sq:null;
+    };
+    const clearDrag=(fireCancel)=>{
+      const wasMoved=!!(drag&&drag.moved);
+      if(drag&&drag.ghost) drag.ghost.remove();
+      drag=null;
+      host.style.touchAction='';
+      host.classList.remove('dragging');
+      // Only a real drag clears a selection. A tap loses its implicit
+      // pointer capture right after pointerup; treating that
+      // lostpointercapture as a cancellation would erase tap-to-select.
+      if(fireCancel&&wasMoved&&opts.onCancel) opts.onCancel();
+    };
+    host.addEventListener('click',e=>{
+      if(!suppress) return;
+      suppress=false;
+      e.preventDefault(); e.stopPropagation();
+    },true);
+    host.addEventListener('pointerdown',e=>{
+      if(drag) return; // ignore additional touches
+      if(e.pointerType==='mouse'&&e.button!==0) return;
+      const cell=e.target&&e.target.closest?e.target.closest('[data-sq]'):null;
+      if(!cell||!host.contains(cell)) return;
+      const from=cell.dataset.sq;
+      if(opts.canDrag&&!opts.canDrag(from,e)) return;
+      drag={from:from,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,ghost:null};
+      if(e.pointerType!=='mouse') host.style.touchAction='none';
+      // Deliberately no setPointerCapture yet: capturing a tap retargets
+      // the compatibility click to the host and the square is lost.
+    });
+    host.addEventListener('pointermove',e=>{
+      if(!drag||e.pointerId!==drag.id) return;
+      const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+      if(!drag.moved&&Math.hypot(dx,dy)<6) return;
+      if(!drag.moved){
+        drag.moved=true;
+        host.classList.add('dragging');
+        try{ host.setPointerCapture(e.pointerId); }catch(err){}
+        if(opts.onDragStart) opts.onDragStart(drag.from);
+        const ghost=document.createElement('div');
+        ghost.className='drag-ghost';
+        const piece=opts.makeGhost?opts.makeGhost(drag.from):null;
+        if(piece) ghost.appendChild(piece);
+        document.body.appendChild(ghost);
+        drag.ghost=ghost;
+      }
+      if(drag.ghost){
+        drag.ghost.style.left=(e.clientX-26)+'px';
+        drag.ghost.style.top=(e.clientY-26)+'px';
+      }
+      if(opts.onDragMove){ const sq=sqAt(e.clientX,e.clientY); if(sq) opts.onDragMove(sq); }
+    });
+    host.addEventListener('pointerup',async e=>{
+      if(!drag||e.pointerId!==drag.id) return;
+      const finished=drag;
+      drag=null;
+      host.style.touchAction='';
+      host.classList.remove('dragging');
+      try{ host.releasePointerCapture(finished.id); }catch(err){}
+      if(finished.ghost) finished.ghost.remove();
+      if(!finished.moved) return; // plain tap: let the click handler run
+      suppress=true;
+      clearTimeout(suppressTimer);
+      suppressTimer=setTimeout(()=>{ suppress=false; },400);
+      const to=sqAt(e.clientX,e.clientY);
+      try{
+        if(to&&opts.onDrop) await opts.onDrop(finished.from,to);
+        else if(opts.onCancel) opts.onCancel();
+      }catch(err){
+        if(opts.onError) opts.onError(err);
+        else if(opts.onCancel) opts.onCancel();
+      }
+    });
+    const cancel=e=>{
+      if(!drag) return;
+      if(e&&e.pointerId!==undefined&&e.pointerId!==drag.id) return;
+      clearDrag(true);
+    };
+    host.addEventListener('pointercancel',cancel);
+    host.addEventListener('lostpointercapture',cancel);
+    window.addEventListener('blur',()=>cancel({}));
+    document.addEventListener('visibilitychange',()=>{ if(document.hidden) cancel({}); });
+    return {cancel:()=>clearDrag(true),get drag(){return drag;}};
   };
   board.enableKeyboard=(host,activate)=>{
     if(!host||host.dataset.keyboardReady) return;

@@ -20,12 +20,20 @@
       return wrap;
     }
     function blocks(){ return state.blocks.map(b=>({type:b.select.value,text:b.input.value,fen:b.select.value==='fen'?b.input.value:''})); }
+    function showAuthPrompt(showIt){
+      const el=$('articleAuthPrompt'); if(el) el.hidden=!showIt;
+    }
     async function list(){
       const cat=(($('articleCategory')&&$('articleCategory').value)||'');
       const tag=(($('articleTag')&&$('articleTag').value)||'').trim();
       const d=await api('/api/articles'+(cat?'?category='+encodeURIComponent(cat):'')+(tag?'&tag='+encodeURIComponent(tag):''));
       const host=$('articlesGrid'); if(!host) return d;
       host.innerHTML='';
+      if(!((d&&d.articles)||[]).length){
+        const empty=document.createElement('p'); empty.className='muted';
+        empty.textContent='Bu filtre için makale bulunamadı. Filtreleri temizleyin veya ilk makaleyi siz yazın.';
+        host.appendChild(empty);
+      }
       ((d&&d.articles)||[]).forEach(a=>{
         const card=document.createElement('article'); card.className='panel';
         const h=document.createElement('h3'); h.textContent=a.title;
@@ -67,7 +75,13 @@
         category:($('articleCategoryInput')&&$('articleCategoryInput').value)||'',
         tags:tags,status:'published',blocks:blocks()
       });
-      status(d&&d.ok?('Makale yayınlandı: '+d.article.id):(d&&d.error||'Yayınlama başarısız'));
+      const needsAuth=!!(d&&!d.ok&&d.error&&/giriş|authentication/i.test(d.error));
+      showAuthPrompt(needsAuth);
+      if(needsAuth){
+        status('Makale yayınlamak için giriş yapmanız gerekir. Hesap sayfasından giriş yapın veya kaydolun.');
+      }else{
+        status(d&&d.ok?('Makale yayınlandı: '+d.article.id):(d&&d.error||'Yayınlama başarısız'));
+      }
       if(d&&d.ok) view(d.article.id);
     }
     async function react(kind){

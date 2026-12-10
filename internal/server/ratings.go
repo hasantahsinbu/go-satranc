@@ -178,7 +178,7 @@ func handleRatingsMe(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	user, err := mgr.Accounts().Current(requestToken(r, req.Token))
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, RatingsResponse{Error: "authentication required"})
+		writeJSON(w, http.StatusUnauthorized, RatingsResponse{Error: "Bu işlem için giriş yapılmalı"})
 		return
 	}
 	writeJSON(w, http.StatusOK, RatingsResponse{
