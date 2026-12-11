@@ -93,7 +93,10 @@ func ttMoveUCI(m chess.Move) string {
 }
 
 func ttParseMove(uci string) chess.Move {
-	if uci == "" {
+	// Length guard (MINIPRO-2): short inputs used to panic on the
+	// uci[0:2] / uci[2:4] slices below. Callers validate first, but this
+	// helper must be safe on any string.
+	if len(uci) < 4 || len(uci) > 5 {
 		return chess.Move{}
 	}
 	from := chess.ParseSquare(uci[0:2])

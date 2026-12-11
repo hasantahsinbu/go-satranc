@@ -12,53 +12,23 @@ import (
 
 const defaultAnalysisBudget = 25 * time.Millisecond
 
-// parseUCIMove converts "e2e4q" into a legal chess.Move.
+// parseUCIMove converts "e2e4q" into a legal chess.Move. The chess
+// package owns the single UCI grammar (MINIPRO-2): case/whitespace
+// tolerant, drops and Chess960 king-to-rook castling included.
 func parseUCIMove(p *chess.Position, uci string) (chess.Move, bool) {
-	uci = strings.ToLower(strings.TrimSpace(uci))
-	if len(uci) < 4 || len(uci) > 5 {
-		return chess.Move{}, false
-	}
-	from, to := chess.ParseSquare(uci[:2]), chess.ParseSquare(uci[2:4])
-	if !from.Valid() || !to.Valid() {
-		return chess.Move{}, false
-	}
-	var promo chess.Piece
-	if len(uci) == 5 {
-		switch uci[4] {
-		case 'q':
-			promo = chess.Queen
-		case 'r':
-			promo = chess.Rook
-		case 'b':
-			promo = chess.Bishop
-		case 'n':
-			promo = chess.Knight
-		default:
-			return chess.Move{}, false
-		}
-	}
-	for _, m := range chess.GenerateLegalMoves(p) {
-		if m.From == from && m.To == to && m.Promo == promo {
-			return m, true
-		}
-	}
-	return chess.Move{}, false
+	return chess.ParseUCIMove(p, uci)
 }
 
 // matchMove resolves a SAN or UCI token against legal moves.
 func matchMove(p *chess.Position, token string) (chess.Move, bool) {
 	t := strings.TrimSpace(token)
-	stripped := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(t, "#"), "+"), "!")
 	if m, ok := parseUCIMove(p, t); ok {
 		return m, true
 	}
-	moves := chess.GenerateLegalMoves(p)
-	for _, candidate := range []string{t, stripped} {
-		for _, m := range moves {
-			if chess.MoveToSAN(p, m) == candidate {
-				return m, true
-			}
-		}
+	// chess.ParseSAN owns the SAN tolerance policy (0-0, e8Q, e.p., !?
+	// suffixes, canonical disambiguation); ambiguous tokens are rejected.
+	if m, err := chess.ParseSAN(p, t); err == nil {
+		return m, true
 	}
 	return chess.Move{}, false
 }

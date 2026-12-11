@@ -236,7 +236,7 @@ func TestUCIMoveParsingVariants(t *testing.T) {
 	// Chess960 king-to-rook notation is accepted only when enabled. The
 	// position uses the Shredder castling encoding and has no pieces between
 	// the king and either rook.
-	f960, err := chess.FromFEN("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
+	f960, err := chess.FromFEN("r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestUCIPositionAppliesAllMoveForms(t *testing.T) {
 	}
 
 	e.chess960 = true
-	e.handlePosition(strings.Fields("position fen 4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1 moves e1h1"))
+	e.handlePosition(strings.Fields("position fen r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1 moves e1h1"))
 	if e.pos.Board[chess.ParseSquare("g1")] != chess.WK || e.pos.Board[chess.ParseSquare("f1")] != chess.WR {
 		t.Fatalf("Chess960 king-to-rook castling was not applied: %s", e.pos.FEN())
 	}

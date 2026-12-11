@@ -421,6 +421,14 @@ func FromFEN(fen string) (Position, error) {
 			return p, fmt.Errorf("invalid FEN en passant %q", fields[3])
 		}
 	}
+	// Castling rights and the en passant target must be consistent with the
+	// board (same checks ValidateFEN applies; MINIPRO-2).
+	if err := validateCastlingRights(&p); err != nil {
+		return p, err
+	}
+	if err := validateEnPassant(&p); err != nil {
+		return p, err
+	}
 	half, halfErr := strconv.Atoi(fields[4])
 	full, fullErr := strconv.Atoi(fields[5])
 	if halfErr != nil || half < 0 || strconv.Itoa(half) != fields[4] {

@@ -9,9 +9,11 @@ Summary:
 |---|----------|--------|------|
 | 1 | **High** | ❌ Failing test (release blocker) | Crazyhouse PGN export does not write the starting FEN, so drop PGNs can't be replayed |
 | 2 | **Medium** | ❌ Bug (verified) | `/api/state` reports `lastMove.from` as an off-board square (`h0`) for pocket drops |
-| 3 | Low | ⚠️ Inconsistency (pre-existing) | `chess.FromFEN` accepts FENs that `chess.ValidateFEN` rejects |
+| 3 | Low | ✅ Resolved (MINIPRO-2) | `chess.FromFEN` accepts FENs that `chess.ValidateFEN` rejects |
 | 4 | Low | ⚠️ Stale docs (pre-existing) | `docs/ROADMAP.md` "open defects" table is largely already fixed |
 | 5 | Info | ⚠️ Environment only | `go test -race` cannot run under Termux (ThreadSanitizer VMA limitation) |
+| 6 | **High** | ✅ Resolved (MINIPRO-2) | PGN annotation retention loops forever on a stray `)`/`}` (hostile PGN hangs the parser) |
+| 7 | Low | ✅ Resolved (MINIPRO-2) | `ttParseMove` panics on UCI strings shorter than 4 bytes |
 
 ---
 
@@ -137,6 +139,14 @@ endpoints would reject it.
 Route every entry point through one structural validator (or have `FromFEN` call the structural
 checks). Add a differential test over an invalid-FEN corpus.
 
+**Resolution (MINIPRO-2):** `validateCastlingRights` and `validateEnPassant` were extracted in
+`internal/chess/fenvalidate.go` and are now called by both `ValidateFEN` and `FromFEN`
+(`internal/chess/position.go`), so castling-rights-without-rook/king and inconsistent en-passant
+targets are rejected by both entry points. Covered by `TestMinipro2FENRejectsInvalid` (both parsers
+asserted per case) and the `FuzzParseFEN` equivalence invariant. Several pre-existing test fixtures
+that encoded the old permissive behaviour (rook-less castling rights, EP target with the pawn still
+on its origin square) were corrected to legal equivalents without weakening their assertions.
+
 ---
 
 ## 4. LOW — `docs/ROADMAP.md` "SOURCE-VERIFIED findings" are stale
@@ -194,3 +204,44 @@ run on the Ubuntu CI runner (see `.github/workflows/ci.yml`). No project action 
 
 All other packages pass: `go-satranc` (root), `internal/ai`, `internal/matchmaking`,
 `internal/rating`, `internal/realtime`, `internal/server`, `internal/storage`.
+
+---
+
+## MINIPRO-2 addendum (2026-12-11)
+
+### 6. HIGH — `retainPGNAnnotations` infinite loop on stray `)` / `}` — resolved (MINIPRO-2)
+
+**Symptom:** `ParsePGN("1. e4 ) e5 *")` never returns (verified: test binary spun until killed;
+a `)` inside a variation comment, e.g. `(1. d4 {yorum ) parantez} c5)`, hung the same way).
+
+**Root cause:** In `internal/chess/pgn.go` the token scanner's default branch stopped at `)`/`}`
+immediately, produced a zero-length token and reset the index to the same byte — no progress.
+
+**Fix:** `retainPGNAnnotations` was rewritten as a progress-guaranteed state machine: stray closers
+at top level are skipped, comment state takes precedence over variation depth (parens inside
+comments no longer affect nesting), `;` line comments are skipped to end-of-line, and a defensive
+`j == i` advance was added. `stripPGNAnnotations` got the same comment-precedence semantics.
+
+**Regression tests:** `TestMinipro2PGNMalformedNoHang` (stray `)`/`}`, comment-with-paren,
+unclosed comment/variation, 10,000-deep variation) in `internal/chess/minipro2_notasyon_test.go`.
+
+### 7. LOW — `ttParseMove` panics on short UCI strings — resolved (MINIPRO-2)
+
+**Symptom:** `ttParseMove("e2")` panics (`slice bounds out of range [2:4]`) in
+`internal/ai/tt_wire.go`. The only production caller validates first
+(`ttValidMoveEncoding`), so this was latent, but the helper itself was unsafe.
+
+**Fix:** Length guard (`4..5`) at the top of `ttParseMove`, returning the zero move.
+
+**Regression test:** `TestTTParseMoveShortInputNoPanic` in `internal/ai/tt_wire_test.go`.
+
+### MINIPRO-2 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages) |
+| Tests (full) | `go test -count=1 ./...` | ✅ pass (all packages) |
+| Fuzz | `FuzzParseFEN` / `FuzzParseSAN` / `FuzzParsePGN` / `FuzzParseUCI`, 60s each, `-parallel=2` | ✅ pass, no crashes (no `testdata/fuzz` corpus added) |
+| Race | `go test -race` | ⚠️ environment-limited (#5); replaced by `-count=50 -cpu=1,2,4,8` invariant stress on the notation tests, race deferred to CI (MINIPRO-10) |

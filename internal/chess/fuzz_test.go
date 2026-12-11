@@ -1,6 +1,9 @@
 package chess
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func FuzzFromFEN(f *testing.F) {
 	for _, seed := range []string{
@@ -26,11 +29,52 @@ func FuzzFromFEN(f *testing.F) {
 }
 
 func FuzzParsePGN(f *testing.F) {
-	for _, seed := range []string{"1. e4 e5", "1.e4 1...e5", "1. e4 $1 e5 $2", "garbage"} {
+	for _, seed := range []string{
+		"1. e4 e5",
+		"1.e4 1...e5",
+		"1. e4 $1 e5 $2",
+		"[Event \"Ayşe\"]\n[Result \"1-0\"]\n\n1. e4 {Türkçe yorum} e5 ;satır yorumu\n2. Nf3 (2. Bc4 c5) Nc6 1-0",
+		"\ufeff[Event \"BOM\"]\r\n\r\n1. e4 e5 *\r\n",
+		"[FEN \"4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1\"]\n\n1. exd6 e.p. Kd8 *",
+		"[Event \"Bir\"]\n\n1. e4 e5 1-0\n\n[Event \"Iki\"]\n\n1. d4 d5 *",
+		"1. e4 ) e5 *",
+		"1. e4 (1. d4 {yorum ) parantez} c5) e5 *",
+		"1. e4 " + strings.Repeat("(", 300) + "d4" + strings.Repeat(")", 300) + " e5 *",
+		"garbage",
+		"",
+	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, pgn string) {
-		_, _ = ParsePGN(pgn)
+		game, err := ParsePGN(pgn)
+		if err != nil {
+			return
+		}
+		// Başarılı parse dışa aktarılıp tekrar okunabilmeli ve aynı
+		// ana hattı vermelidir (MINIPRO-2 gidiş-dönüş değişmezi).
+		info := PGNInfo{
+			White:       game.Tags["White"],
+			Black:       game.Tags["Black"],
+			Result:      "*",
+			Moves:       game.SANs,
+			Variant:     game.Variant,
+			FEN:         game.StartFEN,
+			Annotations: game.Annotations,
+		}
+		if game.StartFEN != "" {
+			if start, ferr := FromFEN(game.StartFEN); ferr == nil {
+				info.StartMove = start.Fullmove
+				info.StartBlack = start.STM == Black
+			}
+		}
+		out := ExportPGN(info)
+		again, err := ParsePGN(out)
+		if err != nil {
+			t.Fatalf("exported PGN does not reparse: %v\ninput:\n%.500q\nexported:\n%.500q", err, pgn, out)
+		}
+		if strings.Join(again.SANs, " ") != strings.Join(game.SANs, " ") {
+			t.Fatalf("PGN round trip drift:\ninput sans %v\nexported sans %v", game.SANs, again.SANs)
+		}
 	})
 }
 

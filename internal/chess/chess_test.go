@@ -42,7 +42,7 @@ func hashWalk(p *Position, depth int, t *testing.T) {
 func TestIncrementalHashMatchesFullHash(t *testing.T) {
 	p := NewGame()
 	hashWalk(&p, 3, t)
-	special, err := FromFEN("r3k2r/P1pp1p2/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1")
+	special, err := FromFEN("r3k2r/P1p2p2/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}

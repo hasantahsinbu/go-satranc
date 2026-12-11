@@ -55,10 +55,12 @@ func TestCanonicalOpeningTranspositionAndDeepestMatch(t *testing.T) {
 }
 
 func TestCanonicalOpeningLegalityStateSensitivity(t *testing.T) {
-	base := "4k3/8/8/3pP3/8/8/8/4K3 w KQ d6 0 2"
-	withoutEP := "4k3/8/8/3pP3/8/8/8/4K3 w KQ - 0 2"
-	withoutCastle := "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2"
-	black := "4k3/8/8/3pP3/8/8/8/4K3 b KQ d6 0 2"
+	// MINIPRO-2: rok hakları için kaleler şahın yanında olmalı ve EP
+	// yalnızca beyaz sıradayken d6 olabilir; fixture'lar buna göre yasal.
+	base := "4k3/8/8/3pP3/8/8/8/R3K2R w KQ d6 0 2"
+	withoutEP := "4k3/8/8/3pP3/8/8/8/R3K2R w KQ - 0 2"
+	withoutCastle := "4k3/8/8/3pP3/8/8/8/R3K2R w - d6 0 2"
+	black := "4k3/8/8/3pP3/8/8/8/R3K2R b KQ - 0 2"
 	keys := map[string]string{
 		"base": CanonicalOpeningKey(base), "ep": CanonicalOpeningKey(withoutEP),
 		"castle": CanonicalOpeningKey(withoutCastle), "side": CanonicalOpeningKey(black),

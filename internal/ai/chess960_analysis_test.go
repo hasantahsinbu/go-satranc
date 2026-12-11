@@ -7,7 +7,7 @@ import (
 )
 
 func TestChess960AnalysisDerivesRooksFromBoard(t *testing.T) {
-	p, err := chess.FromFEN("4k3/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
+	p, err := chess.FromFEN("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}

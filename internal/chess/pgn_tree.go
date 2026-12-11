@@ -76,6 +76,11 @@ var (
 	cslAnnotationRE = regexp.MustCompile(`\[%csl ([^\]]+)\]`)
 )
 
+// maxPGNTreeDepth bounds variation nesting accepted by ParsePGNTree
+// (MINIPRO-2). Deeper variations are skipped as a balanced group instead
+// of recursing; the main line after the group is still parsed.
+const maxPGNTreeDepth = 256
+
 // ExportPGNTree serializes a tree with comments, NAGs, arrows and highlights.
 // SAN output is standard English SAN, independent of UI language.
 func ExportPGNTree(info PGNInfo, root []*TreeNode) string {
@@ -164,6 +169,12 @@ func writeTreeNodes(nodes []*TreeNode, fullMove int, whiteToMove bool) string {
 // ParsePGNTree parses tags and movetext with comments, NAGs and annotations.
 func ParsePGNTree(pgn string) (PGNInfo, []*TreeNode) {
 	info := PGNInfo{Result: "*"}
+	// The tree codec has no error return; oversized input yields an empty
+	// tree instead of unbounded work (MINIPRO-2).
+	if len(pgn) > maxPGNInputSize {
+		return info, nil
+	}
+	pgn = strings.TrimPrefix(pgn, "\ufeff")
 	movetext := []string{}
 	for _, raw := range strings.Split(pgn, "\n") {
 		line := strings.TrimSpace(raw)
@@ -196,8 +207,9 @@ func ParsePGNTree(pgn string) (PGNInfo, []*TreeNode) {
 			movetext = append(movetext, line)
 		}
 	}
-	tokens := tokenizePGNTree(strings.Join(movetext, " "))
-	parsedRoot, _ := parsePGNTreeTokens(tokens, 0, 1, true)
+	// Newlines are preserved so ';' line comments end at a line boundary.
+	tokens := tokenizePGNTree(strings.Join(movetext, "\n"))
+	parsedRoot, _ := parsePGNTreeTokens(tokens, 0, 1, true, 0)
 	root := chainPGNNodes(parsedRoot)
 	AssignNodeIDs(root, "", 0)
 	return info, root
@@ -234,6 +246,7 @@ func tokenizePGNTree(s string) []string {
 	var out []string
 	var buf strings.Builder
 	inComment := false
+	inLineComment := false
 	flush := func() {
 		if v := strings.TrimSpace(buf.String()); v != "" {
 			out = append(out, v)
@@ -249,15 +262,26 @@ func tokenizePGNTree(s string) []string {
 			}
 			continue
 		}
+		if inLineComment {
+			if r == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
 		switch r {
 		case '{':
 			flush()
 			buf.WriteRune(r)
 			inComment = true
+		case ';':
+			// PGN line comment: discard through end of line; its words
+			// must not become moves (MINIPRO-2).
+			flush()
+			inLineComment = true
 		case '(', ')':
 			flush()
 			out = append(out, string(r))
-		case ' ', '\t', '\n':
+		case ' ', '\t', '\n', '\r':
 			flush()
 		default:
 			buf.WriteRune(r)
@@ -267,15 +291,42 @@ func tokenizePGNTree(s string) []string {
 	return out
 }
 
-func parsePGNTreeTokens(tokens []string, pos, fullMove int, whiteToMove bool) ([]*TreeNode, int) {
+func parsePGNTreeTokens(tokens []string, pos, fullMove int, whiteToMove bool, depth int) ([]*TreeNode, int) {
 	nodes := []*TreeNode{}
 	for pos < len(tokens) {
 		tok := tokens[pos]
 		switch {
-		case tok == ")" || tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*":
+		case tok == ")":
+			if depth == 0 {
+				// Stray closers left behind by a skipped over-deep
+				// variation (or malformed input): consume and continue
+				// so the main line after the group is still parsed.
+				pos++
+				continue
+			}
+			return nodes, pos
+		case tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*":
 			return nodes, pos
 		case tok == "(":
-			child, next := parsePGNTreeTokens(tokens, pos+1, fullMove, whiteToMove)
+			if depth >= maxPGNTreeDepth {
+				// Skip the balanced group iteratively instead of
+				// recursing deeper (MINIPRO-2 hostile-input bound).
+				nest := 0
+				for pos < len(tokens) {
+					if tokens[pos] == "(" {
+						nest++
+					} else if tokens[pos] == ")" {
+						nest--
+						if nest == 0 {
+							pos++
+							break
+						}
+					}
+					pos++
+				}
+				continue
+			}
+			child, next := parsePGNTreeTokens(tokens, pos+1, fullMove, whiteToMove, depth+1)
 			pos = next
 			if len(nodes) > 0 {
 				nodes[len(nodes)-1].SideVariations = append(nodes[len(nodes)-1].SideVariations, child...)

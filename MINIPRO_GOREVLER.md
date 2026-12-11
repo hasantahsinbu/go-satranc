@@ -122,13 +122,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_1_rapor.md`
   - Not: 6 pozisyon + ayna perft tablosu ve divide birebir doğrulandı, özel kurallar ile make/unmake/Zobrist invariantları alt testlerle kanıtlandı; motorda hata bulunmadı.
 
-- [ ] **MINIPRO-2** — Notasyon: FEN, SAN, UCI, PGN ayrıştırma ve üretimi
+- [x] **MINIPRO-2** — Notasyon: FEN, SAN, UCI, PGN ayrıştırma ve üretimi
   - **Oku:** `docs/minipro/minipro_2.txt`
   - **Yap:** Gidiş-dönüş ve geçersiz girdi testleri; SAN belirsizlik giderme; PGN yorum/varyasyon/NAG desteği;
     4 fuzz hedefi, her biri en az 60 sn; çökme girdilerini `testdata/fuzz` korpusuna ekle.
   - **Ek doğrulama:** `go test -run=^$ -fuzz=<Hedef> -fuzztime=60s ./<paket>`
   - **Çıktı:** `docs/minipro/raporlar/minipro_2_rapor.md`
-  - Not:
+  - Not: FEN rok/EP tutarlılığı FromFEN'e taşındı, SAN/UCI tek çözümleyiciyle kanıtlandı, PGN çok-oyun/BOM/sınırlarla sertleştirildi ve retainPGNAnnotations sonsuz döngüsü giderildi; 4 fuzz hedefi 60'ar saniye çökmesiz koştu.
 
 - [ ] **MINIPRO-3** — Oyun yaşam döngüsü, sonuçlar ve satranç saati
   - **Oku:** `docs/minipro/minipro_3.txt`

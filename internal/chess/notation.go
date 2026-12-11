@@ -93,6 +93,132 @@ func MoveToSAN(p *Position, m Move) string {
 	return san
 }
 
+// MoveToUCI renders m in UCI long-algebraic form ("e2e4", "e7e8q", "N@f3").
+// Chess960 castling is rendered with the king's destination square
+// ("e1g1"); ParseUCIMove additionally accepts the king-to-rook spelling
+// ("e1h1") when the position is Chess960.
+func MoveToUCI(m Move) string {
+	if m.IsDrop() {
+		return PieceLetter(m.Promo) + "@" + squareName(m.To)
+	}
+	s := squareName(m.From) + squareName(m.To)
+	if m.Flags.Has(FlagPromotion) {
+		switch m.Promo {
+		case Queen, Rook, Bishop, Knight, King:
+			s += strings.ToLower(pieceLetter(m.Promo))
+		}
+	}
+	return s
+}
+
+// ParseUCIMove resolves a UCI token against the legal moves of p.
+//
+// Tolerance policy (MINIPRO-2): surrounding whitespace and upper case
+// ("E7E8Q") are accepted. Promotion requires the fifth character; a bare
+// drop without a pocket piece, a king drop, the "0000" null move and any
+// token that is not a legal move are rejected. In a Chess960 position both
+// the king-destination and the king-to-rook castling spellings are
+// accepted; in a standard position only the king-destination spelling is.
+func ParseUCIMove(p *Position, uci string) (Move, bool) {
+	if p == nil {
+		return Move{}, false
+	}
+	token := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(uci, "\ufeff")))
+	legal := GenerateLegalMoves(p)
+	if at := strings.IndexByte(token, '@'); at >= 0 {
+		if len(token) != 4 || at != 1 {
+			return Move{}, false
+		}
+		piece := PieceFromLetter(token[:1])
+		to := ParseSquare(token[2:])
+		if piece == Empty || piece == King || !to.Valid() {
+			return Move{}, false
+		}
+		for _, m := range legal {
+			if m.IsDrop() && m.To == to && m.Promo == piece {
+				return m, true
+			}
+		}
+		return Move{}, false
+	}
+	if len(token) != 4 && len(token) != 5 {
+		return Move{}, false
+	}
+	from := ParseSquare(token[:2])
+	to := ParseSquare(token[2:4])
+	if !from.Valid() || !to.Valid() {
+		return Move{}, false
+	}
+	var promo Piece
+	if len(token) == 5 {
+		switch token[4] {
+		case 'q':
+			promo = Queen
+		case 'r':
+			promo = Rook
+		case 'b':
+			promo = Bishop
+		case 'n':
+			promo = Knight
+		case 'k':
+			promo = King
+		default:
+			return Move{}, false
+		}
+	}
+	for _, m := range legal {
+		if m.From == from && m.To == to && m.Promo == promo {
+			return m, true
+		}
+	}
+	// Chess960: king "captures" its own rook. The castling move in the
+	// legal list already names the king's destination, so match the rook
+	// square recorded for that side (RookFrom), falling back to any own
+	// rook on the correct side of the king when RookFrom is unset.
+	if p.IsChess960() && len(token) == 4 {
+		moving := p.Board[from]
+		if moving == Empty || pieceType(moving) != King || pieceColor(moving) != p.STM {
+			return Move{}, false
+		}
+		target := p.Board[to]
+		if target == Empty || pieceType(target) != Rook || pieceColor(target) != p.STM {
+			return Move{}, false
+		}
+		ci := colorIndex(p.STM)
+		var found Move
+		matches := 0
+		for _, m := range legal {
+			if m.From != from {
+				continue
+			}
+			side := -1
+			if m.Flags.Has(FlagCastleK) {
+				side = 0
+			} else if m.Flags.Has(FlagCastleQ) {
+				side = 1
+			}
+			if side < 0 {
+				continue
+			}
+			rookSq := p.RookFrom[ci][side]
+			if rookSq.valid() {
+				if rookSq == to {
+					found, matches = m, matches+1
+				}
+				continue
+			}
+			kingside := side == 0
+			if (kingside && fileOf(to) > fileOf(from)) || (!kingside && fileOf(to) < fileOf(from)) {
+				found, matches = m, matches+1
+			}
+		}
+		if matches == 1 {
+			return found, true
+		}
+	}
+	return Move{}, false
+}
+
 // PGNInfo holds the metadata needed to export a PGN movetext.
 type PGNInfo struct {
 	Event       string
@@ -248,37 +374,59 @@ func ExportPGN(info PGNInfo) string {
 	if start < 1 {
 		start = 1
 	}
+	// Movetext is wrapped at 80 columns (MINIPRO-2): tokens are written
+	// through a line writer that breaks before a token that would exceed
+	// the limit. A single token longer than 80 columns stays on its own
+	// line; breaking inside a token would corrupt the notation.
+	writeToken := func(lineLen *int, tok string) {
+		if *lineLen > 0 {
+			if *lineLen+1+len(tok) > 80 {
+				b.WriteByte('\n')
+				*lineLen = 0
+			} else {
+				b.WriteByte(' ')
+				*lineLen++
+			}
+		}
+		b.WriteString(tok)
+		*lineLen += len(tok)
+	}
+	lineLen := 0
 	for i, san := range info.Moves {
 		if info.StartBlack {
 			if i%2 == 0 {
 				if i == 0 {
-					fmt.Fprintf(&b, "%d... %s", start, san)
-				} else {
-					b.WriteString(san)
+					writeToken(&lineLen, strconv.Itoa(start)+"...")
 				}
 			} else {
-				fmt.Fprintf(&b, "%d. %s", start+(i+1)/2, san)
+				writeToken(&lineLen, strconv.Itoa(start+(i+1)/2)+".")
 			}
 		} else if i%2 == 0 {
-			fmt.Fprintf(&b, "%d. %s", start+i/2, san)
-		} else {
-			b.WriteString(san)
+			writeToken(&lineLen, strconv.Itoa(start+i/2)+".")
 		}
+		writeToken(&lineLen, san)
 		if ann, ok := info.Annotations[strconv.Itoa(i+1)]; ok {
-			if ann.Comment != "" {
-				fmt.Fprintf(&b, "{%s} ", ann.Comment)
+			// Comment and [%csl ...] highlights share one {...} comment
+			// (the portable PGN spelling; a bare [%csl] outside a comment
+			// is not re-readable). Braces inside the comment text are
+			// dropped so they cannot terminate the comment early.
+			comment := strings.NewReplacer("{", "", "}", "").Replace(ann.Comment)
+			if len(ann.Highlights) > 0 {
+				if comment != "" {
+					comment += " "
+				}
+				comment += "[%csl " + strings.Join(ann.Highlights, ",") + "]"
+			}
+			if words := strings.Fields(comment); len(words) > 0 {
+				words[0] = "{" + words[0]
+				words[len(words)-1] += "}"
+				for _, w := range words {
+					writeToken(&lineLen, w)
+				}
 			}
 			for _, nag := range ann.NAGs {
-				fmt.Fprintf(&b, "%s ", nag)
+				writeToken(&lineLen, nag)
 			}
-			if len(ann.Highlights) > 0 {
-				fmt.Fprintf(&b, "[%%csl %s] ", strings.Join(ann.Highlights, ","))
-			}
-		}
-		if (i+1)%10 == 0 {
-			b.WriteByte('\n')
-		} else {
-			b.WriteByte(' ')
 		}
 	}
 	result := info.Result
@@ -287,7 +435,7 @@ func ExportPGN(info PGNInfo) string {
 	default:
 		result = "*"
 	}
-	b.WriteString(result)
+	writeToken(&lineLen, result)
 	b.WriteString("\n")
 	return b.String()
 }

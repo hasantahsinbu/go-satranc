@@ -76,6 +76,28 @@ func ValidateFEN(fen string) error {
 		return fmt.Errorf("a side cannot have more than 8 pawns")
 	}
 
+	if err := validateCastlingRights(&p); err != nil {
+		return err
+	}
+	if err := validateEnPassant(&p); err != nil {
+		return err
+	}
+
+	if !p.IsAntichess() {
+		other := p.STM.Opponent()
+		if isKingAttacked(&p, other) {
+			return fmt.Errorf("side not to move is in check")
+		}
+	}
+	return nil
+}
+
+// validateCastlingRights enforces that every claimed castling right has its
+// king (and rook) on the required squares. It is shared by FromFEN and
+// ValidateFEN so both entry points reject exactly the same castling fields
+// (MINIPRO-2; errors.md #3). Chess960 rights name the rook file (Shredder),
+// standard rights require the orthodox home squares.
+func validateCastlingRights(p *Position) error {
 	if p.IsChess960() {
 		for _, color := range []Color{White, Black} {
 			ci := colorIndex(color)
@@ -96,51 +118,55 @@ func ValidateFEN(fen string) error {
 				}
 			}
 		}
-	} else {
-		if p.Castling&CastleWK != 0 && (p.Board[4] != WK || p.Board[7] != WR) {
-			return fmt.Errorf("castling right K without king and rook on home squares")
-		}
-		if p.Castling&CastleWQ != 0 && (p.Board[4] != WK || p.Board[0] != WR) {
-			return fmt.Errorf("castling right Q without king and rook on home squares")
-		}
-		if p.Castling&CastleBK != 0 && (p.Board[116] != BK || p.Board[119] != BR) {
-			return fmt.Errorf("castling right k without king and rook on home squares")
-		}
-		if p.Castling&CastleBQ != 0 && (p.Board[116] != BK || p.Board[112] != BR) {
-			return fmt.Errorf("castling right q without king and rook on home squares")
-		}
+		return nil
 	}
-
-	if p.EP.valid() {
-		if p.Board[p.EP] != Empty {
-			return fmt.Errorf("en passant target square %s is occupied", squareName(p.EP))
-		}
-		wantRank := 2
-		behind := p.EP + 16
-		front := p.EP - 16
-		expected := WP
-		if p.STM == White {
-			wantRank = 5
-			behind = p.EP - 16
-			front = p.EP + 16
-			expected = BP
-		}
-		if rankOf(p.EP) != wantRank {
-			return fmt.Errorf("en passant square %s is inconsistent with side to move", squareName(p.EP))
-		}
-		if behind.valid() && p.Board[behind] != expected {
-			return fmt.Errorf("no pawn behind en passant square %s", squareName(p.EP))
-		}
-		if front.valid() && p.Board[front] != Empty {
-			return fmt.Errorf("en passant path is blocked at %s", squareName(front))
-		}
+	if p.Castling&CastleWK != 0 && (p.Board[squareAt(4, 0)] != WK || p.Board[squareAt(7, 0)] != WR) {
+		return fmt.Errorf("castling right K without king and rook on home squares")
 	}
+	if p.Castling&CastleWQ != 0 && (p.Board[squareAt(4, 0)] != WK || p.Board[squareAt(0, 0)] != WR) {
+		return fmt.Errorf("castling right Q without king and rook on home squares")
+	}
+	if p.Castling&CastleBK != 0 && (p.Board[squareAt(4, 7)] != BK || p.Board[squareAt(7, 7)] != BR) {
+		return fmt.Errorf("castling right k without king and rook on home squares")
+	}
+	if p.Castling&CastleBQ != 0 && (p.Board[squareAt(4, 7)] != BK || p.Board[squareAt(0, 7)] != BR) {
+		return fmt.Errorf("castling right q without king and rook on home squares")
+	}
+	return nil
+}
 
-	if !p.IsAntichess() {
-		other := p.STM.Opponent()
-		if isKingAttacked(&p, other) {
-			return fmt.Errorf("side not to move is in check")
-		}
+// validateEnPassant enforces that a FEN en passant target is on the correct
+// rank for the side to move, is empty, has the pawn that just double-pushed
+// behind it, and has an empty square in front of it. Shared by FromFEN and
+// ValidateFEN (MINIPRO-2; errors.md #3).
+func validateEnPassant(p *Position) error {
+	if !p.EP.valid() {
+		return nil
+	}
+	if p.Board[p.EP] != Empty {
+		return fmt.Errorf("en passant target square %s is occupied", squareName(p.EP))
+	}
+	wantRank := 2
+	behind := p.EP + 16
+	front := p.EP - 16
+	expected := WP
+	if p.STM == White {
+		wantRank = 5
+		behind = p.EP - 16
+		front = p.EP + 16
+		expected = BP
+	}
+	if rankOf(p.EP) != wantRank {
+		return fmt.Errorf("en passant square %s is inconsistent with side to move", squareName(p.EP))
+	}
+	if behind.valid() && p.Board[behind] != expected {
+		return fmt.Errorf("no pawn behind en passant square %s", squareName(p.EP))
+	}
+	if front.valid() && p.Board[front] != Empty {
+		return fmt.Errorf("en passant path is blocked at %s", squareName(front))
+	}
+	if !behind.valid() || !front.valid() {
+		return fmt.Errorf("en passant square %s is inconsistent with side to move", squareName(p.EP))
 	}
 	return nil
 }

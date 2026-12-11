@@ -43,3 +43,19 @@ func TestTTMoveWirePromotionAndInvalid(t *testing.T) {
 		t.Fatal("invalid encoding accepted")
 	}
 }
+
+// MINIPRO-2 regresyonu: boyu 4'ten küçük girdiler ttParseMove'u panic
+// etmemeli (önceden uci[2:4] slicing panik üretiyordu).
+func TestTTParseMoveShortInputNoPanic(t *testing.T) {
+	for _, s := range []string{"", "e", "e2", "e2e", "e2e4qq", "z9z9"} {
+		m := ttParseMove(s)
+		if s == "z9z9" || len(s) < 4 || len(s) > 5 {
+			if m.From != 0 && m.To != 0 {
+				t.Fatalf("ttParseMove(%q) = %+v, want zero move", s, m)
+			}
+		}
+	}
+	if m := ttParseMove("e2e4"); m.From == 0 || m.To == 0 {
+		t.Fatalf("ttParseMove(e2e4) broken: %+v", m)
+	}
+}

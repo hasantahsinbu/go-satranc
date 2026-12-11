@@ -602,7 +602,7 @@ func TestMinipro1MakeUnmakeInvariant(t *testing.T) {
 		{"position4", "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1"},
 		{"position4-mirror", "r2q1rk1/pP1p2pp/Q4n2/bbp1p3/Np6/1B3NBn/pPPP1PPP/R3K2R b KQ - 0 1"},
 		{"position5", "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8"},
-		{"castling-and-ep", "r3k2r/P1pp1p2/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1"},
+		{"castling-and-ep", "r3k2r/P1p2p2/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

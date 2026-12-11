@@ -56,7 +56,7 @@ func TestChess960StartFENRoundTrip(t *testing.T) {
 
 func TestChess960RookAndKingMoveClearRights(t *testing.T) {
 	// King on g1 (off e1) with rooks on a1 and h1.
-	p, err := FromFEN("4k3/8/8/8/8/8/8/R4K1R w HAha - 0 1")
+	p, err := FromFEN("r3k2r/8/8/8/8/8/8/R4K1R w HAha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestChess960RookAndKingMoveClearRights(t *testing.T) {
 	}
 
 	// Rook on h1 ( kingside) moving clears only the kingside right.
-	q, err := FromFEN("4k3/8/8/8/8/8/8/R4K1R w HAha - 0 1")
+	q, err := FromFEN("r3k2r/8/8/8/8/8/8/R4K1R w HAha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,11 +146,11 @@ func TestChess960RookOnlyCastleMakeUnmake(t *testing.T) {
 }
 
 func TestCastlingHashDistinguishesRookFiles(t *testing.T) {
-	a, err := FromFEN("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
+	a, err := FromFEN("r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := FromFEN("4k3/8/8/8/8/8/8/2R1K2R w CAha - 0 1")
+	b, err := FromFEN("r3k2r/8/8/8/8/8/8/2R1K2R w CHha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestCastlingHashDistinguishesRookFiles(t *testing.T) {
 }
 
 func TestChess960Castling(t *testing.T) {
-	p, err := FromFEN("4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1")
+	p, err := FromFEN("r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestChess960Castling(t *testing.T) {
 				}
 			}
 			UnmakeMove(&p, m, u)
-			if p.FEN() != "4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1" {
+			if p.FEN() != "r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1" {
 				t.Fatalf("unmake did not restore position: %s", p.FEN())
 			}
 		}

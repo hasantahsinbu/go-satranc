@@ -302,7 +302,7 @@ func TestAuditChess960NoRightsFENRetainsIdentity(t *testing.T) {
 		}
 	}
 
-	legacy := "4k3/8/8/8/8/8/8/R3K2R w HAha - 0 1"
+	legacy := "r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1"
 	withRights, err := FromFEN(legacy)
 	if err != nil {
 		t.Fatal(err)
