@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -83,8 +84,8 @@ func (s *RushService) clock() time.Time {
 
 func rushID() string {
 	buf := make([]byte, 12)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+		panic("server: crypto/rand failure in rushID: " + err.Error())
 	}
 	return hex.EncodeToString(buf)
 }

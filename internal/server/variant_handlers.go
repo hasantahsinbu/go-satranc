@@ -87,7 +87,7 @@ func HandleVariantCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	now := time.Now().UTC()
 	rec := storage.VariantRecord{ID: id, OwnerID: owner, Title: spec.Name, FEN: spec.StartFEN,
 		Side: "w", Variant: "custom", Canonical: canonical, Public: public,
-		ShareCode: custom.ShareCode(canonical), Width: uint8(spec.Board.Width), Height: uint8(spec.Board.Height),
+		ShareCode: custom.ShareCode(canonical), Width: uint8(spec.Board.Width), Height: uint8(spec.Board.Height), // #nosec G115 -- custom board parser bounds dimensions to 1..10
 		Version: 1, Verified: true, CreatedAt: now, UpdatedAt: now}
 	if err := repo.PutVariant(rec); err != nil {
 		writeJSON(w, http.StatusInternalServerError, APIError{Error: "could not save variant"})

@@ -217,6 +217,6 @@ func NewWebRouter(fsys fs.FS) http.Handler {
 		default:
 			w.Header().Set("Content-Type", "application/octet-stream")
 		}
-		_, _ = w.Write(data)
+		_, _ = w.Write(data) // #nosec G705 -- data is an embedded static asset selected by the allowlist above, never user input
 	})
 }

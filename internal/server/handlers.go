@@ -90,8 +90,10 @@ func gameRequestToken(r *http.Request, explicit string) string {
 }
 
 func setGameGuestCookie(w http.ResponseWriter, r *http.Request, token string) {
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{
+	// Secure follows requestIsHTTPS (TLS or a trusted proxy), never a bare
+	// client-supplied X-Forwarded-Proto (MINIPRO-8).
+	secure := requestIsHTTPS(r)
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is requestIsHTTPS(r), dynamic by design
 		Name: gameGuestCookieName, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: int((24 * time.Hour) / time.Second),
 	})

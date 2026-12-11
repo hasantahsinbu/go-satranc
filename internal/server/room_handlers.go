@@ -168,10 +168,21 @@ func requireRoomCredential(mgr *Manager, roomID, clientID, token string) error {
 	return nil
 }
 
+// maxActiveRooms bounds live room objects. Empty rooms are reaped after
+// EmptyRoomTTL, but at the 600/min/IP creation budget an attacker could
+// still pin thousands of rooms (and their games) in memory; the cap makes
+// the bound independent of source addresses (MINIPRO-8).
+var maxActiveRooms = 2048
+
 func handleRoomCreate(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	var req RoomRequest
 	if err := decode(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, RoomResponse{Error: "invalid JSON"})
+		return
+	}
+	if mgr.RoomCount() >= maxActiveRooms {
+		w.Header().Set("Retry-After", "60")
+		writeJSON(w, http.StatusTooManyRequests, RoomResponse{Error: "too many active rooms"})
 		return
 	}
 	s := Settings{TimeControl: req.TimeControl, BaseSeconds: req.BaseSeconds, IncrementSeconds: req.IncrementSeconds,

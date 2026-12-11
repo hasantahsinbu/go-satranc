@@ -169,13 +169,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_7_rapor.md`
   - Not: SQL olmadığı (dosya-tabanlı FileStore) kanıtlandı; kullanıcı adı benzersizliği storage kısıtı yapıldı, RMW kayıp güncellemeleri ve sürüm TOCTOU'su `writeMu` ile kapatıldı, SM-2 interval taşması tavanlandı, snapshot'a v1 sürümü eklendi, derece çifti tek satırlık `rating.batch` ile çökme-atomik yapıldı; oyun kaydı gidiş-dönüş/PGN replay/çökme kurtarma ve integration etiketli gerçek-dosya testi yeşil (race CI'a devredildi).
 
-- [ ] **MINIPRO-8** — Güvenlik, yetkilendirme ve adil oyun
+- [x] **MINIPRO-8** — Güvenlik, yetkilendirme ve adil oyun
   - **Oku:** `docs/minipro/minipro_8.txt`
   - **Yap:** govulncheck/gosec/sır taraması; kimlik doğrulama ve oturum denetimi; IDOR negatif testleri; sunucu zaman
     aşımları, gövde sınırları, CORS/CSRF/Origin, güvenlik başlıkları; hız sınırlama; oyun bütünlüğü kontrolleri.
   - **Ek doğrulama:** `govulncheck ./...`
   - **Çıktı:** `docs/minipro/raporlar/minipro_8_rapor.md`
-  - Not:
+  - Not: govulncheck yamalı toolchain'de temiz ve gosec gerçek bulguları kapatıldı; login zamanlama eşitlemesi, 600k PBKDF2, trusted-proxy Secure cookie + Origin guard, oturumların hash'li saklanması, rand fail-closed yedekleri, ayrılmış kullanıcı adları ve oda tavanı eklendi; fairplay telemetri/arena IDOR açıkları ile tek-oyun/oda negatif test matrisi yeşil (race CI'a devredildi).
 
 - [ ] **MINIPRO-9** — Performans, profilleme ve yük testi
   - **Oku:** `docs/minipro/minipro_9.txt`

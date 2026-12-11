@@ -56,7 +56,7 @@ func (b *PolyglotBook) Entries() []PolyglotEntry {
 // 16 bytes and contain at least one entry; anything else is rejected so a
 // corrupt external book cannot silently disable opening theory.
 func LoadPolyglot(path string) (*PolyglotBook, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G703 -- path is operator-configured (env/CLI), never request input
 	if err != nil {
 		return nil, err
 	}

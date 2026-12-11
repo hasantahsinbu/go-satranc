@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"strings"
@@ -132,10 +133,10 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 
 func (m *Manager) Create(s Settings) (*Game, string) {
 	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		for i := range b {
-			b[i] = byte(time.Now().UnixNano() >> (i * 8))
-		}
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		// Game IDs are owner capabilities; never fall back to time-derived
+		// bytes (MINIPRO-8).
+		panic("server: crypto/rand failure in game ID generation: " + err.Error())
 	}
 	id := hex.EncodeToString(b)
 	g := newGame(id, s)

@@ -248,7 +248,7 @@ func parseMasterFlags(args []string) (*cluster.MasterConfig, error) {
 			if cfg == nil || i+1 >= len(args) {
 				return nil, errors.New("--master-token-file requires --master-listen and a path")
 			}
-			data, err := os.ReadFile(args[i+1])
+			data, err := os.ReadFile(args[i+1]) // #nosec G703 -- operator-supplied CLI path for the local token file, not request input
 			if err != nil {
 				return nil, fmt.Errorf("master token file: %w", err)
 			}

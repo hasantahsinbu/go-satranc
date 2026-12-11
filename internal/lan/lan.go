@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -589,8 +590,8 @@ func DecodePacket(b []byte, secret string) (Packet, error) {
 
 func randomHex(n int) string {
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		panic("lan: crypto/rand failure in randomHex: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }

@@ -765,7 +765,7 @@ func (g *Game) maybeStartAI() {
 		if !g.clock.Running || g.clock.Base == 0 {
 			remaining = 2 * time.Second
 		}
-		seed := uint64(personaSeed(g.ID)) + uint64(len(g.san)+1)*0x9e3779b1
+		seed := uint64(personaSeed(g.ID)) + uint64(len(g.san)+1)*0x9e3779b1 // #nosec G115 -- personaSeed is masked to <2^63 and >=1; seed only drives a delay PRNG
 		delay = ai.HumanClubDelay(seed, remaining)
 	}
 	go func() {

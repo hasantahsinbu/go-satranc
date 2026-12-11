@@ -153,7 +153,7 @@ func tvSnapshotKey(s *TVSnapshot) string {
 	}
 	h := sha256.New()
 	h.Write([]byte(s.RoomID))
-	h.Write([]byte{byte(len(s.Moves))})
+	h.Write([]byte{byte(len(s.Moves))}) // #nosec G115 -- deliberate truncation into a snapshot cache key hash, not arithmetic
 	h.Write([]byte(s.FEN))
 	h.Write([]byte(s.Status))
 	h.Write([]byte(s.ResultReason))

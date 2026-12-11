@@ -20,14 +20,19 @@ import (
 )
 
 const (
-	pbkdf2Iterations  = 120000
+	// 600k iterations follows the OWASP 2023 recommendation for
+	// PBKDF2-HMAC-SHA256. Stored hashes carry their own iteration count, so
+	// raising this only affects newly written hashes (MINIPRO-8).
+	pbkdf2Iterations  = 600000
 	pbkdf2KeyLength   = 32
 	sessionCookieName = "gs_session"
 )
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{
+	// Secure follows requestIsHTTPS (TLS or a trusted proxy), never a bare
+	// client-supplied X-Forwarded-Proto (MINIPRO-8).
+	secure := requestIsHTTPS(r)
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is requestIsHTTPS(r), dynamic by design
 		Name: sessionCookieName, Value: token, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure,
 		MaxAge: int((24 * time.Hour) / time.Second),
@@ -47,10 +52,10 @@ func requestToken(r *http.Request, explicit string) string {
 	return ""
 }
 
-func expireSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
+func expireSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- deletion cookie mirrors the Secure flag of the cookie it deletes
 		Name: sessionCookieName, Value: "", Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r), MaxAge: -1,
 	})
 }
 
@@ -61,6 +66,18 @@ var (
 	errAccountsOff     = errors.New("hesaplar kullanılamıyor")
 	usernamePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
 )
+
+// reservedUsernames cannot be registered: staff/system-looking names would
+// let a squatter impersonate the platform (MINIPRO-8). The pattern above
+// already restricts names to ASCII, so Unicode look-alikes never reach this.
+var reservedUsernames = map[string]bool{
+	"admin": true, "administrator": true, "system": true, "root": true,
+	"support": true, "staff": true, "moderator": true, "mod": true,
+	"official": true, "helpdesk": true, "owner": true, "null": true,
+	"undefined": true, "anonymous": true, "guest": true,
+}
+
+func isReservedUsername(name string) bool { return reservedUsernames[name] }
 
 func pbkdf2Key(password, salt []byte, iterations, keyLength int) []byte {
 	h := func() hash.Hash { return sha256.New() }
@@ -76,7 +93,10 @@ func pbkdf2Key(password, salt []byte, iterations, keyLength int) []byte {
 		u := mac.Sum(nil)
 		t := append([]byte(nil), u...)
 		for i := 1; i < iterations; i++ {
-			mac = hmac.New(h, password)
+			// Reset reuses the padded key state; equivalent to a fresh
+			// hmac.New(password) per iteration at a fraction of the cost
+			// (verified against the RFC 7677 vectors, MINIPRO-8).
+			mac.Reset()
 			_, _ = mac.Write(u)
 			u = mac.Sum(nil)
 			for j := range t {
@@ -121,6 +141,21 @@ func verifyPassword(encoded, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
+// dummyPasswordHash is a syntactically valid PBKDF2 hash of a random
+// throwaway password, generated once at startup. Login verifies against it
+// when the account does not exist (or its stored hash is unusable), so a
+// failed login always costs one full PBKDF2 evaluation and unknown-user
+// probes cannot be distinguished from wrong passwords by timing (MINIPRO-8).
+var dummyPasswordHash = func() string {
+	encoded, err := hashPassword("timing-equalization-dummy-do-not-login")
+	if err != nil {
+		// crypto/rand failing at startup is unrecoverable; refuse to run
+		// with a predictable credential instead.
+		panic("server: crypto/rand unavailable for dummy password hash: " + err.Error())
+	}
+	return encoded
+}()
+
 // AccountService owns account creation and authentication. Guest sessions are
 // left untouched: accounts are an additive sign-in option.
 type AccountService struct {
@@ -150,7 +185,7 @@ func (a *AccountService) Register(username, password, email string) (PublicUser,
 		return PublicUser{}, storage.Session{}, errAccountsOff
 	}
 	name := strings.ToLower(strings.TrimSpace(username))
-	if !usernamePattern.MatchString(name) || len(password) < 8 || len(password) > 200 {
+	if !usernamePattern.MatchString(name) || isReservedUsername(name) || len(password) < 8 || len(password) > 200 {
 		return PublicUser{}, storage.Session{}, errInvalidAccount
 	}
 	encoded, err := hashPassword(password)
@@ -204,7 +239,14 @@ func (a *AccountService) Login(username, password string) (PublicUser, storage.S
 	if err != nil {
 		return PublicUser{}, storage.Session{}, err
 	}
-	if !found || !verifyPassword(u.PasswordHash, password) {
+	if !found || !strings.HasPrefix(u.PasswordHash, "pbkdf2-sha256$") {
+		// Unknown user or unusable stored hash (e.g. OAuth-only account):
+		// burn one full verification against the dummy hash so the response
+		// time matches the wrong-password path.
+		_ = verifyPassword(dummyPasswordHash, password)
+		return PublicUser{}, storage.Session{}, errBadCredentials
+	}
+	if !verifyPassword(u.PasswordHash, password) {
 		return PublicUser{}, storage.Session{}, errBadCredentials
 	}
 	sess, err := a.sessions.Issue(u.ID, "")
@@ -260,7 +302,10 @@ func (a *AccountService) Logout(token string) error {
 		// One logout invalidates every tab and device for this user.
 		a.sessions.RevokeAll(sess.UserID)
 	} else {
-		a.sessions.Revoke(sess.Token)
+		// Revoke by the raw presented token: a validated session loaded from
+		// the store carries the hashed at-rest key in its Token field
+		// (MINIPRO-8), which is not the credential.
+		a.sessions.Revoke(token)
 	}
 	return nil
 }
@@ -330,7 +375,7 @@ func handleAuthLogout(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	// Always clear the browser credential, even when the body is malformed or
 	// the session is already gone. Logout is idempotent for the client.
-	expireSessionCookie(w)
+	expireSessionCookie(w, r)
 	var req AuthRequest
 	token := req.Token
 	if err := decode(r, &req); err == nil {

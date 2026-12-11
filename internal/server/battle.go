@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"math/big"
 	"sort"
 	"strings"
@@ -76,8 +77,13 @@ func (m *BattleManager) Get(id string) (*PuzzleBattle, bool) {
 
 func randomToken(bytes int) string {
 	b := make([]byte, bytes)
-	if _, err := rand.Read(b); err != nil {
-		return hex.EncodeToString([]byte(time.Now().Format(time.RFC3339Nano)))
+	// io.ReadFull(rand.Reader) instead of rand.Read: since Go 1.26 rand.Read
+	// throws (unrecoverable) on failure; ReadFull surfaces the error so the
+	// fail-closed panic below is what actually runs (MINIPRO-8).
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		// Never degrade to a predictable time-based credential (battle ids,
+		// host tokens, OAuth state): fail closed (MINIPRO-8).
+		panic("server: crypto/rand failure in randomToken: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }
@@ -117,7 +123,7 @@ func battleSequence(seed int64) []string {
 type seededRand struct{ state uint64 }
 
 func newSeededRand(seed int64) *seededRand {
-	s := uint64(seed)
+	s := uint64(seed) // #nosec G115 -- callers pass battleSeed() output masked to <2^63, conversion is identity
 	if s == 0 {
 		s = 0x9e3779b97f4a7c15
 	}
@@ -133,7 +139,7 @@ func (r *seededRand) Int63n(n int64) int64 {
 	x ^= x >> 7
 	x ^= x << 17
 	r.state = x
-	return int64(x % uint64(n))
+	return int64(x % uint64(n)) // #nosec G115 -- remainder is < n <= MaxInt64 by the guard above, conversion cannot overflow
 }
 
 func (m *BattleManager) Create(variant string, duration int) (id string, hostToken string, battle *PuzzleBattle) {

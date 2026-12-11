@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net"
 	"net/http"
@@ -60,7 +61,7 @@ func HandleTB5Generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(os.Getenv("GO_SATRANC_TB5_TOKEN"))
-	if token == "" || r.Header.Get("X-TB5-Token") != token {
+	if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-TB5-Token")), []byte(token)) != 1 {
 		writeJSON(w, http.StatusForbidden, APIError{Error: "local operator token required"})
 		return
 	}

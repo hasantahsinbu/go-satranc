@@ -38,6 +38,15 @@ Summary:
 | 29 | Low | ✅ Resolved (MINIPRO-7) | SM-2 interval grew unbounded: after ~17 perfect grades `DueAt` left the marshalable year range and every later `PutReview` failed with a JSON year error |
 | 30 | Low | ✅ Resolved (MINIPRO-7) | `snapshot.json` carried no format version (future snapshots would be silently misread); corrupt `session-epochs.json` silently reset revocation epochs to zero |
 | 31 | Low | ✅ Resolved (MINIPRO-7) | Rating pair was two separate log lines (crash could persist half a pair — MINIPRO-6 deferral); `GameRecord.Variant` was `""` for standard games; rating writes carried zero `UpdatedAt` |
+| 32 | Medium | ✅ Resolved (MINIPRO-8) | Login skipped password verification for unknown users → username enumeration by timing |
+| 33 | Medium | ✅ Resolved (MINIPRO-8) | PBKDF2 only 120k iterations with a slow per-iteration HMAC construction |
+| 34 | Medium | ✅ Resolved (MINIPRO-8) | Session cookie `Secure` derived from untrusted `X-Forwarded-Proto`; deletion cookie lacked `Secure` |
+| 35 | Medium | ✅ Resolved (MINIPRO-8) | Fair-play telemetry writable on public-room games without a seat; arena fair-play report unauthenticated |
+| 36 | Low | ✅ Resolved (MINIPRO-8) | `crypto/rand` failure fell back to predictable time values (and a known challenge HMAC key) |
+| 37 | Low | ✅ Resolved (MINIPRO-8) | Staff/system usernames (`admin`, `system`, …) were registrable |
+| 38 | Low | ✅ Resolved (MINIPRO-8) | Room creation unbounded in count (memory exhaustion below the per-IP rate budget) |
+| 39 | Medium | ⚠️ Environment (toolchain) | 16 stdlib vulnerabilities reachable under go1.26.8; fixed in go1.26.12 (verified clean via GOTOOLCHAIN) |
+| 40 | Low | ✅ Resolved (MINIPRO-8) | Session tokens stored plaintext in the durable log/snapshot |
 
 ---
 
@@ -688,3 +697,167 @@ directory (two server processes on one dir is unsupported), `ListGames`
 full copies per analytics/social request do not scale, and a single
 applied-rating ledger remains process-local (rooms are too; the pair write
 itself is now crash-atomic).
+
+## MINIPRO-8 addendum (2026-12-11)
+
+System found (verified this session): **hand-rolled PBKDF2-HMAC-SHA256**
+(own implementation in `accounts.go`, per-user 16-byte salt, constant-time
+compare); **opaque 192-bit session tokens** (no JWT anywhere), 24h expiry,
+epoch-based mass revocation on logout; Ably JWT-style token requests are
+properly HMAC-signed and room/role-scoped (SEC-03 fix intact); LAN beacons
+HMAC-signed when a secret is configured; cluster workers use an
+HMAC challenge-response; there is **no WebSocket** (SSE+HTTP, MINIPRO-5)
+and **no password-reset flow** (MEVCUT DEĞİL). Automated scans this
+session: `govulncheck` (16 reachable stdlib issues under the installed
+go1.26.8 → 0 under go1.26.12, #39), `gosec` (155 → 133 after fixes and
+justified `#nosec` annotations; triage in the MINIPRO-8 report), secret
+patterns over tracked files (clean; all real secrets come from env vars),
+plus the existing `TestReleaseHygieneNoHardcodedSecrets` gate.
+
+### 32. MEDIUM — Login timing leaked account existence — resolved (MINIPRO-8)
+
+**Symptom:** `Login` computed `!found || !verifyPassword(...)`; Go's `||`
+short-circuits, so an unknown username returned after a map lookup while a
+wrong password burned a full PBKDF2 evaluation. OAuth-only accounts
+(marker-tagged hashes) also failed fast. Account existence was decidable
+from response timing alone (the error text was already generic).
+
+**Fix:** unknown/unusable-hash logins now verify against a startup-generated
+dummy hash at the current iteration count, so every credential failure
+costs one full PBKDF2 evaluation. Regression test:
+`TestMinipro8LoginTimingEqualized` (median-of-3 timings; absolute floor +
+loose ratio, robust to phone thermal variance).
+
+### 33. MEDIUM — PBKDF2 iterations below current guidance, slow loop — resolved (MINIPRO-8)
+
+**Symptom:** 120_000 iterations (OWASP 2023 recommends 600_000 for
+PBKDF2-HMAC-SHA256) computed with a fresh `hmac.New` per iteration
+(measured ≈202ms on the target phone). The hand-rolled KDF had no test
+vectors pinning it to the standard algorithm.
+
+**Fix:** the iteration loop now reuses the HMAC state via `Reset()`
+(bit-identical output, ≈3x faster), new hashes use 600_000 iterations
+(stored hashes keep their own count, so old passwords still verify), and
+RFC 7677 vectors pin `pbkdf2Key` exactly. `go.mod` stays dependency-free
+at `go 1.22` (stdlib `crypto/pbkdf2` needs ≥1.24; no `x/crypto` added).
+Regression tests: `TestMinipro8PBKDF2Vectors`,
+`TestPasswordHashUsesSaltedPBKDF2` (existing).
+
+### 34. MEDIUM — Cookie `Secure` trusted client-supplied X-Forwarded-Proto — resolved (MINIPRO-8)
+
+**Symptom:** `setSessionCookie`/`setGameGuestCookie`/OAuth cookies set
+`Secure` from any client's `X-Forwarded-Proto: https` header, while the
+HSTS path (`requestIsHTTPS`) correctly required a trusted proxy.
+`expireSessionCookie` set no `Secure` at all, so the deletion cookie did
+not match the cookie it was meant to clear.
+
+**Fix:** all four sites now use `requestIsHTTPS` (TLS or trusted-proxy
+https); the deletion cookie mirrors it and takes the request. The Origin
+guard in `SecurityHeaders` (#35 note) is the companion CSRF defence on top
+of SameSite=Lax. Regression test: `TestMinipro8CookieSecureTrustedProxyOnly`,
+`TestMinipro8OriginGuard`.
+
+### 35. MEDIUM — Fair-play write/read authorization gaps — resolved (MINIPRO-8)
+
+**Symptom:** `authorizeFairPlay` returned `ok || public`, and the telemetry
+POST reused it: anyone could append tab-blur/hidden-time counters to a
+public room's game (polluting the exact evidence fair-play analysis reads),
+repeatedly. `handleArenaFairPlay` had no authorization at all: anyone who
+knew an arena id could read every board's timing/engine-agreement report.
+
+**Fix:** telemetry writes require a proven seat (`authorizeFairPlayTelemetry`);
+the public report read is unchanged. The arena report now requires the
+arena host (validated session identity or server-issued host key) via the
+existing `authorizeHostLocked` pattern. Regression tests:
+`TestMinipro8FairPlayTelemetryRequiresSeat`,
+`TestMinipro8ArenaFairPlayHostOnly`. (Additionally, `SecurityHeaders` now
+rejects mutating requests whose `Origin` is cross-origin when present —
+`TestMinipro8OriginGuard` — defence in depth over SameSite=Lax; there are
+still no CORS headers anywhere, so cross-origin reads stay impossible.)
+
+### 36. LOW — crypto/rand failure degraded to predictable credentials — resolved (MINIPRO-8)
+
+**Symptom:** seven helpers fell back to `time.Now()`-derived values on
+`rand.Read` failure: battle ids/host tokens + OAuth state (`randomToken`),
+rush session ids, single-player game ids, LAN node ids — and worst,
+`realtime.Secret()` (seat reclaim tokens) and the challenge-link HMAC key,
+which fell back to the **known constant** `"go-satranc-insecure-fallback-key"`.
+Unreachable on a healthy Linux (getrandom), but a silent fail-open pattern
+in exactly the wrong place.
+
+**Fix:** every fallback now panics (fail closed). Helpers use
+`io.ReadFull(rand.Reader, …)` because Go 1.26's `rand.Read` *throws*
+(unrecoverable runtime fatal) on failure instead of returning the error —
+verified by the regression test that swaps in a failing reader; with
+`rand.Read` the test binary died, with `ReadFull` the panic is caught.
+Regression test: `TestMinipro8RandFailureFailsClosed`.
+
+### 37. LOW — Reserved usernames were registrable — resolved (MINIPRO-8)
+
+**Symptom:** the ASCII-only username pattern stopped Unicode look-alikes
+but happily registered `admin`, `system`, `root`, `support`, `staff`,
+`moderator`, `official`, `guest`, … — ready-made impersonation accounts.
+OAuth profiles named e.g. "admin" were sanitized into the same trap.
+
+**Fix:** an exact-match reserved set is rejected at `Register` (before the
+expensive hash, with the generic invalid-account error); OAuth username
+derivation suffixes reserved names with the provider. Near-misses
+(`admin123`) stay available. Regression tests:
+`TestMinipro8ReservedUsernamesRejected`, `TestMinipro8UsernameRules`.
+
+### 38. LOW — Room creation had no count bound — resolved (MINIPRO-8)
+
+**Symptom:** `/api/room/create` sat in the normal rate tier (600/min/IP)
+with no cap on live rooms; empty rooms live up to `EmptyRoomTTL` (10 min),
+so one IP could pin ~6000 game objects in memory inside the TTL window.
+
+**Fix:** the create handler returns 429 past `maxActiveRooms` (2048) live
+rooms (package var, test-adjustable) — a global bound independent of
+source-IP budgets; the manager API and its stress tests are untouched.
+Regression test: `TestMinipro8RoomCreateCap`.
+
+### 39. MEDIUM (environment) — Toolchain stdlib vulnerabilities — upgrade path verified
+
+**Symptom:** `govulncheck ./...` under the installed go1.26.8 reported 16
+reachable standard-library vulnerabilities (net/http, mime/multipart,
+crypto/x509, crypto/tls; fixed in go1.26.9–go1.26.12), exit 3. The project
+itself has zero dependencies (`go.mod` requires nothing), so there is no
+module to bump.
+
+**Resolution:** with `GOTOOLCHAIN=go1.26.12` the same scan reports
+**0 vulnerabilities affecting this code** (exit 0; one uncalled
+module-level entry remains). The `go 1.22` directive was deliberately not
+raised and no `toolchain` line was added (that would force a download on
+every machine and drop older-Go support). **Operator/CI action:** install
+Go ≥1.26.12 (MINIPRO-10's CI should pin `setup-go` to a patched release).
+This environment still defaults to 1.26.8; production hosts must not.
+
+### 40. LOW — Session tokens persisted plaintext — resolved (MINIPRO-8)
+
+**Symptom:** `session.put` log lines and `snapshot.json` carried raw
+192-bit session tokens as keys/values; anyone with the data directory
+(copy/backup) held live credentials until expiry or revocation.
+
+**Fix:** `SessionManager` now stores/looks up/deletes by
+`SHA-256(token)` (`sessionStoreKey`); raw tokens exist only in memory and
+the HttpOnly cookie. Existing stored sessions become unfindable on upgrade
+(users log in again; TTL is 24h) — deliberate fail-closed migration.
+Regression test: `TestMinipro8SessionTokenHashedAtRest` (restart
+validation, revocation, raw token absent from every durable file).
+
+### MINIPRO-8 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server ≈68s — 600k PBKDF2 registrations cost noticeably more) |
+| Kabul | `go test ./internal/server/ -run TestMinipro8 -count=10` | ✅ pass |
+| Race yerine stres | `MINIPRO_RACE=0`: HTTP/logic subset `-count=50 -cpu=1,2,4,8`; full Minipro8 `-count=10` twice | ✅ pass; race deferred to CI (MINIPRO-10) |
+| govulncheck | `govulncheck ./...` (go1.26.8) | ⚠️ 16 stdlib (toolchain, #39); `GOTOOLCHAIN=go1.26.12 govulncheck ./...` ✅ 0 affecting |
+
+Still open (see the MINIPRO-8 report): per-account login throttling beyond
+the per-IP strict tier (lockout-DoS trade-off), same-IP matchmaking
+sockpuppet detection data (move timings are kept; engine detection is out
+of scope), the unauthenticated redacted cluster-status projection, and a
+password-reset flow (does not exist).

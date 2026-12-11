@@ -42,7 +42,7 @@ type oauthProvider struct {
 }
 
 var oauthProviders = map[string]oauthProvider{
-	"google": {
+	"google": { // #nosec G101 -- env var NAMES only; secrets are read from the environment at runtime
 		Key: "google", Label: "Google",
 		ClientIDEnv: "GO_SATRANC_GOOGLE_CLIENT_ID", SecretEnv: "GO_SATRANC_GOOGLE_CLIENT_SECRET",
 		AuthURL:     "https://accounts.google.com/o/oauth2/v2/auth",
@@ -50,7 +50,7 @@ var oauthProviders = map[string]oauthProvider{
 		UserInfoURL: "https://openidconnect.googleapis.com/v1/userinfo",
 		Scope:       "openid email profile",
 	},
-	"github": {
+	"github": { // #nosec G101 -- env var NAMES only; secrets are read from the environment at runtime
 		Key: "github", Label: "GitHub",
 		ClientIDEnv: "GO_SATRANC_GITHUB_CLIENT_ID", SecretEnv: "GO_SATRANC_GITHUB_CLIENT_SECRET",
 		AuthURL:     "https://github.com/login/oauth/authorize",
@@ -58,7 +58,7 @@ var oauthProviders = map[string]oauthProvider{
 		UserInfoURL: "https://api.github.com/user",
 		Scope:       "read:user user:email",
 	},
-	"lichess": {
+	"lichess": { // #nosec G101 -- env var NAMES only; secrets are read from the environment at runtime
 		Key: "lichess", Label: "Lichess",
 		ClientIDEnv: "GO_SATRANC_LICHESS_CLIENT_ID", SecretEnv: "GO_SATRANC_LICHESS_CLIENT_SECRET",
 		AuthURL:     "https://lichess.org/oauth",
@@ -66,7 +66,7 @@ var oauthProviders = map[string]oauthProvider{
 		UserInfoURL: "https://lichess.org/api/account",
 		Scope:       "email:read",
 	},
-	"chesscom": {
+	"chesscom": { // #nosec G101 -- env var NAMES only; secrets are read from the environment at runtime
 		Key: "chesscom", Label: "Chess.com",
 		ClientIDEnv: "GO_SATRANC_CHESSCOM_CLIENT_ID", SecretEnv: "GO_SATRANC_CHESSCOM_CLIENT_SECRET",
 		AuthURL:     "https://www.chess.com/oauth/authorize",
@@ -111,7 +111,7 @@ func handleOAuthProviders(w http.ResponseWriter, r *http.Request, mgr *Manager) 
 
 func oauthRedirectURI(r *http.Request, provider string) string {
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if requestIsHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host + "/api/auth/oauth/" + provider + "/callback"
@@ -148,9 +148,9 @@ func handleOAuthFlow(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	verifier := base64.RawURLEncoding.EncodeToString(verifierBytes)
 	challengeSum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(challengeSum[:])
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{Name: "gs_oauth_state", Value: state, Path: "/api/auth/oauth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 600})
-	http.SetCookie(w, &http.Cookie{Name: "gs_oauth_pkce", Value: verifier, Path: "/api/auth/oauth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 600})
+	secure := requestIsHTTPS(r)
+	http.SetCookie(w, &http.Cookie{Name: "gs_oauth_state", Value: state, Path: "/api/auth/oauth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 600})   // #nosec G124 -- Secure is requestIsHTTPS(r), dynamic by design
+	http.SetCookie(w, &http.Cookie{Name: "gs_oauth_pkce", Value: verifier, Path: "/api/auth/oauth", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 600}) // #nosec G124 -- Secure is requestIsHTTPS(r), dynamic by design
 	q := url.Values{}
 	q.Set("client_id", provider.clientID())
 	q.Set("redirect_uri", oauthRedirectURI(r, provider.Key))
@@ -291,6 +291,11 @@ var oauthUsernameSanitizer = regexp.MustCompile(`[^a-z0-9_.-]+`)
 func sanitizeOAuthUsername(username, provider, externalID string) string {
 	name := oauthUsernameSanitizer.ReplaceAllString(strings.ToLower(strings.TrimSpace(username)), "_")
 	name = strings.Trim(name, "._-")
+	if isReservedUsername(name) {
+		// A provider profile literally named e.g. "admin" must not mint a
+		// local staff-looking account (MINIPRO-8).
+		name += "_" + provider
+	}
 	if !usernamePattern.MatchString(name) {
 		sum := sha256.Sum256([]byte(provider + ":" + externalID))
 		name = provider + "_" + hex.EncodeToString(sum[:])[:8]

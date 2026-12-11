@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -34,8 +35,10 @@ var (
 
 var challengeKey = func() []byte {
 	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return []byte("go-satranc-insecure-fallback-key")
+	if _, err := io.ReadFull(rand.Reader, key); err != nil {
+		// A known fallback HMAC key would make every challenge link
+		// forgeable; refuse to start instead (MINIPRO-8).
+		panic("server: crypto/rand failure for challenge key: " + err.Error())
 	}
 	return key
 }()

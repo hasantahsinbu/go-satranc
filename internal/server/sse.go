@@ -35,7 +35,7 @@ func ssePrepare(w http.ResponseWriter) (http.Flusher, bool) {
 func sseWrite(w http.ResponseWriter, f http.Flusher, parts ...string) error {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 	for _, part := range parts {
-		if _, err := fmt.Fprint(w, part); err != nil {
+		if _, err := fmt.Fprint(w, part); err != nil { // #nosec G705 -- event-stream frames are server-generated JSON, Content-Type is text/event-stream, not HTML
 			return err
 		}
 	}

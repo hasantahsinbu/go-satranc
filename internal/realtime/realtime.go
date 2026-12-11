@@ -451,8 +451,10 @@ func createTokenRequest(apiKey, clientID, capability string, ttl int64) (TokenRe
 
 func randomHex(n int) string {
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%016x", time.Now().UnixNano())
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		// Never degrade credentials to predictable time values: fail closed
+		// (MINIPRO-8). This covers seat secrets via Secret below.
+		panic("realtime: crypto/rand failure in randomHex: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }
@@ -460,8 +462,8 @@ func randomHex(n int) string {
 // Secret generates a long, URL-safe token used to reclaim a multiplayer seat.
 func Secret() string {
 	b := make([]byte, 18)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%036x", time.Now().UnixNano())
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		panic("realtime: crypto/rand failure in Secret: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }
@@ -470,8 +472,8 @@ func Secret() string {
 func RoomID() string {
 	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
 	b := make([]byte, 6)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%06x", time.Now().UnixNano()&0xffffff)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		panic("realtime: crypto/rand failure in RoomID: " + err.Error())
 	}
 	out := make([]byte, len(b))
 	for i, v := range b {

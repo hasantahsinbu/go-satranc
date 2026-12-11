@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
 	"strings"
@@ -10,6 +11,16 @@ import (
 
 	"go-satranc/internal/storage"
 )
+
+// sessionStoreKey is the at-rest lookup key for a session token: the SHA-256
+// of the raw credential. Raw tokens only ever live in process memory and the
+// HttpOnly cookie; the durable log/snapshot store the hash, so a leaked data
+// directory does not hand out usable sessions (MINIPRO-8). Tokens are
+// 192-bit random values, so an unsalted fast hash is not brute-forceable.
+func sessionStoreKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 // SessionManager issues and validates opaque credentials. During transition,
 // legacy clientId-only requests remain accepted when no token is supplied.
@@ -94,7 +105,9 @@ func (sm *SessionManager) Issue(userID, guestID string) (storage.Session, error)
 	sm.local[token] = sess
 	sm.mu.Unlock()
 	if sm.store != nil {
-		if err := sm.store.PutSession(sess); err != nil {
+		stored := sess
+		stored.Token = sessionStoreKey(sess.Token)
+		if err := sm.store.PutSession(stored); err != nil {
 			// A credential that was not durably accepted must never remain usable
 			// from the in-memory cache.
 			sm.mu.Lock()
@@ -115,7 +128,7 @@ func (sm *SessionManager) Revoke(token string) {
 	delete(sm.local, token)
 	sm.mu.Unlock()
 	if sm.store != nil {
-		_ = sm.store.DeleteSession(token)
+		_ = sm.store.DeleteSession(sessionStoreKey(token))
 	}
 }
 
@@ -127,7 +140,7 @@ func (sm *SessionManager) Validate(token string) (storage.Session, bool) {
 	sess, ok := sm.local[token]
 	sm.mu.RUnlock()
 	if !ok && sm.store != nil {
-		if stored, found, err := sm.store.GetSession(token); err == nil && found {
+		if stored, found, err := sm.store.GetSession(sessionStoreKey(token)); err == nil && found {
 			sess = stored
 			sm.mu.Lock()
 			sm.local[token] = stored
@@ -182,6 +195,8 @@ func (sm *SessionManager) RevokeAll(userID string) {
 	if sm.store != nil {
 		if sessions, err := sm.store.ListSessionsForUser(userID); err == nil {
 			for _, sess := range sessions {
+				// Stored records carry the hashed at-rest key in Token,
+				// which is exactly the store key (MINIPRO-8).
 				_ = sm.store.DeleteSession(sess.Token)
 			}
 		}

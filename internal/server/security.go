@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -119,11 +120,43 @@ func OpenCriticalOrHigh() []SecurityFinding {
 	return out
 }
 
+// originAllowedForMutation reports whether a mutating request's Origin, when
+// the client sends one, is same-origin with the Host the server sees. Absent
+// Origin (non-browser clients, curl, tests) is allowed: browsers always send
+// Origin on POST form/fetch submissions, and SameSite=Lax cookies are not
+// attached cross-site either, so this is defence in depth on top of SameSite
+// (MINIPRO-8).
+func originAllowedForMutation(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+func isMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
 // SecurityHeaders applies baseline browser hardening to every response. The
 // policy is compatible with the same-origin script set, inline style
 // attributes, Web Audio, IndexedDB, SSE fetches and the service worker.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isMutatingMethod(r.Method) && !originAllowedForMutation(r) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"cross-origin request rejected"}`))
+			return
+		}
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		h.Set("X-Content-Type-Options", "nosniff")

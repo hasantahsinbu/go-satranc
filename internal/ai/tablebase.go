@@ -106,10 +106,10 @@ func tbPersist(e tbEntry) {
 	if dir == "" {
 		return
 	}
-	if os.MkdirAll(dir, 0o755) != nil {
+	if os.MkdirAll(dir, 0o750) != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "cache.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, "cache.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
