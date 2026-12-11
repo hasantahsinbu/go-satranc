@@ -114,13 +114,13 @@ DURUM: TAMAMLANDI | KISMEN
 
 ## Görevler
 
-- [ ] **MINIPRO-1** — Hamle üretimi, kural motoru ve perft doğrulaması
+- [x] **MINIPRO-1** — Hamle üretimi, kural motoru ve perft doğrulaması
   - **Oku:** `docs/minipro/minipro_1.txt`
   - **Yap:** Perft/divide altyapısını kur, 6 referans pozisyonu birebir doğrula; rok, en passant, terfi, pat, tekrar,
     yetersiz materyal kurallarını alt testlerle kanıtla; make/unmake ve Zobrist invariantlarını test et.
   - **Ek doğrulama:** `go test ./... -run Perft -count=1` (ağır, -short olmadan)
   - **Çıktı:** `docs/minipro/raporlar/minipro_1_rapor.md`
-  - Not:
+  - Not: 6 pozisyon + ayna perft tablosu ve divide birebir doğrulandı, özel kurallar ile make/unmake/Zobrist invariantları alt testlerle kanıtlandı; motorda hata bulunmadı.
 
 - [ ] **MINIPRO-2** — Notasyon: FEN, SAN, UCI, PGN ayrıştırma ve üretimi
   - **Oku:** `docs/minipro/minipro_2.txt`

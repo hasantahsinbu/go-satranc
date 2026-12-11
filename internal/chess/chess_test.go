@@ -22,17 +22,8 @@ func perft(p *Position, depth int) uint64 {
 	return n
 }
 
-func TestPerftStartPosition(t *testing.T) {
-	p := NewGame()
-	want := []uint64{20, 400, 8902, 197281}
-	for d, expected := range want {
-		got := perft(&p, d+1)
-		if got != expected {
-			t.Fatalf("perft depth %d: got %d want %d", d+1, got, expected)
-		}
-	}
-}
-
+// TestPerftStartPosition moved to perft_test.go (MINIPRO-1): same counts,
+// extended to depth 5 with -short/heavy depth policy and root-restore checks.
 func hashWalk(p *Position, depth int, t *testing.T) {
 	t.Helper()
 	if want := computeHash(p); p.Hash != want {
