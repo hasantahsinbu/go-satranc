@@ -122,7 +122,7 @@ func (s *RatingService) Record(userID, variant string, outcome rating.Outcome) r
 	updated := rating.Update(s.Get(userID, variant), []rating.Outcome{outcome})
 	_ = s.store.PutRating(storage.Rating{
 		UserID: userID, Variant: variant, Rating: updated.Rating,
-		Deviation: updated.Deviation, Volatility: updated.Volatility,
+		Deviation: updated.Deviation, Volatility: updated.Volatility, UpdatedAt: time.Now().UTC(),
 	})
 	return updated
 }
@@ -208,23 +208,37 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 	guestRating := s.Get(guestID, variant)
 	updatedHost := rating.Update(hostRating, []rating.Outcome{{Opponent: guestRating, Score: hostScore}})
 	updatedGuest := rating.Update(guestRating, []rating.Outcome{{Opponent: hostRating, Score: guestScore}})
-	put := func(userID string, value rating.Rating) error {
-		return s.store.PutRating(storage.Rating{
+	stamp := time.Now().UTC()
+	record := func(userID string, value rating.Rating) storage.Rating {
+		return storage.Rating{
 			UserID: userID, Variant: variant, Rating: value.Rating,
-			Deviation: value.Deviation, Volatility: value.Volatility,
-		})
+			Deviation: value.Deviation, Volatility: value.Volatility, UpdatedAt: stamp,
+		}
 	}
-	if err := put(hostID, updatedHost); err != nil {
-		s.mu.Unlock()
-		return
-	}
-	if err := put(guestID, updatedGuest); err != nil {
-		// Roll the host back to the pre-game record: the pair is applied
-		// both-or-never from the caller's point of view, and because the
-		// game is not marked applied a retry re-applies it exactly once.
-		_ = put(hostID, hostRating)
-		s.mu.Unlock()
-		return
+	if batch, ok := any(s.store).(interface{ PutRatingsAtomic([]storage.Rating) error }); ok {
+		// Crash-atomic pair (MINIPRO-7): both records ride one durable log
+		// line, so recovery applies both or neither. On error nothing is
+		// marked applied and a retry re-applies cleanly.
+		if err := batch.PutRatingsAtomic([]storage.Rating{
+			record(hostID, updatedHost), record(guestID, updatedGuest),
+		}); err != nil {
+			s.mu.Unlock()
+			return
+		}
+	} else {
+		put := func(rec storage.Rating) error { return s.store.PutRating(rec) }
+		if err := put(record(hostID, updatedHost)); err != nil {
+			s.mu.Unlock()
+			return
+		}
+		if err := put(record(guestID, updatedGuest)); err != nil {
+			// Roll the host back to the pre-game record: the pair is applied
+			// both-or-never from the caller's point of view, and because the
+			// game is not marked applied a retry re-applies it exactly once.
+			_ = put(record(hostID, hostRating))
+			s.mu.Unlock()
+			return
+		}
 	}
 	s.markAppliedLocked(key)
 	s.mu.Unlock()

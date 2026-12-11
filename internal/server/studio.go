@@ -119,6 +119,10 @@ func handleAnalysisSave(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if id == "" {
 		id = "an-" + analysisID(req.Name, owner)
 	}
+	// Serialise the version check + write (MINIPRO-7), same TOCTOU guard
+	// as repertoire saves.
+	mgr.writeMu.Lock()
+	defer mgr.writeMu.Unlock()
 	if existing, found, _ := mgr.Store().GetAnalysis(id); found {
 		if existing.UserID != owner {
 			writeJSON(w, http.StatusForbidden, analysisSaveResponse{Error: "not your analysis"})

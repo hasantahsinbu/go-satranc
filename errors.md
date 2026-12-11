@@ -33,6 +33,11 @@ Summary:
 | 24 | Low | ✅ Resolved (MINIPRO-6) | Matchmaking range capped at 1500: pairs with a larger rating gap starved forever (then expired silently) |
 | 25 | Medium | ✅ Resolved (MINIPRO-6) | Matchmaking `poll` used a global `Find`: any identity could drain two strangers into delivered limbo; `join` after delivery expiry stayed rejected until a poll cleaned up |
 | 26 | Low | ✅ Resolved (MINIPRO-6) | `/api/analytics` truncated stored ratings to int while `/api/ratings/me` rounded — same rating displayed off by one |
+| 27 | Medium | ✅ Resolved (MINIPRO-7) | Username uniqueness lived only in `AccountService`: the store accepted duplicate normalised usernames (index hijack), and the OAuth signup race could mint an orphaned second account |
+| 28 | Medium | ✅ Resolved (MINIPRO-7) | Whole-record read-modify-write cycles lost updates: puzzle progress (2/16 concurrent solves landed), SM-2 attempts (1/24), repertoire/analysis version checks were TOCTOU (8/8 same-version saves "won") |
+| 29 | Low | ✅ Resolved (MINIPRO-7) | SM-2 interval grew unbounded: after ~17 perfect grades `DueAt` left the marshalable year range and every later `PutReview` failed with a JSON year error |
+| 30 | Low | ✅ Resolved (MINIPRO-7) | `snapshot.json` carried no format version (future snapshots would be silently misread); corrupt `session-epochs.json` silently reset revocation epochs to zero |
+| 31 | Low | ✅ Resolved (MINIPRO-7) | Rating pair was two separate log lines (crash could persist half a pair — MINIPRO-6 deferral); `GameRecord.Variant` was `""` for standard games; rating writes carried zero `UpdatedAt` |
 
 ---
 
@@ -570,3 +575,116 @@ Still open by product decision (MINIPRO-3/5, unchanged here): a disconnected
 seat pauses the clock indefinitely, so a never-finishing game never reaches
 the rating update. Colour-balanced assignment in matchmaking does not exist
 yet (see the MINIPRO-6 report for the simulation statistics).
+
+## MINIPRO-7 addendum (2026-12-11)
+
+System found (verified this session): **no SQL anywhere** — `go.mod` has no
+dependencies. Persistence is the stdlib-only `internal/storage.FileStore`:
+an append-only, fsync-per-write JSONL log (`events.jsonl`, ~35 event kinds)
+plus periodic atomic snapshots (`snapshot.json`, whole-state JSON via
+temp→fsync→rename→dir-sync), generation segments, a checksummed portable
+backup archive (v3), and a separate atomic epoch file. §2–5 of the task
+(SQL/migrations/EXPLAIN/Rows/Tx) are therefore **MEVCUT DEĞİL**; the
+file-based section (§6) was applied instead, with the schema/constraint
+inventory in the MINIPRO-7 report's extra section.
+
+### 27. MEDIUM — Username uniqueness was not a store constraint — resolved (MINIPRO-7)
+
+**Symptom:** `PutUser` accepted any record; `indexUser` overwrote the
+normalised-username index entry, so a second account with username
+`alice`/`ALICE` hijacked lookups from the first. Only `AccountService.Register`
+(holding `a.mu`) checked first; the OAuth path
+(`findOrCreateOAuthUser`) checked then wrote without that lock, so two
+concurrent first sign-ins for one external identity could mint two local
+accounts, one orphaned from its username.
+
+**Fix:** `FileStore.PutUser` now validates under `diskMu` *before* appending
+(new `commitChecked` path): a normalised username owned by a different ID
+returns `ErrDuplicateUsername` and never reaches the log. `Register`
+translates it to `errAccountConflict`; OAuth resolves the winner's account
+instead of failing. Intra-archive duplicates are also rejected in backup
+import preparation. Empty ID/username records keep legacy permissive
+behaviour. Regression test: `TestMinipro7DuplicateUsernameRejected`.
+
+**Fixture note:** two pre-existing storage tests wrote the same username for
+many different IDs (`segments_test.go`, `TestWritesAfterCompactionSurviveCrash`);
+their fixture data now uses unique usernames (assertions unchanged in strength).
+
+### 28. MEDIUM — Read-modify-write lost updates + version TOCTOU — resolved (MINIPRO-7)
+
+**Symptom (all reproduced concurrently, then fixed):** 16 concurrent puzzle
+results for one guest left only 2 solves in the ledger; 24 concurrent SM-2
+submissions left `Attempts=1`; 8 concurrent repertoire saves carrying
+`version:1` all returned 200 (version stayed 2, seven lines silently lost).
+Root cause: handlers did `Get → modify → Put` with no lock and no CAS;
+`FileStore.Put*` is a whole-record overwrite appended per call.
+
+**Fix:** `Manager.writeMu` serialises exactly those cycles
+(`handlePuzzleResult`, `handleReviewSubmit`, `saveRepertoire`,
+`handleAnalysisSave`) — the same in-process pattern league/quests/ratings
+already use. Commits stay single-line fsynced appends. Regression tests:
+`TestMinipro7PuzzleProgressConcurrentNoLostUpdate`,
+`TestMinipro7ReviewConcurrentSubmitCountsAttempts`,
+`TestMinipro7RepertoireConcurrentSaveSingleWinner`,
+`TestMinipro7AnalysisConcurrentSaveSingleWinner` (all green at
+`-count=50 -cpu=1,2,4,8`; `MINIPRO_RACE=0`, race deferred to CI).
+
+### 29. LOW — SM-2 interval overflow broke review persistence — resolved (MINIPRO-7)
+
+**Symptom:** found by #28's fix: correctly serialised perfect grades grow
+the interval ×≈2.5 per step (1, 6, 15, 38, …); around attempt 17–20
+`DueAt` exceeds year 9999 and `PutReview` fails forever with
+`Time.MarshalJSON: year outside of range [0,9999]` (handler 500). In
+production any user grading one card well ~17 times hit this.
+
+**Fix:** `ApplySM2` caps `IntervalDays` at 36500 (100 years, Anki-style).
+Regression test: `TestMinipro7SM2IntervalCapped` (200 perfect grades).
+
+### 30. LOW — No snapshot format version; corrupt epochs silently reset — resolved (MINIPRO-7)
+
+**Symptom:** `snapshot.json` had no version field, so nothing distinguished
+formats or refused a newer build's file; `GetEpochs` swallowed corrupt JSON
+and returned an empty map (revocation epochs silently zero — a later bump
+could revive pre-revocation sessions whose epoch agreed again).
+
+**Fix:** snapshots now carry `"version": 1` (written on every snapshot;
+legacy unversioned files accepted and upgraded on write; version >1 refused
+once the log is a compacted suffix). `GetEpochs` returns an error on corrupt
+or future-version files (missing file stays a legitimate empty map).
+`appendLine` also directory-syncs when it creates `events.jsonl`.
+Regression tests: `TestMinipro7SnapshotVersioning`,
+`TestMinipro7EpochsCorruptReturnsError`.
+
+### 31. LOW — Rating-pair crash window and record stamp gaps — resolved (MINIPRO-7)
+
+**Symptom:** `RecordRoomResult` wrote the pair as two log lines — a crash
+between them persisted half a pair (the exact MINIPRO-6 deferral). Also
+`GameRecord.Variant` was `""` for standard games (zero `Position.Variant`),
+and rating writes carried zero `UpdatedAt`.
+
+**Fix:** `FileStore.PutRatingsAtomic` writes both ratings as ONE log line
+(`rating.batch`): recovery applies both or neither (torn tail truncated).
+`RatingService` uses it when the store supports it and keeps the
+MINIPRO-6 two-write+rollback path otherwise (the flaky-repo test fake
+exercises that path). `persistLocked` normalises `Variant` via
+`chess.NormalizeVariant`; rating records are stamped `UpdatedAt` UTC.
+Regression tests: `TestMinipro7RatingBatchAtomic`,
+`TestMinipro7GameRecordRoundTripAndReplay` (full Fool's-mate record:
+byte-level round-trip, PGN replay to identical FEN, crash recovery with
+clock/result intact).
+
+### MINIPRO-7 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` (+ `-tags=integration` storage) | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server 51.5s) |
+| Kabul | `go test -tags=integration ./internal/storage/ -count=1` | ✅ pass (real-filesystem crash/compact/rotate/backup cycle) |
+| Race yerine stres | `MINIPRO_RACE=0`: server+storage `TestMinipro7 -count=50 -cpu=1,2,4,8` | ✅ pass; race deferred to CI (MINIPRO-10) |
+
+Still open (see the MINIPRO-7 report): no inter-process lock on the data
+directory (two server processes on one dir is unsupported), `ListGames`
+full copies per analytics/social request do not scale, and a single
+applied-rating ledger remains process-local (rooms are too; the pair write
+itself is now crash-atomic).

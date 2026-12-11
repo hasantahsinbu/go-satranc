@@ -521,8 +521,19 @@ func prepareBackupImport(store Store, archive BackupArchive, owner string, prese
 		ArticleReactions: append([]ArticleReaction(nil), archive.ArticleReactions...),
 		ArticleComments:  append([]ArticleComment(nil), archive.ArticleComments...),
 	}
+	archiveUsernames := make(map[string]string)
 	for _, archived := range archive.Users {
 		user := User{ID: archived.ID, Username: archived.Username, EmailHash: archived.EmailHash, CreatedAt: archived.CreatedAt}
+		// Two different accounts inside one archive must not claim the same
+		// normalised username (MINIPRO-7): the import would otherwise
+		// silently hijack the username index.
+		if user.Username != "" {
+			key := usernameKey(user.Username)
+			if owner, dup := archiveUsernames[key]; dup && owner != user.ID {
+				return plan, collision("username", user.Username)
+			}
+			archiveUsernames[key] = user.ID
+		}
 		if checkCollisions && user.Username != "" {
 			existing, found, err := store.GetUserByUsername(user.Username)
 			if err != nil {

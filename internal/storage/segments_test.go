@@ -15,7 +15,8 @@ func TestCompactReplayAndSegments(t *testing.T) {
 	}
 	now := time.Now()
 	for i := 0; i < 12; i++ {
-		if err := store.PutUser(User{ID: string(rune('a' + i)), Username: "u", CreatedAt: now}); err != nil {
+		id := string(rune('a' + i))
+		if err := store.PutUser(User{ID: id, Username: "user-" + id, CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -3,6 +3,7 @@ package storage
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,7 +28,18 @@ func DataDir() string {
 	return "./data"
 }
 
+// snapshotSchemaVersion is the current snapshot.json format version
+// (MINIPRO-7). Snapshots written before versioning existed have no version
+// field and are read as legacy version 0; a higher version is refused.
+const snapshotSchemaVersion = 1
+
+// ErrDuplicateUsername is returned by PutUser when the normalised username
+// already belongs to a different account ID. It is checked under diskMu
+// before the event is appended, so a rejected write never reaches the log.
+var ErrDuplicateUsername = errors.New("duplicate username")
+
 type snapshotData struct {
+	Version          int                             `json:"version"`
 	LogOffset        int64                           `json:"logOffset"`
 	Users            map[string]User                 `json:"users"`
 	Sessions         map[string]Session              `json:"sessions"`
@@ -58,7 +70,8 @@ type snapshotData struct {
 
 func newSnapshotData() snapshotData {
 	return snapshotData{
-		Users: make(map[string]User), Sessions: make(map[string]Session),
+		Version: snapshotSchemaVersion,
+		Users:   make(map[string]User), Sessions: make(map[string]Session),
 		Games: make(map[string]GameRecord), Events: make(map[string][]GameEvent),
 		Ratings: make(map[string]Rating), Tournaments: make(map[string]TournamentRecord),
 		Analyses: make(map[string]AnalysisRecord), Repertoires: make(map[string]RepertoireRecord),
@@ -176,6 +189,18 @@ func decodeSnapshot(data []byte) (snapshotData, error) {
 		value, found := fields[name]
 		if !found || string(value) == "null" {
 			return restored, fmt.Errorf("snapshot is missing required field %q", name)
+		}
+	}
+	// Format version (MINIPRO-7): absent means a legacy pre-versioning
+	// snapshot (accepted and upgraded on the next write); a version newer
+	// than this binary understands is refused rather than misread.
+	if raw, found := fields["version"]; found {
+		var version int
+		if err := json.Unmarshal(raw, &version); err != nil {
+			return restored, fmt.Errorf("snapshot version is not an integer: %w", err)
+		}
+		if version < 0 || version > snapshotSchemaVersion {
+			return restored, fmt.Errorf("unsupported snapshot version %d (this build understands up to %d)", version, snapshotSchemaVersion)
 		}
 	}
 	return restored, nil
@@ -446,6 +471,8 @@ func validateLogPayload(ev logEvent) error {
 		destination = new(GameEvent)
 	case "rating.put":
 		destination = new(Rating)
+	case "rating.batch":
+		destination = new(ratingBatch)
 	case "tournament.put":
 		destination = new(TournamentRecord)
 	case "analysis.put":
@@ -542,6 +569,13 @@ func (s *FileStore) apply(ev logEvent) error {
 		var v Rating
 		if json.Unmarshal(ev.Payload, &v) == nil {
 			s.snap.Ratings[ratingKey(v.UserID, v.Variant)] = v
+		}
+	case "rating.batch":
+		var batch ratingBatch
+		if json.Unmarshal(ev.Payload, &batch) == nil {
+			for _, v := range batch.Ratings {
+				s.snap.Ratings[ratingKey(v.UserID, v.Variant)] = v
+			}
 		}
 	case "tournament.put":
 		var v TournamentRecord
@@ -699,7 +733,10 @@ func rushBestKey(ownerID, mode string) string { return ownerID + "\x00" + mode }
 
 // appendLine appends one already-encoded event. The caller holds diskMu.
 func (s *FileStore) appendLine(line []byte) error {
-	f, err := os.OpenFile(filepath.Join(s.dir, eventsFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	path := filepath.Join(s.dir, eventsFile)
+	_, statErr := os.Stat(path)
+	created := os.IsNotExist(statErr)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -708,13 +745,30 @@ func (s *FileStore) appendLine(line []byte) error {
 		return err
 	}
 	// An acknowledged write must survive a crash, not just sit in page cache.
-	return f.Sync()
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if created {
+		// The directory entry for a brand-new log must be durable too,
+		// or a power loss can lose acknowledged writes with the file
+		// itself. Best-effort: some filesystems refuse directory sync.
+		_ = syncDirectory(s.dir)
+	}
+	return nil
 }
 
 // commit serialises the durable event (under diskMu) and separately applies
 // the in-memory change under a short mu lock. Reads never wait for fsync;
 // concurrent commits cannot reorder because diskMu is held through apply.
 func (s *FileStore) commit(kind string, value any, apply func()) error {
+	return s.commitChecked(kind, value, nil, apply)
+}
+
+// commitChecked is commit with a precondition evaluated under diskMu BEFORE
+// the event is appended. Because every writer serialises on diskMu through
+// append+apply, the check and the write are atomic against other writers:
+// a rejected write never reaches the log (MINIPRO-7 username uniqueness).
+func (s *FileStore) commitChecked(kind string, value any, check func() error, apply func()) error {
 	payload, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -723,8 +777,20 @@ func (s *FileStore) commit(kind string, value any, apply func()) error {
 	if err != nil {
 		return err
 	}
+	return s.commitEncoded(line, check, apply)
+}
+
+// commitEncoded durably appends one pre-encoded log line and then applies
+// the in-memory change. check (may be nil) runs under diskMu before the
+// append; apply runs under mu after the durable append.
+func (s *FileStore) commitEncoded(line []byte, check func() error, apply func()) error {
 	s.diskMu.Lock()
 	defer s.diskMu.Unlock()
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
+	}
 	if err := s.appendLine(line); err != nil {
 		return err
 	}
@@ -825,6 +891,10 @@ func (s *FileStore) writeSnapshotOnDisk(offset int64) error {
 	s.mu.RLock()
 	snapshot := s.snap
 	snapshot.LogOffset = offset
+	if snapshot.Version < 1 {
+		// Upgrade a legacy in-memory snapshot on write (MINIPRO-7).
+		snapshot.Version = snapshotSchemaVersion
+	}
 	data, err := json.MarshalIndent(&snapshot, "", "  ")
 	s.mu.RUnlock()
 	if err != nil {
@@ -841,7 +911,27 @@ func (s *FileStore) Close() error {
 }
 
 func (s *FileStore) PutUser(v User) error {
-	return s.commit("user.put", v, func() { s.indexUser(v) })
+	// Uniqueness constraint (MINIPRO-7): the normalised username must be
+	// unique across accounts, enforced by the store itself before the
+	// event reaches the log. Callers that raced the check (OAuth signup)
+	// get ErrDuplicateUsername and can resolve the existing account.
+	// Empty IDs/usernames keep the legacy permissive behaviour (some
+	// fixtures and backup imports store ID-only records).
+	return s.commitChecked("user.put", v, func() error {
+		if v.ID == "" {
+			return nil
+		}
+		key := usernameKey(v.Username)
+		if key == "" {
+			return nil
+		}
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if owner, ok := s.usernameIndex[key]; ok && owner != v.ID {
+			return ErrDuplicateUsername
+		}
+		return nil
+	}, func() { s.indexUser(v) })
 }
 
 // GetUserByUsername is an O(1) lookup through the normalised username index.
@@ -980,6 +1070,36 @@ func (s *FileStore) GameEventsSince(gameID string, seq uint64) ([]GameEvent, err
 
 func (s *FileStore) PutRating(v Rating) error {
 	return s.commit("rating.put", v, func() { s.snap.Ratings[ratingKey(v.UserID, v.Variant)] = v })
+}
+
+// ratingBatch is the single-log-line payload for PutRatingsAtomic.
+type ratingBatch struct {
+	Ratings []Rating `json:"ratings"`
+}
+
+// PutRatingsAtomic durably writes a whole rating pair (e.g. both players of
+// one finished game) as ONE log line (MINIPRO-7, closing the crash window
+// MINIPRO-6 deferred): replay applies either every record or none — a torn
+// final line is truncated by recovery, never half-applied. It is an
+// optional-interface extension; stores without it keep the caller's
+// two-write-plus-rollback path.
+func (s *FileStore) PutRatingsAtomic(records []Rating) error {
+	if len(records) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(ratingBatch{Ratings: records})
+	if err != nil {
+		return err
+	}
+	line, err := json.Marshal(logEvent{Kind: "rating.batch", Payload: payload})
+	if err != nil {
+		return err
+	}
+	return s.commitEncoded(line, nil, func() {
+		for _, v := range records {
+			s.snap.Ratings[ratingKey(v.UserID, v.Variant)] = v
+		}
+	})
 }
 func (s *FileStore) GetRating(userID, variant string) (Rating, bool, error) {
 	s.mu.RLock()

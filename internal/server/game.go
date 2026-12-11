@@ -153,7 +153,10 @@ func (g *Game) persistLocked() error {
 		g.createdAt = created
 	}
 	rec := storage.GameRecord{
-		ID: g.ID, Variant: g.pos.Variant, WhiteID: g.whiteID, BlackID: g.blackID,
+		// Normalise so standard games record "standard", not "" (the zero
+		// Position.Variant); every consumer buckets by this string
+		// (MINIPRO-7).
+		ID: g.ID, Variant: chess.NormalizeVariant(g.pos.Variant), WhiteID: g.whiteID, BlackID: g.blackID,
 		Result: chess.ResultString(g.result), PGN: g.pgnLocked(), SnapshotJSON: string(snap),
 		CreatedAt: created, UpdatedAt: now,
 	}

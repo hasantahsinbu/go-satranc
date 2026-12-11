@@ -161,13 +161,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_6_rapor.md`
   - Not: Glickman referansı ve monotonluk/sıfır-toplam özellikleri kanıtlandı; `RecordRoomResult` oyun-bazlı defter ve rollback ile çift-atomik/idempotent yapıldı, Glicko girdileri finite-sonuç garantisiyle sağlamlaştırıldı, kuyruk aralığı tavanı kaldırıldı ve üçüncü-kişi poll drenajı ile analytics kırpması giderildi (race CI'a devredildi).
 
-- [ ] **MINIPRO-7** — Veritabanı, kalıcılık ve veri bütünlüğü
+- [x] **MINIPRO-7** — Veritabanı, kalıcılık ve veri bütünlüğü
   - **Oku:** `docs/minipro/minipro_7.txt`
   - **Yap:** Migration up/down/up; kısıt ve indeks denetimi (EXPLAIN); Rows/Tx/context incelemesi; N+1 düzeltmeleri;
     oyun kaydı gidiş-dönüş + yeniden oynatma; kayıp güncelleme testi; gerçek DB entegrasyon testleri.
   - **Ek doğrulama:** `MINIPRO_TEST_DB_URL=... go test -tags=integration ./...` (proot Ubuntu'da yerel PostgreSQL veya SQLite)
   - **Çıktı:** `docs/minipro/raporlar/minipro_7_rapor.md`
-  - Not:
+  - Not: SQL olmadığı (dosya-tabanlı FileStore) kanıtlandı; kullanıcı adı benzersizliği storage kısıtı yapıldı, RMW kayıp güncellemeleri ve sürüm TOCTOU'su `writeMu` ile kapatıldı, SM-2 interval taşması tavanlandı, snapshot'a v1 sürümü eklendi, derece çifti tek satırlık `rating.batch` ile çökme-atomik yapıldı; oyun kaydı gidiş-dönüş/PGN replay/çökme kurtarma ve integration etiketli gerçek-dosya testi yeşil (race CI'a devredildi).
 
 - [ ] **MINIPRO-8** — Güvenlik, yetkilendirme ve adil oyun
   - **Oku:** `docs/minipro/minipro_8.txt`

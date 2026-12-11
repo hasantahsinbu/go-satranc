@@ -13,6 +13,10 @@ const (
 	defaultEasiness = 2.5
 	minEasiness     = 1.3
 	maxReviewQueue  = 20
+	// maxIntervalDays caps SM-2 growth (MINIPRO-7): uncapped, repeated
+	// perfect grades multiply the interval until DueAt leaves the
+	// marshalable year range and every later PutReview fails.
+	maxIntervalDays = 36500
 )
 
 // ApplySM2 updates one card with the standard SM-2 grading rule. It is a pure
@@ -46,6 +50,9 @@ func ApplySM2(card storage.ReviewRecord, grade int, now time.Time) storage.Revie
 	}
 	if card.IntervalDays < 1 {
 		card.IntervalDays = 1
+	}
+	if card.IntervalDays > maxIntervalDays {
+		card.IntervalDays = maxIntervalDays
 	}
 	card.LastGrade = grade
 	card.Attempts++
@@ -107,6 +114,10 @@ func handleReviewSubmit(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	owner := repertoireOwner(r, mgr, req.SessionToken)
 	id := reviewCardID(owner, req.RepertoireID, req.MoveUCI)
+	// Serialise the read-modify-write (MINIPRO-7): each submission must
+	// count exactly once in Attempts/Repetitions.
+	mgr.writeMu.Lock()
+	defer mgr.writeMu.Unlock()
 	existing, found, err := store.GetReview(id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, ReviewResponse{Error: "storage error"})

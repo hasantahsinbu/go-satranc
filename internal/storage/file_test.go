@@ -311,13 +311,13 @@ func TestWritesAfterCompactionSurviveCrash(t *testing.T) {
 	}
 	s.SetSnapshotCadence(5)
 	for i := 0; i < 10; i++ {
-		if err := s.PutUser(User{ID: "a" + strconv.Itoa(i), Username: "a", CreatedAt: time.Now().UTC()}); err != nil {
+		if err := s.PutUser(User{ID: "a" + strconv.Itoa(i), Username: "a" + strconv.Itoa(i), CreatedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Post-compaction acknowledged writes must be replayable from offset zero.
 	for i := 0; i < 3; i++ {
-		if err := s.PutUser(User{ID: "b" + strconv.Itoa(i), Username: "b", CreatedAt: time.Now().UTC()}); err != nil {
+		if err := s.PutUser(User{ID: "b" + strconv.Itoa(i), Username: "b" + strconv.Itoa(i), CreatedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -329,7 +329,7 @@ func TestWritesAfterCompactionSurviveCrash(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		id := "b" + strconv.Itoa(i)
 		u, found, err := reopened.GetUser(id)
-		if err != nil || !found || u.Username != "b" {
+		if err != nil || !found || u.Username != id {
 			t.Fatalf("post-compaction write lost: %s %+v %v %v", id, u, found, err)
 		}
 	}

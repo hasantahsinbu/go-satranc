@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -35,8 +36,12 @@ func (s *FileStore) PutEpochs(epochs map[string]uint64) error {
 	return writeFileAtomic(filepath.Join(s.dir, epochsFile), payload, 0o600)
 }
 
-// GetEpochs loads the persisted epoch map. A missing or corrupt file is treated
-// as an empty map: fail-closed behaviour is preserved through session tokens.
+// GetEpochs loads the persisted epoch map. A missing file is a legitimate
+// empty map (no revocation ever persisted). A corrupt or future-version
+// file is an error (MINIPRO-7): silently resetting epochs to zero could
+// resurrect sessions a later bump brings back into agreement. Callers that
+// cannot tolerate the error already fail closed for missing stores
+// (SessionManager.loadEpochs keeps epoch zero and rejects stale epochs).
 func (s *FileStore) GetEpochs() (map[string]uint64, error) {
 	epochIO.Lock()
 	defer epochIO.Unlock()
@@ -49,7 +54,10 @@ func (s *FileStore) GetEpochs() (map[string]uint64, error) {
 	}
 	var stored epochFile
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return make(map[string]uint64), nil
+		return nil, fmt.Errorf("decode %s: %w", epochsFile, err)
+	}
+	if stored.Version < 0 || stored.Version > 1 {
+		return nil, fmt.Errorf("unsupported %s version %d", epochsFile, stored.Version)
 	}
 	if stored.Epochs == nil {
 		stored.Epochs = make(map[string]uint64)

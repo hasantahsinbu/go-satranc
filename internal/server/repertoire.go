@@ -94,6 +94,10 @@ func saveRepertoire(w http.ResponseWriter, r *http.Request, mgr *Manager, req Re
 		}
 	}
 	owner := repertoireOwner(r, mgr, req.SessionToken)
+	// Serialise the version check + write (MINIPRO-7): the optimistic
+	// version guard is a TOCTOU unless check-and-put are atomic together.
+	mgr.writeMu.Lock()
+	defer mgr.writeMu.Unlock()
 	now := time.Now().UTC()
 	record := storage.RepertoireRecord{
 		ID: req.ID, OwnerID: owner, Color: req.Color, Name: strings.TrimSpace(req.Name),

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -343,6 +344,17 @@ func findOrCreateOAuthUser(mgr *Manager, provider, externalID, suggestedUsername
 			CreatedAt:    time.Now().UTC(),
 		}
 		if err := accounts.store.PutUser(user); err != nil {
+			if errors.Is(err, storage.ErrDuplicateUsername) {
+				// A concurrent first sign-in for this same external
+				// identity won the store constraint (MINIPRO-7): resolve
+				// that account instead of failing or minting a suffix.
+				if existing, found, lookupErr := accounts.store.GetUserByUsername(name); lookupErr == nil && found &&
+					strings.HasPrefix(existing.PasswordHash, marker) {
+					sess, issueErr := accounts.sessions.Issue(existing.ID, "")
+					return publicUser(existing), sess, issueErr
+				}
+				continue
+			}
 			return PublicUser{}, storage.Session{}, err
 		}
 		sess, err := accounts.sessions.Issue(id, "")

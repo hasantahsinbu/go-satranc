@@ -45,6 +45,15 @@ type Manager struct {
 	reviewsMu sync.Mutex
 	reviews   map[string]*reviewJob
 	reviewsWG sync.WaitGroup
+	// writeMu serialises multi-step read-modify-write cycles against the
+	// store that FileStore's whole-record Put cannot make atomic alone
+	// (MINIPRO-7): puzzle-progress results, SM-2 review submissions and
+	// version-checked repertoire/analysis saves. Without it, concurrent
+	// handlers each read the same snapshot and the last Put silently wins,
+	// losing solves, attempts and version increments. Single-process by
+	// design (the file store admits one writer process); services with
+	// their own lock (league, quests, ratings) keep using theirs.
+	writeMu sync.Mutex
 	// generatedSlots bounds post-review puzzle generation to two jobs.
 	generatedSlots chan struct{}
 	generatedMu    sync.Mutex

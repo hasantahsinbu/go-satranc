@@ -211,8 +211,12 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if record != nil && record.OwnerID != "" {
 		owner = record.OwnerID
 	}
+	// Serialise the read-modify-write (MINIPRO-7): concurrent results for
+	// the same user must each land in the ledger, not overwrite each other.
+	mgr.writeMu.Lock()
 	progress, found, err := store.GetPuzzleProgress(owner)
 	if err != nil {
+		mgr.writeMu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, PuzzleProgressResponse{Error: "storage error"})
 		return
 	}
@@ -228,9 +232,11 @@ func handlePuzzleResult(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	updated := applyPuzzleResult(progress, puzzle.ID, float64(puzzle.Rating), outcome == "solved", time.Now())
 	if err := store.PutPuzzleProgress(updated); err != nil {
+		mgr.writeMu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, PuzzleProgressResponse{Error: "storage error"})
 		return
 	}
+	mgr.writeMu.Unlock()
 	if outcome == "solved" && !alreadySolved && owner != "" {
 		if mgr.Quests() != nil {
 			mgr.Quests().RecordEvent(owner, "puzzles", 1)

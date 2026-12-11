@@ -178,6 +178,11 @@ func (a *AccountService) Register(username, password, email string) (PublicUser,
 		PasswordHash: encoded, CreatedAt: time.Now().UTC(),
 	}
 	if err := a.store.PutUser(user); err != nil {
+		if errors.Is(err, storage.ErrDuplicateUsername) {
+			// Lost a registration race at the store constraint: report the
+			// same conflict as the pre-check (MINIPRO-7).
+			return PublicUser{}, storage.Session{}, errAccountConflict
+		}
 		return PublicUser{}, storage.Session{}, err
 	}
 	sess, err := a.sessions.Issue(id, "")
