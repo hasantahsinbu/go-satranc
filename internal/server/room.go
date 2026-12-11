@@ -495,7 +495,17 @@ func (m *RoomManager) MoveDropWithSession(roomID, clientID, token, fromName, toN
 		room.mu.Unlock()
 		return errors.New("illegal move")
 	}
-	g.applyMove(*mv)
+	if !g.applyMove(*mv) {
+		// The move was rejected inside applyMove — in practice the
+		// mover's flag fell when the clock was synced. Reporting
+		// success here would tell the client a move was played that
+		// the server discarded (MINIPRO-3).
+		g.mu.Unlock()
+		room.mu.Unlock()
+		m.finalizeGame(room)
+		m.Broadcast(room, "timeout")
+		return errors.New("game is over")
+	}
 	room.DrawOfferedBy = chess.Color(0) // any move implicitly declines an offer
 	m.consumePremoveLocked(room)
 	g.mu.Unlock()
@@ -658,6 +668,7 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 	g := room.Game
 	g.mu.Lock()
 	var note string
+	var actionErr error
 	switch action {
 	case "resign":
 		if g.result.Over {
@@ -667,6 +678,11 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 		}
 		g.finish(chess.Win(seat.Color.Opponent(), "resignation"))
 		note = "resigned"
+		if g.result.Reason != "resignation" {
+			// A flag fall charged during freezing takes precedence
+			// over the resignation (server time is authoritative).
+			note = "timeout"
+		}
 		// Terminal actions are not moves, so they must persist the completed
 		// record themselves. Otherwise archives and post-game review cannot
 		// find a game that ended without a final move.
@@ -683,12 +699,30 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 			room.mu.Unlock()
 			return errors.New("game is over")
 		}
+		if !room.Started {
+			g.mu.Unlock()
+			room.mu.Unlock()
+			return errors.New("match has not started")
+		}
+		if room.DrawOfferedBy == seat.Color {
+			// Spam guard: one standing offer per player. A fresh
+			// offer becomes possible again once the opponent moves
+			// (which clears the offer) or it is declined.
+			g.mu.Unlock()
+			room.mu.Unlock()
+			return errors.New("draw already offered")
+		}
 		room.DrawOfferedBy = seat.Color
 		note = "draw_offered"
 	case "declineDraw":
 		room.DrawOfferedBy = chess.Color(0)
 		note = "draw_declined"
 	case "acceptDraw":
+		if g.result.Over {
+			g.mu.Unlock()
+			room.mu.Unlock()
+			return errors.New("game is over")
+		}
 		if room.DrawOfferedBy == chess.Color(0) || room.DrawOfferedBy == seat.Color {
 			g.mu.Unlock()
 			room.mu.Unlock()
@@ -697,6 +731,13 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 		g.finish(chess.Draw("draw agreed"))
 		room.DrawOfferedBy = chess.Color(0)
 		note = "draw_accepted"
+		if g.result.Reason != "draw agreed" {
+			// The acceptor's flag fell while freezing the clocks:
+			// the timeout result stands, so the accept did not
+			// produce an agreed draw (MINIPRO-3).
+			note = "timeout"
+			actionErr = errors.New("game is over")
+		}
 		g.persistTransitionLocked()
 	case "rematch":
 		if !g.result.Over {
@@ -733,7 +774,7 @@ func (m *RoomManager) ActionWithSession(roomID, clientID, token, action string) 
 		m.finalizeGame(room)
 	}
 	m.Broadcast(room, note)
-	return nil
+	return actionErr
 }
 
 func (m *RoomManager) Ping(roomID, clientID string) {

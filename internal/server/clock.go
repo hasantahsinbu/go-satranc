@@ -13,6 +13,49 @@ func colorIndex(c chess.Color) int {
 	return 1
 }
 
+// ClockSource is the injectable time source for a game's chess clock
+// (MINIPRO-3). Production games read the real wall clock through
+// realClockSource, whose time values carry Go's monotonic reading, so
+// elapsed-time arithmetic (now.Sub(LastTick)) is immune to wall-clock
+// jumps. Tests install a fakeClockSource and advance it explicitly; no
+// test needs to sleep. The existing Clock struct below remains the
+// persisted clock state — this interface is deliberately named
+// ClockSource to avoid breaking that public type.
+type ClockSource interface {
+	Now() time.Time
+}
+
+// realClockSource is the production ClockSource.
+type realClockSource struct{}
+
+func (realClockSource) Now() time.Time { return time.Now() }
+
+// now returns the game's authoritative current time. A nil source (games
+// constructed as bare literals, e.g. in older tests) falls back to the
+// real clock.
+func (g *Game) now() time.Time {
+	if g.clockSource != nil {
+		return g.clockSource.Now()
+	}
+	return time.Now()
+}
+
+// maxClockDuration is the largest representable time.Duration (~292 years
+// of nanoseconds). Crediting a clock must saturate here instead of
+// wrapping negative when increment leftovers accumulate.
+const maxClockDuration = time.Duration(1<<63 - 1)
+
+// creditClock adds credit to remaining, saturating at maxClockDuration.
+func creditClock(remaining, credit time.Duration) time.Duration {
+	if credit <= 0 {
+		return remaining
+	}
+	if remaining > maxClockDuration-credit {
+		return maxClockDuration
+	}
+	return remaining + credit
+}
+
 // Clock is server-authoritative: the clock of Active is charged in real time.
 type Clock struct {
 	Base       time.Duration
@@ -70,6 +113,12 @@ func presetSeconds(name string) (base, increment int, ok bool) {
 		return 180, 2, true
 	case "rapid10", "10+0":
 		return 600, 0, true
+	case "5+0":
+		return 300, 0, true
+	case "15+10":
+		return 900, 10, true
+	case "30+0":
+		return 1800, 0, true
 	case "unlimited", "casual":
 		return 0, 0, true
 	}
@@ -190,7 +239,7 @@ func timeoutSideCanMate(pos *chess.Position, side chess.Color) bool {
 // freezeClocks charges any outstanding elapsed time and then permanently
 // halts both clocks. The caller must hold g.mu.
 func (g *Game) freezeClocks() {
-	g.syncClock(time.Now())
+	g.syncClock(g.now())
 	g.clock.Running = false
 }
 
@@ -229,7 +278,8 @@ func (g *Game) abort() {
 }
 
 func (g *Game) switchClock() {
-	g.switchClockAt(time.Since(g.clock.LastTick), time.Now())
+	now := g.now()
+	g.switchClockAt(now.Sub(g.clock.LastTick), now)
 }
 
 // switchClockAt credits the mover using the thinking interval measured before
@@ -246,10 +296,16 @@ func (g *Game) switchClockAt(spent time.Duration, now time.Time) {
 		if spent < credit {
 			credit = spent
 		}
-		g.clock.Remaining[i] += credit
+		g.clock.Remaining[i] = creditClock(g.clock.Remaining[i], credit)
 	} else if g.clock.Increments[i] > 0 {
-		g.clock.Remaining[i] += g.clock.Increments[i]
+		g.clock.Remaining[i] = creditClock(g.clock.Remaining[i], g.clock.Increments[i])
 	}
 	g.clock.Active = g.pos.STM
-	g.clock.LastTick = now
+	// Never rewind LastTick: a stale/backward timestamp must not let the
+	// next sync charge the same interval twice (mirrors syncClock's guard).
+	// The production source is monotonic, so this only fires for injected
+	// sources that step backward.
+	if !now.Before(g.clock.LastTick) {
+		g.clock.LastTick = now
+	}
 }

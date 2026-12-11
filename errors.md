@@ -14,6 +14,10 @@ Summary:
 | 5 | Info | ⚠️ Environment only | `go test -race` cannot run under Termux (ThreadSanitizer VMA limitation) |
 | 6 | **High** | ✅ Resolved (MINIPRO-2) | PGN annotation retention loops forever on a stray `)`/`}` (hostile PGN hangs the parser) |
 | 7 | Low | ✅ Resolved (MINIPRO-2) | `ttParseMove` panics on UCI strings shorter than 4 bytes |
+| 8 | Medium | ✅ Resolved (MINIPRO-3) | Flagged moves reported success by room/HTTP/simul move paths |
+| 9 | Low | ✅ Resolved (MINIPRO-3) | Takeback left `moveTimes` samples and cleared a valid repetition claim |
+| 10 | Low | ✅ Resolved (MINIPRO-3) | Draw offers allowed before start, spammable, and acceptable after flag fall |
+| 11 | Low | ✅ Resolved (MINIPRO-3) | Clock increment credit could wrap past `time.Duration` max |
 
 ---
 
@@ -245,3 +249,76 @@ unclosed comment/variation, 10,000-deep variation) in `internal/chess/minipro2_n
 | Tests (full) | `go test -count=1 ./...` | ✅ pass (all packages) |
 | Fuzz | `FuzzParseFEN` / `FuzzParseSAN` / `FuzzParsePGN` / `FuzzParseUCI`, 60s each, `-parallel=2` | ✅ pass, no crashes (no `testdata/fuzz` corpus added) |
 | Race | `go test -race` | ⚠️ environment-limited (#5); replaced by `-count=50 -cpu=1,2,4,8` invariant stress on the notation tests, race deferred to CI (MINIPRO-10) |
+
+## MINIPRO-3 addendum (2026-12-11)
+
+### 8. MEDIUM — Flagged moves reported success — resolved (MINIPRO-3)
+
+**Symptom:** A move arriving after the mover's flag fall was correctly rejected by `Game.applyMove`
+(clock sync inside `applyMove` declares the timeout first), but all three callers discarded the
+`false` return: room `MoveDropWithSession` returned `nil`, single-player `handleMove` answered
+`200 {"ok":true}`, and simul `Move` returned `nil`. Clients were told a move they never played
+was accepted; only the state showed the timeout.
+
+**Fix:** All three paths now surface the rejection (`game is over` error / HTTP 400 with state);
+the room path also finalizes and broadcasts `timeout`. Regression tests:
+`TestMinipro3FlaggedMoveReturnsError` (room, HTTP, simul subtests) in
+`internal/server/minipro3_lifecycle_test.go`.
+
+### 9. LOW — Takeback did not rewind `moveTimes` and dropped valid claims — resolved (MINIPRO-3)
+
+**Symptom:** `takebackLocked` truncated `history`/`undos`/`san` and rebuilt the hash ledger, but
+left the undone plies' thinking-time samples in `moveTimes` (fair-play timing analysis then had
+more samples than moves, persisted included), and unconditionally cleared `claimableReason` —
+so a takeback landing on a third occurrence forfeited a valid threefold claim until some later
+move re-ran `checkGameEnd`.
+
+**Fix:** `moveTimes` is popped per undone ply; `claimableReason` is recomputed for the restored
+position with the same precedence as `checkGameEnd` (fifty-move overwrites threefold).
+Regression tests: `TestMinipro3TakebackFlow` (both subtests). Note the clock itself is
+intentionally **not** refunded on takeback (remaining times stay charged; only `LastTick`/`Active`
+rebase) — documented in the MINIPRO-3 report as the current rule.
+
+### 10. LOW — Draw-offer guards missing — resolved (MINIPRO-3)
+
+**Symptom:** `offerDraw` was accepted before the match started, could be spammed repeatedly by
+the same player while their offer stood, and `acceptDraw` after the game had ended (including a
+flag fall charged while freezing inside `finish`) broadcast `draw_accepted` while the stored
+result was the timeout.
+
+**Fix:** Offers require a started match; a second offer by the same player while theirs stands
+is rejected (`draw already offered`); `acceptDraw` on a finished game errors, and a flag fall
+taking precedence inside `finish` yields the `timeout` note plus an error. Resign broadcasts
+likewise use the `timeout` note when freezing pre-empts the resignation reason.
+Regression tests: `TestMinipro3DrawOfferRoomFlow`, `TestMinipro3AcceptDrawAfterFlagFall`.
+
+### 11. LOW — Clock credit could wrap `time.Duration` — resolved (MINIPRO-3)
+
+**Symptom (latent):** `switchClockAt` added Fischer increment / Bronstein credit with a bare
+`+=`. Near `math.MaxInt64` ns (~292 years) the addition wraps negative. Unreachable in real
+games (base ≤ 86400s by handler clamp), but the invariant "remaining never goes negative" should
+not depend on input clamps elsewhere.
+
+**Fix:** `creditClock` saturates at `maxClockDuration`; `switchClockAt` also no longer rewinds
+`LastTick` on a backward timestamp. Regression tests: `TestMinipro3ClockOverflowSaturates`,
+`TestMinipro3BackwardClockStep`.
+
+### MINIPRO-3 clock refactor note
+
+Game-clock reads (`applyMove`, `freezeClocks`, `switchClock`, `resumeClock`, `takebackLocked`,
+`stateForLocked`, AI flag recheck) now go through the injectable `ClockSource` interface
+(`Game.clockSource`, production = `realClockSource`); `Manager.TickClocks(now)` /
+`RoomManager.TickClocks(now)` already took an explicit `now`. The persisted `Clock` struct keeps
+its name/type (the interface is `ClockSource` to avoid breaking it). Room-presence timestamps
+(`LastSeen`, `Created`, …) remain real wall time — they are not the chess clock. New preset
+aliases `5+0`, `15+10`, `30+0` were added to `presetSeconds`.
+
+### MINIPRO-3 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server 52.7s) |
+| Ek doğrulama | `go test ./internal/server/ -run 'TestMinipro3\|…' -count=20` | ✅ pass (3.2s with related legacy clock tests) |
+| Race yerine stres | `go test -run 'TestMinipro3(…)' -count=50 -cpu=1,2,4,8` (clock-core subset) | ✅ pass; `MINIPRO_RACE=0`, race deferred to CI (MINIPRO-10) |

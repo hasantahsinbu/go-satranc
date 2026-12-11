@@ -304,7 +304,7 @@ func restoreGameRecord(rec storage.GameRecord, store storage.Store) (*Game, erro
 		tournamentID: snap.TournamentID, bestOf: snap.BestOf,
 		seriesWhite: snap.SeriesWhite, seriesBlack: snap.SeriesBlack,
 		seriesDraws: snap.SeriesDraws, seriesGame: snap.SeriesGame,
-		store: store, LastActivityAt: now,
+		store: store, LastActivityAt: now, clockSource: realClockSource{},
 	}
 	if g.playerColor != chess.Black {
 		g.playerColor = chess.White

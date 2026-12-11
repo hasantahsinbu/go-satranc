@@ -174,7 +174,7 @@ func normalize(s *Settings) {
 	}
 	// Keep a human-readable alias for PGN/logging when the pair matches one.
 	s.TimeControl = "custom"
-	for _, name := range []string{"1+0", "3+0", "3+2", "10+0", "casual"} {
+	for _, name := range []string{"1+0", "3+0", "3+2", "5+0", "10+0", "15+10", "30+0", "casual"} {
 		if base, inc, ok := presetSeconds(name); ok && base == s.BaseSeconds && inc == s.IncrementSeconds {
 			s.TimeControl = name
 			break
@@ -714,7 +714,13 @@ func handleMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	wasOver := g.result.Over
-	g.applyMove(*chosen)
+	if !g.applyMove(*chosen) {
+		// Rejected at apply time (the player's flag fell while the
+		// clock was synced): the move was not played, so do not
+		// report success (MINIPRO-3).
+		writeJSON(w, http.StatusBadRequest, GameResponse{Error: "game is over", State: statePtr(g)})
+		return
+	}
 	if !wasOver && g.result.Over && !g.multiplayer {
 		progressOwner, progressColor, progressResult, recordProgress = g.ownerID, g.playerColor, g.result, true
 	}

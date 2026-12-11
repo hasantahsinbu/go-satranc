@@ -130,13 +130,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_2_rapor.md`
   - Not: FEN rok/EP tutarlılığı FromFEN'e taşındı, SAN/UCI tek çözümleyiciyle kanıtlandı, PGN çok-oyun/BOM/sınırlarla sertleştirildi ve retainPGNAnnotations sonsuz döngüsü giderildi; 4 fuzz hedefi 60'ar saniye çökmesiz koştu.
 
-- [ ] **MINIPRO-3** — Oyun yaşam döngüsü, sonuçlar ve satranç saati
+- [x] **MINIPRO-3** — Oyun yaşam döngüsü, sonuçlar ve satranç saati
   - **Oku:** `docs/minipro/minipro_3.txt`
   - **Yap:** Clock arayüzü ile saati test edilebilir yap; durum makinesi ve tüm sonuç nedenlerini, beraberlik
     teklifi/abort/takeback akışlarını, artış/gecikme ve sunucu tarafı süre bitimini sahte saatle test et.
   - **Ek doğrulama:** `go test -count=20 ./<oyun ve saat paketleri>` (`MINIPRO_RACE=1` ise `-race` ekle)
   - **Çıktı:** `docs/minipro/raporlar/minipro_3_rapor.md`
-  - Not:
+  - Not: ClockSource enjeksiyonu ve 20 sahte-saat testiyle yaşam döngüsü/sonuçlar/saat deterministik kanıtlandı; bayraklı hamlenin başarı dönmesi, takeback moveTimes/talep geri sarması, teklif korumaları ve saat taşma wrap'i düzeltildi.
 
 - [ ] **MINIPRO-4** — Eşzamanlılık: yarışlar, kilitlenmeler, goroutine sızıntıları
   - **Oku:** `docs/minipro/minipro_4.txt`

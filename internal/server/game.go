@@ -45,19 +45,22 @@ type Game struct {
 	hashes          map[uint64]int
 	claimableReason string
 	clock           Clock
-	playerColor     chess.Color
-	level           ai.Level
-	opening         ai.EcoOpening
-	result          chess.Result
-	gen             uint64
-	evalCache       map[uint64]ai.Evaluation
-	multiplayer     bool
-	LastActivityAt  time.Time
-	aiCancel        context.CancelFunc
-	deepEval        ai.Evaluation
-	deepEvalHash    uint64
-	deepEvalDepth   int
-	deepBestMove    chess.Move
+	// clockSource is the injectable authoritative time source for this
+	// game's clock (see ClockSource). Nil means the real clock.
+	clockSource    ClockSource
+	playerColor    chess.Color
+	level          ai.Level
+	opening        ai.EcoOpening
+	result         chess.Result
+	gen            uint64
+	evalCache      map[uint64]ai.Evaluation
+	multiplayer    bool
+	LastActivityAt time.Time
+	aiCancel       context.CancelFunc
+	deepEval       ai.Evaluation
+	deepEvalHash   uint64
+	deepEvalDepth  int
+	deepBestMove   chess.Move
 	// Displayed (smoothed) evaluation for the live bar. It is recomputed at
 	// most once per position hash (and once per deeper result for that
 	// hash), so repeated polls of the same state are perfectly stable.
@@ -254,6 +257,8 @@ func newGame(id string, s Settings) *Game {
 		LastActivityAt: now,
 		createdAt:      now,
 	}
+	g.clockSource = realClockSource{}
+	g.clock.LastTick = g.now()
 	g.clock.Active = pos.STM
 	return g
 }
@@ -266,6 +271,7 @@ func newMultiplayerGame(id string, s Settings, hostColor chess.Color) *Game {
 	g.playerColor = hostColor
 	g.multiplayer = true
 	g.clock = newClockWithDelay(s.BaseSeconds, s.IncrementSeconds, s.DelaySeconds, s.DelayType)
+	g.clock.LastTick = g.now()
 	g.clock.Active = g.pos.STM
 	g.clock.Running = false // clocks only start once both players are seated
 	return g
@@ -301,7 +307,7 @@ func (g *Game) pauseClock() {
 }
 
 func (g *Game) resumeClock() {
-	g.clock.LastTick = time.Now()
+	g.clock.LastTick = g.now()
 	g.clock.Running = g.clock.Base > 0 && !g.result.Over
 }
 
@@ -367,7 +373,10 @@ func (g *Game) reset(s Settings) {
 	g.opening = ai.EcoOpening{}
 	g.result = ng.result
 	g.claimableReason = ""
-	g.LastActivityAt = time.Now()
+	// Keep the receiver's injected clock source (tests/rematch share it);
+	// only the fresh clock state is adopted, re-based on that source.
+	g.clock.LastTick = g.now()
+	g.LastActivityAt = g.now()
 	g.setOwnerLocked(g.ownerID)
 	g.evalCache = ng.evalCache
 	g.berserkWhite = false
@@ -640,7 +649,7 @@ func (g *Game) applyMove(m chess.Move) bool {
 	if g.result.Over {
 		return false
 	}
-	now := time.Now()
+	now := g.now()
 	g.LastActivityAt = now
 	spent := now.Sub(g.clock.LastTick)
 	g.syncClock(now)
@@ -657,7 +666,7 @@ func (g *Game) applyMove(m chess.Move) bool {
 	g.history = append(g.history, m)
 	g.san = append(g.san, san)
 	g.hashes[g.pos.Hash]++
-	g.switchClockAt(spent, time.Now())
+	g.switchClockAt(spent, now)
 	g.checkGameEnd()
 	if !g.multiplayer {
 		g.maybeStartAI()
@@ -769,7 +778,7 @@ func (g *Game) maybeStartAI() {
 		// Delay and search are separately bounded by fractions of the engine
 		// clock. Recheck identity and flag fall before spending search effort.
 		g.mu.Lock()
-		g.syncClock(time.Now())
+		g.syncClock(g.now())
 		stale := g.result.Over || g.gen != gen || g.pos.Hash != posCopy.Hash
 		g.mu.Unlock()
 		if stale || ctx.Err() != nil {
@@ -831,12 +840,28 @@ func (g *Game) takebackLocked() bool {
 		g.history = g.history[:last]
 		g.undos = g.undos[:last]
 		g.san = g.san[:last]
+		// Per-move thinking times describe played plies; leaving the
+		// undone plies' samples behind would desynchronise fair-play
+		// timing analysis from the move list (MINIPRO-3).
+		if len(g.moveTimes) > 0 {
+			g.moveTimes = g.moveTimes[:len(g.moveTimes)-1]
+		}
 	}
 	g.rebuildHashLedger()
 	g.result = chess.Result{}
+	// Recompute claimable draws for the restored position (same order as
+	// checkGameEnd: fifty-move overwrites threefold when both hold). The
+	// restored position can itself be a third occurrence, and clearing the
+	// claim here would silently forfeit a valid claim.
 	g.claimableReason = ""
+	if occurrences := g.hashes[g.pos.Hash]; chess.ClaimableThreefold(occurrences) {
+		g.claimableReason = "threefold repetition"
+	}
+	if chess.ClaimableFiftyMove(&g.pos) {
+		g.claimableReason = "fifty-move rule"
+	}
 	g.clock.Active = g.pos.STM
-	g.clock.LastTick = time.Now()
+	g.clock.LastTick = g.now()
 	return true
 }
 
@@ -859,7 +884,7 @@ func (g *Game) stateLocked() GameState {
 // each player only receives legal moves for their own side.
 // The caller must hold g.mu.
 func (g *Game) stateForLocked(viewer chess.Color) GameState {
-	now := time.Now()
+	now := g.now()
 	g.LastActivityAt = now
 	g.syncClock(now)
 	st := GameState{

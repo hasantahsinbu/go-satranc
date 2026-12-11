@@ -242,7 +242,12 @@ func (m *SimulManager) Move(id, boardID, token, fromName, toName, promoName, dro
 		g.mu.Unlock()
 		return errors.New("illegal move")
 	}
-	g.applyMove(*mv)
+	if !g.applyMove(*mv) {
+		// Rejected at apply time (flag fall while syncing the clock):
+		// surface the error instead of reporting a played move.
+		g.mu.Unlock()
+		return errors.New("game is over")
+	}
 	g.mu.Unlock()
 	s.mu.Lock()
 	s.LastActivity = time.Now()
