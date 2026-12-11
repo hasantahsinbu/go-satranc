@@ -70,6 +70,7 @@ func (p *Position) Clone() Position {
 // FEN serializes the position in Forsyth-Edwards Notation.
 func (p *Position) FEN() string {
 	var b strings.Builder
+	b.Grow(80) // typical FEN length; avoids builder regrowth (MINIPRO-9)
 	for rank := 7; rank >= 0; rank-- {
 		empty := 0
 		for file := 0; file < 8; file++ {
@@ -179,26 +180,16 @@ func (p *Position) FEN() string {
 	return b.String()
 }
 
+// pieceFENTable maps a signed piece (-6..6) to its FEN letter without the
+// per-piece strings.ToUpper allocation the old implementation paid
+// (MINIPRO-9).
+var pieceFENTable = [13]string{"k", "q", "r", "b", "n", "p", "", "P", "N", "B", "R", "Q", "K"}
+
 func pieceFEN(pc Piece) string {
-	var s string
-	switch pieceType(pc) {
-	case Pawn:
-		s = "p"
-	case Knight:
-		s = "n"
-	case Bishop:
-		s = "b"
-	case Rook:
-		s = "r"
-	case Queen:
-		s = "q"
-	case King:
-		s = "k"
+	if pc < -6 || pc > 6 {
+		return ""
 	}
-	if pc > 0 {
-		return strings.ToUpper(s)
-	}
-	return s
+	return pieceFENTable[pc+6]
 }
 
 // FromFEN parses a FEN string into a Position.
@@ -286,9 +277,11 @@ func FromFEN(fen string) (Position, error) {
 	if antichessFEN && fields[2] != "-" {
 		return p, fmt.Errorf("Antichess does not allow castling rights")
 	}
-	seenCastle := map[rune]bool{}
+	// Duplicate castling-right tracking as a bitmask instead of a heap map
+	// per parse (MINIPRO-9).
+	var seenCastle uint32
 	if fields[2] == "-" {
-		seenCastle['-'] = true // the only legal way to spell "no castling"
+		seenCastle |= castleRightBit('-') // the only legal way to spell "no castling"
 	}
 	whiteRooks := []int{}
 	blackRooks := []int{}
@@ -299,10 +292,12 @@ func FromFEN(fen string) (Position, error) {
 			}
 			continue
 		}
-		if seenCastle[ch] {
-			return p, fmt.Errorf("duplicate castling right %q", ch)
+		if bit := castleRightBit(ch); bit != 0 {
+			if seenCastle&bit != 0 {
+				return p, fmt.Errorf("duplicate castling right %q", ch)
+			}
+			seenCastle |= bit
 		}
-		seenCastle[ch] = true
 		switch ch {
 		case 'K':
 			p.Castling |= CastleWK
@@ -325,7 +320,7 @@ func FromFEN(fen string) (Position, error) {
 		}
 	}
 	if len(whiteRooks) > 0 || len(blackRooks) > 0 {
-		if seenCastle['K'] || seenCastle['Q'] || seenCastle['k'] || seenCastle['q'] {
+		if seenCastle&castleRightBit('K') != 0 || seenCastle&castleRightBit('Q') != 0 || seenCastle&castleRightBit('k') != 0 || seenCastle&castleRightBit('q') != 0 {
 			return p, fmt.Errorf("mixed KQkq and Shredder castling encodings %q", fields[2])
 		}
 		if len(whiteRooks) > 2 || len(blackRooks) > 2 {
@@ -389,7 +384,7 @@ func FromFEN(fen string) (Position, error) {
 		} else if c == "+chess960" {
 			// KQkq has no rook-file identity in a general Chess960 position.
 			// Require either no rights or the already-supported Shredder letters.
-			if seenCastle['K'] || seenCastle['Q'] || seenCastle['k'] || seenCastle['q'] {
+			if seenCastle&castleRightBit('K') != 0 || seenCastle&castleRightBit('Q') != 0 || seenCastle&castleRightBit('k') != 0 || seenCastle&castleRightBit('q') != 0 {
 				return p, fmt.Errorf("ambiguous KQkq castling with Chess960 marker %q", fields[2])
 			}
 			p.Variant = string(VariantChess960)
@@ -496,20 +491,46 @@ func validatePieceStructure(p *Position, atomic, antichess bool) error {
 	return nil
 }
 
+// castleRightBit assigns each castling-field character a unique bit for
+// duplicate tracking in FromFEN (MINIPRO-9). Unknown characters return 0 and
+// fall through to the invalid-field error in the caller.
+func castleRightBit(ch rune) uint32 {
+	switch {
+	case ch == 'K':
+		return 1 << 0
+	case ch == 'Q':
+		return 1 << 1
+	case ch == 'k':
+		return 1 << 2
+	case ch == 'q':
+		return 1 << 3
+	case ch >= 'A' && ch <= 'H':
+		return 1 << (4 + uint(ch-'A'))
+	case ch >= 'a' && ch <= 'h':
+		return 1 << (12 + uint(ch-'a'))
+	case ch == '-':
+		return 1 << 20
+	default:
+		return 0
+	}
+}
+
 func fenPiece(ch rune) (Piece, bool) {
+	// Allocation-free equivalent of the old strings.ToLower(string(ch))
+	// switch (MINIPRO-9): FEN parsing runs per request/search node setup.
 	var base Piece
-	switch strings.ToLower(string(ch)) {
-	case "p":
+	switch ch {
+	case 'p', 'P':
 		base = Pawn
-	case "n":
+	case 'n', 'N':
 		base = Knight
-	case "b":
+	case 'b', 'B':
 		base = Bishop
-	case "r":
+	case 'r', 'R':
 		base = Rook
-	case "q":
+	case 'q', 'Q':
 		base = Queen
-	case "k":
+	case 'k', 'K':
 		base = King
 	default:
 		return Empty, false

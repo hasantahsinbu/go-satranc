@@ -9,88 +9,129 @@ import (
 // MoveToSAN produces Standard Algebraic Notation for m in position p. It does
 // not mutate p.
 func MoveToSAN(p *Position, m Move) string {
+	return moveToSAN(p, m, nil)
+}
+
+// pieceLetterByte is pieceLetter as a byte (0 for pawns/unknown), for
+// stack-buffer SAN assembly (MINIPRO-9).
+func pieceLetterByte(t Piece) byte {
+	switch t {
+	case Knight:
+		return 'N'
+	case Bishop:
+		return 'B'
+	case Rook:
+		return 'R'
+	case Queen:
+		return 'Q'
+	case King:
+		return 'K'
+	}
+	return 0
+}
+
+func appendSquareBytes(b []byte, s Square) []byte {
+	return append(b, byte('a'+fileOf(s)), byte('1'+rankOf(s)))
+}
+
+// sanCheckSuffix returns '+', '#' or 0 for move m applied to p. It works on
+// a plain struct copy of p (MINIPRO-9): the previous Clone() recomputed the
+// full Zobrist hash, which the check test never reads, so a direct copy is
+// enough and p itself stays untouched.
+func sanCheckSuffix(p *Position, m Move) byte {
+	if p.IsAntichess() {
+		return 0
+	}
+	tmp := *p
+	MakeMove(&tmp, m)
+	if !InCheck(&tmp) {
+		return 0
+	}
+	if tmp.NoLegalMoves() {
+		return '#'
+	}
+	return '+'
+}
+
+// moveToSAN is MoveToSAN with an optional precomputed legal-move list for
+// the disambiguation scan. PGN/SAN parsing (findSANMove) generates that list
+// once and reuses it for every candidate instead of regenerating it inside
+// each MoveToSAN call (MINIPRO-9). Output is byte-identical either way.
+func moveToSAN(p *Position, m Move, legal []Move) string {
+	var stack [24]byte
+	b := stack[:0]
 	if m.Flags.Has(FlagDrop) {
-		san := PieceLetter(m.Promo) + "@" + squareName(m.To)
-		if !p.IsAntichess() {
-			tmp := p.Clone()
-			MakeMove(&tmp, m)
-			if InCheck(&tmp) {
-				if tmp.NoLegalMoves() {
-					san += "#"
-				} else {
-					san += "+"
-				}
-			}
+		lb := pieceLetterByte(m.Promo)
+		if m.Promo == Pawn {
+			lb = 'P'
 		}
-		return san
-	}
-	piece := p.Board[m.From]
-	t := pieceType(piece)
-	isCapture := m.Flags.Has(FlagCapture) || m.Flags.Has(FlagEnPassant)
-
-	var san string
-	if t == King && (m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ)) {
-		if m.Flags.Has(FlagCastleK) {
-			san = "O-O"
-		} else {
-			san = "O-O-O"
-		}
+		b = append(b, lb, '@')
+		b = appendSquareBytes(b, m.To)
 	} else {
-		if t == Pawn && isCapture {
-			san += string(rune('a' + fileOf(m.From)))
-		}
-		san += pieceLetter(t)
-
-		if t != Pawn {
-			conflict := false
-			fileConflict, rankConflict := false, false
-			for _, alt := range GenerateLegalMoves(p) {
-				if alt.IsDrop() || alt.From == m.From || alt.To != m.To {
-					continue
-				}
-				if pieceType(p.Board[alt.From]) != t {
-					continue
-				}
-				conflict = true
-				if fileOf(alt.From) == fileOf(m.From) {
-					fileConflict = true
-				}
-				if rankOf(alt.From) == rankOf(m.From) {
-					rankConflict = true
-				}
-			}
-			if conflict {
-				if !fileConflict {
-					san += string(rune('a' + fileOf(m.From)))
-				} else if !rankConflict {
-					san += string(rune('1' + rankOf(m.From)))
-				} else {
-					san += squareName(m.From)
-				}
-			}
-		}
-
-		if isCapture {
-			san += "x"
-		}
-		san += squareName(m.To)
-		if m.Flags.Has(FlagPromotion) {
-			san += "=" + pieceLetter(m.Promo)
-		}
-	}
-
-	if !p.IsAntichess() {
-		tmp := p.Clone()
-		MakeMove(&tmp, m)
-		if InCheck(&tmp) {
-			if tmp.NoLegalMoves() {
-				san += "#"
+		piece := p.Board[m.From]
+		t := pieceType(piece)
+		isCapture := m.Flags.Has(FlagCapture) || m.Flags.Has(FlagEnPassant)
+		if t == King && (m.Flags.Has(FlagCastleK) || m.Flags.Has(FlagCastleQ)) {
+			if m.Flags.Has(FlagCastleK) {
+				b = append(b, "O-O"...)
 			} else {
-				san += "+"
+				b = append(b, "O-O-O"...)
+			}
+		} else {
+			if t == Pawn && isCapture {
+				b = append(b, byte('a'+fileOf(m.From)))
+			}
+			if lb := pieceLetterByte(t); lb != 0 {
+				b = append(b, lb)
+			}
+			if t != Pawn {
+				if legal == nil {
+					legal = GenerateLegalMoves(p)
+				}
+				conflict := false
+				fileConflict, rankConflict := false, false
+				for _, alt := range legal {
+					if alt.IsDrop() || alt.From == m.From || alt.To != m.To {
+						continue
+					}
+					if pieceType(p.Board[alt.From]) != t {
+						continue
+					}
+					conflict = true
+					if fileOf(alt.From) == fileOf(m.From) {
+						fileConflict = true
+					}
+					if rankOf(alt.From) == rankOf(m.From) {
+						rankConflict = true
+					}
+				}
+				if conflict {
+					switch {
+					case !fileConflict:
+						b = append(b, byte('a'+fileOf(m.From)))
+					case !rankConflict:
+						b = append(b, byte('1'+rankOf(m.From)))
+					default:
+						b = appendSquareBytes(b, m.From)
+					}
+				}
+			}
+			if isCapture {
+				b = append(b, 'x')
+			}
+			b = appendSquareBytes(b, m.To)
+			if m.Flags.Has(FlagPromotion) {
+				b = append(b, '=')
+				if lb := pieceLetterByte(m.Promo); lb != 0 {
+					b = append(b, lb)
+				}
 			}
 		}
 	}
-	return san
+	if suffix := sanCheckSuffix(p, m); suffix != 0 {
+		b = append(b, suffix)
+	}
+	return string(b)
 }
 
 // MoveToUCI renders m in UCI long-algebraic form ("e2e4", "e7e8q", "N@f3").

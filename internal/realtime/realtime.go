@@ -77,7 +77,7 @@ type hub struct {
 	mu     sync.RWMutex
 	seq    map[string]uint64
 	subs   map[string]map[chan Event]struct{}
-	buffer map[string][]Event
+	buffer map[string]*replayRing
 	closed map[string]time.Time
 }
 
@@ -86,9 +86,45 @@ func NewHub() *hub {
 	return &hub{
 		seq:    make(map[string]uint64),
 		subs:   make(map[string]map[chan Event]struct{}),
-		buffer: make(map[string][]Event),
+		buffer: make(map[string]*replayRing),
 		closed: make(map[string]time.Time),
 	}
+}
+
+// replayRing is a fixed-capacity ring of the most recent room events
+// (MINIPRO-9). The previous []Event buffer resliced from the front once it
+// passed replayBufferLimit, so every subsequent publish reallocated and
+// copied 256 events; the ring overwrites the oldest slot in O(1) with no
+// allocation after warm-up.
+type replayRing struct {
+	buf   []Event // len == replayBufferLimit once created
+	head  int     // index of the oldest retained event
+	count int     // number of valid entries (<= len(buf))
+}
+
+func (r *replayRing) push(ev Event) {
+	if r.count < len(r.buf) {
+		r.buf[(r.head+r.count)%len(r.buf)] = ev
+		r.count++
+		return
+	}
+	r.buf[r.head] = ev
+	r.head = (r.head + 1) % len(r.buf)
+}
+
+// collect returns retained events with Seq > after, oldest first.
+func (r *replayRing) collect(after uint64) []Event {
+	if r == nil || r.count == 0 {
+		return nil
+	}
+	var out []Event
+	for i := 0; i < r.count; i++ {
+		ev := r.buf[(r.head+i)%len(r.buf)]
+		if ev.Seq > after {
+			out = append(out, ev)
+		}
+	}
+	return out
 }
 
 const roomClosedTombstoneTTL = time.Hour
@@ -125,11 +161,11 @@ func (h *hub) publishSequenced(room string, ev Event) Event {
 	h.seq[room]++
 	ev.Seq = h.seq[room]
 	buf := h.buffer[room]
-	buf = append(buf, ev)
-	if len(buf) > replayBufferLimit {
-		buf = buf[len(buf)-replayBufferLimit:]
+	if buf == nil {
+		buf = &replayRing{buf: make([]Event, replayBufferLimit)}
+		h.buffer[room] = buf
 	}
-	h.buffer[room] = buf
+	buf.push(ev)
 	var stalled []chan Event
 	for ch := range h.subs[room] {
 		select {
@@ -157,13 +193,7 @@ func (h *hub) publishSequenced(room string, ev Event) Event {
 func (h *hub) Replay(room string, after uint64) []Event {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	var out []Event
-	for _, ev := range h.buffer[room] {
-		if ev.Seq > after {
-			out = append(out, ev)
-		}
-	}
-	return out
+	return h.buffer[room].collect(after)
 }
 
 func (h *hub) Subscribe(room string) (<-chan Event, func()) {
@@ -215,12 +245,7 @@ func (h *hub) SubscribeWithReplay(room string, after uint64) (<-chan Event, []Ev
 		h.subs[room] = make(map[chan Event]struct{})
 	}
 	h.subs[room][ch] = struct{}{}
-	var replay []Event
-	for _, ev := range h.buffer[room] {
-		if ev.Seq > after {
-			replay = append(replay, ev)
-		}
-	}
+	replay := h.buffer[room].collect(after)
 	h.mu.Unlock()
 	var once sync.Once
 	return ch, replay, func() {

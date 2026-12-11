@@ -163,6 +163,13 @@ func stripPGNAnnotations(s string) string {
 	return b.String()
 }
 
+// sanDashReplacer normalizes en/em dashes to '-' in SAN tokens. It used to
+// be rebuilt on every normalizeSAN call — a fresh replacer trie per
+// candidate move during PGN parsing (MINIPRO-9 memprofile: NewReplacer +
+// trieNode.add dominated allocations). strings.Replacer is safe for
+// concurrent use after construction.
+var sanDashReplacer = strings.NewReplacer("–", "-", "—", "-")
+
 // normalizeSAN maps an accepted SAN spelling to the canonical spelling
 // MoveToSAN produces. Tolerance policy (MINIPRO-2, see ParseSAN): trailing
 // ! ? + # and "e.p." annotations are ignored (a wrong +/# is tolerated, not
@@ -198,7 +205,7 @@ annotations:
 			break annotations
 		}
 	}
-	s = strings.NewReplacer("–", "-", "—", "-").Replace(s)
+	s = sanDashReplacer.Replace(s)
 	s = strings.ReplaceAll(s, "0-0-0", "O-O-O")
 	s = strings.ReplaceAll(s, "0-0", "O-O")
 	s = strings.ReplaceAll(s, "o-o-o", "O-O-O")
@@ -252,8 +259,31 @@ func isEPAnnotationToken(tok string) bool {
 
 func findSANMove(p *Position, san string) (Move, bool) {
 	want := normalizeSAN(san)
-	for _, m := range GenerateLegalMoves(p) {
-		if normalizeSAN(MoveToSAN(p, m)) == want {
+	legal := GenerateLegalMoves(p)
+	for _, m := range legal {
+		// MoveToSAN output is already in canonical form (that is what
+		// normalizeSAN maps user input to), so for generated candidates
+		// only the trailing check/mate suffix needs stripping — the full
+		// normalizeSAN pass per candidate was pure allocation churn
+		// (MINIPRO-9). The legal list is generated once and shared with
+		// the disambiguation scan inside moveToSAN.
+		candidate := moveToSAN(p, m, legal)
+		for len(candidate) > 0 {
+			last := candidate[len(candidate)-1]
+			if last != '+' && last != '#' {
+				break
+			}
+			candidate = candidate[:len(candidate)-1]
+		}
+		// One normalizeSAN quirk applies to canonical output: its
+		// A–H lowercasing pass turns a promotion-to-bishop "=B" into
+		// "=b" (the B exemption only covers the first rune). Mirror it
+		// so "d8=B" still resolves exactly as before (MINIPRO-2
+		// round-trip regression caught this).
+		if strings.HasSuffix(candidate, "=B") {
+			candidate = candidate[:len(candidate)-1] + "b"
+		}
+		if candidate == want {
 			return m, true
 		}
 	}

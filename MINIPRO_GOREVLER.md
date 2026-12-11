@@ -177,13 +177,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_8_rapor.md`
   - Not: govulncheck yamalı toolchain'de temiz ve gosec gerçek bulguları kapatıldı; login zamanlama eşitlemesi, 600k PBKDF2, trusted-proxy Secure cookie + Origin guard, oturumların hash'li saklanması, rand fail-closed yedekleri, ayrılmış kullanıcı adları ve oda tavanı eklendi; fairplay telemetri/arena IDOR açıkları ile tek-oyun/oda negatif test matrisi yeşil (race CI'a devredildi).
 
-- [ ] **MINIPRO-9** — Performans, profilleme ve yük testi
+- [x] **MINIPRO-9** — Performans, profilleme ve yük testi
   - **Oku:** `docs/minipro/minipro_9.txt`
   - **Yap:** Önce baseline benchmark (`bench_once.txt`); pprof ve kaçış analizi; yalnızca ölçülebilir optimizasyonlar;
     `bench_sonra.txt`; `cmd/loadtest` yük aracı ve telefona uygun 50→500 kademeli test.
   - **Ek doğrulama:** Optimizasyon sonrası perft testleri tekrar yeşil.
   - **Çıktı:** `docs/minipro/raporlar/minipro_9_rapor.md`
-  - Not:
+  - Not: Baseline/after bench dosyaları ve profil/kaçış analiziyle PGN parse %83, FEN parse tahsisleri 17→1, hub replay reallocasyonu giderildi; cmd/loadtest ile 50→500 kademeli yük koşusunda throughput ~330 hamle/sn'de plato yaparken hata %0 ve goroutine/FD sızıntısızlığı kanıtlandı, 250 oyuncu p99<150ms hedefi bu telefonda sağlanamadı (435ms, race CI'a devredildi).
 
 - [ ] **MINIPRO-10** — Motor entegrasyonu, uçtan uca testler, CI ve final regresyon
   - **Oku:** `docs/minipro/minipro_10.txt` ve `docs/minipro/raporlar/` altındaki TÜM raporlar

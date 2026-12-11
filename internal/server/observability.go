@@ -8,7 +8,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -31,6 +33,13 @@ type MetricsSnapshot struct {
 	Requests4xx   uint64  `json:"requests4xx"`
 	Requests5xx   uint64  `json:"requests5xx"`
 	RateLimited   uint64  `json:"rateLimited"`
+	// Runtime gauges (MINIPRO-9 load observation): live goroutines, heap
+	// in MiB, completed GC cycles and open file descriptors where the OS
+	// exposes them (/proc/self/fd on Linux; omitted elsewhere).
+	Goroutines  int    `json:"goroutines,omitempty"`
+	HeapAllocMB int64  `json:"heapAllocMB,omitempty"`
+	NumGC       uint64 `json:"numGC,omitempty"`
+	OpenFDs     int    `json:"openFDs,omitempty"`
 }
 
 // Metrics keeps lock-free request counters for the process.
@@ -133,14 +142,23 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 }
 
 func (m *Metrics) Snapshot() MetricsSnapshot {
-	return MetricsSnapshot{
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	snap := MetricsSnapshot{
 		UptimeSeconds: time.Since(m.started).Seconds(),
 		RequestsTotal: atomic.LoadUint64(&m.total),
 		Requests2xx:   atomic.LoadUint64(&m.success),
 		Requests4xx:   atomic.LoadUint64(&m.clientErr),
 		Requests5xx:   atomic.LoadUint64(&m.serverErr),
 		RateLimited:   atomic.LoadUint64(&m.rateLimited),
+		Goroutines:    runtime.NumGoroutine(),
+		HeapAllocMB:   int64(mem.HeapAlloc >> 20),
+		NumGC:         uint64(mem.NumGC),
 	}
+	if entries, err := os.ReadDir("/proc/self/fd"); err == nil {
+		snap.OpenFDs = len(entries)
+	}
+	return snap
 }
 
 var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|apikey|api_key|api-key|authorization|cookie|credential)`)
@@ -215,6 +233,7 @@ func HealthzHandler(mgr *Manager) http.Handler {
 		writeJSON(w, http.StatusOK, MetricsSnapshot{
 			OK: true, Status: "ok", UptimeSeconds: snap.UptimeSeconds,
 			ActiveGames: mgr.GameCount(), ActiveRooms: mgr.RoomCount(), ActiveArenas: mgr.ArenaCount(),
+			Goroutines: snap.Goroutines, HeapAllocMB: snap.HeapAllocMB, NumGC: snap.NumGC, OpenFDs: snap.OpenFDs,
 		})
 	})
 }

@@ -1,0 +1,403 @@
+PASS
+ok  	go-satranc	0.518s
+?   	go-satranc/cmd/bookgen	[no test files]
+PASS
+ok  	go-satranc/cmd/loadtest	0.027s
+?   	go-satranc/cmd/match	[no test files]
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/ai
+BenchmarkIterativeDeepeningTT-4   	       1	2012608645 ns/op	118726008 B/op	  136546 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001027759 ns/op	132182568 B/op	  150803 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2000759791 ns/op	121410120 B/op	  139318 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2000856822 ns/op	132295704 B/op	  151005 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001731145 ns/op	120716536 B/op	  138695 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001118124 ns/op	126520200 B/op	  144678 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2002181561 ns/op	127125656 B/op	  145336 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001457186 ns/op	120568960 B/op	  138562 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001594479 ns/op	130749608 B/op	  148979 allocs/op
+BenchmarkIterativeDeepeningTT-4   	       1	2001914739 ns/op	130818968 B/op	  149075 allocs/op
+BenchmarkEvaluatePosition-4       	   35242	      6681 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   35832	      8122 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   30198	      7930 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   48384	      6209 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   46302	      7253 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   33733	      8398 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   37111	      9034 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   28220	      8174 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   42274	      6789 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEvaluatePosition-4       	   30547	      8301 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1380451	       191.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1447738	       189.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1333381	       171.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1467434	       207.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1000000	       242.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1333965	       161.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1000000	       242.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1379493	       214.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1000000	       218.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTTProbeStore-4           	 1000000	       212.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkOrderMoves-4             	 1148856	       271.7 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1002363	       248.9 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1000000	       203.5 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1326150	       239.8 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1000000	       211.2 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 2119766	       136.2 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1000000	       232.5 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1000000	       200.7 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	 1991048	       116.8 ns/op	      24 B/op	       1 allocs/op
+BenchmarkOrderMoves-4             	  809186	       302.2 ns/op	      24 B/op	       1 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     178	   1622618 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     162	   1785872 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     100	   2133290 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     327	   1283425 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     219	    926024 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     207	   1135755 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     175	   1184783 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     178	   1395093 ns/op	  196729 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     213	    982491 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_1-4  	     306	   1163812 ns/op	  196728 B/op	      46 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      24	  16879425 ns/op	 1719689 B/op	    1115 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	       9	  24160284 ns/op	 1722936 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      24	  17726780 ns/op	 1712367 B/op	    1110 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      24	  22715853 ns/op	 1722936 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      10	  26259292 ns/op	 1722947 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      26	  21957668 ns/op	 1722940 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      12	  16948407 ns/op	 1722936 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      25	  27297919 ns/op	 1708902 B/op	    1108 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      26	  11972550 ns/op	 1722940 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_2-4  	      30	  12177286 ns/op	 1722939 B/op	    1118 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      27	  12000928 ns/op	 1724212 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      14	  16773795 ns/op	 1724208 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      31	   7911838 ns/op	 1724208 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      32	   7658800 ns/op	 1724211 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      32	  10305334 ns/op	 1724211 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      21	  21279556 ns/op	 1724208 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      31	  24906872 ns/op	 1724211 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      21	  16659172 ns/op	 1724208 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	       8	  33424193 ns/op	 1724222 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_3-4  	      21	  33621079 ns/op	 1724208 B/op	    1122 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 120494532 ns/op	 6513728 B/op	    5774 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 121150703 ns/op	 6206380 B/op	    5508 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 121221276 ns/op	 4849980 B/op	    4244 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 101261380 ns/op	10376564 B/op	    9572 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 121033490 ns/op	 5759376 B/op	    5092 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 121200104 ns/op	 6555560 B/op	    5849 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 120577864 ns/op	 9539632 B/op	    8633 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       2	 117562942 ns/op	 9090572 B/op	    8352 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       3	  79246927 ns/op	10272152 B/op	    9460 allocs/op
+BenchmarkAllTenLevels/Seviye_4-4  	       4	  72363281 ns/op	10446756 B/op	    9669 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 150679245 ns/op	22687620 B/op	   27256 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 166451614 ns/op	22631424 B/op	   27188 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180702344 ns/op	13417228 B/op	   15981 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 141355416 ns/op	20282304 B/op	   24367 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180983203 ns/op	12593096 B/op	   14985 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180455990 ns/op	11795648 B/op	   14091 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 165397578 ns/op	16869156 B/op	   20247 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180769922 ns/op	10643428 B/op	   12739 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180882031 ns/op	14591000 B/op	   17334 allocs/op
+BenchmarkAllTenLevels/Seviye_5-4  	       2	 180967968 ns/op	 9787156 B/op	   11616 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 262954166 ns/op	22386056 B/op	   26495 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 261212709 ns/op	27046480 B/op	   32343 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 260465312 ns/op	12765400 B/op	   14884 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 260896406 ns/op	14450576 B/op	   16839 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 261268230 ns/op	15217128 B/op	   17737 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 260661093 ns/op	15285440 B/op	   17800 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 260713698 ns/op	15872264 B/op	   18522 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 261407292 ns/op	12742504 B/op	   14855 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 261683333 ns/op	13729024 B/op	   16008 allocs/op
+BenchmarkAllTenLevels/Seviye_6-4  	       1	 260793594 ns/op	12138032 B/op	   14153 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400915208 ns/op	30838136 B/op	   32002 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400582500 ns/op	31549088 B/op	   32635 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400550677 ns/op	27918144 B/op	   29200 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400686406 ns/op	26388632 B/op	   27708 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400581562 ns/op	33124384 B/op	   33957 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400428645 ns/op	28234064 B/op	   29498 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400453281 ns/op	52609504 B/op	   53095 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400281927 ns/op	56781584 B/op	   57229 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 401085104 ns/op	27583952 B/op	   28895 allocs/op
+BenchmarkAllTenLevels/Seviye_7-4  	       1	 400589479 ns/op	30446432 B/op	   31621 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650803177 ns/op	44123640 B/op	   45449 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650546354 ns/op	44194552 B/op	   45503 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 651428749 ns/op	69819008 B/op	   70941 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650330625 ns/op	77395696 B/op	   78180 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650366406 ns/op	65072376 B/op	   65970 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650648750 ns/op	58956616 B/op	   60011 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650551510 ns/op	101670664 B/op	  102456 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650350364 ns/op	79953296 B/op	   80779 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 650472291 ns/op	42159728 B/op	   43091 allocs/op
+BenchmarkAllTenLevels/Seviye_8-4  	       1	 651203437 ns/op	47295880 B/op	   48296 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000878906 ns/op	61297480 B/op	   60403 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1001124218 ns/op	130158936 B/op	  128235 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000857865 ns/op	141061840 B/op	  139510 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000873698 ns/op	148703184 B/op	  147421 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000670000 ns/op	54977912 B/op	   54233 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000966458 ns/op	47105248 B/op	   46248 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000982135 ns/op	68885632 B/op	   67317 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000736875 ns/op	101784728 B/op	   99058 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1000497500 ns/op	59926952 B/op	   58911 allocs/op
+BenchmarkAllTenLevels/Seviye_9-4  	       1	1001674895 ns/op	102162720 B/op	   99450 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1601204113 ns/op	81173072 B/op	   79304 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600774948 ns/op	86666216 B/op	   84113 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1601960416 ns/op	85457832 B/op	   83102 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600842030 ns/op	77344856 B/op	   75191 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600457707 ns/op	74864592 B/op	   72938 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1601131510 ns/op	81932512 B/op	   80033 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600799062 ns/op	76317280 B/op	   74264 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600863280 ns/op	74288656 B/op	   72371 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600775989 ns/op	79283584 B/op	   77453 allocs/op
+BenchmarkAllTenLevels/Seviye_10-4 	       1	1600609114 ns/op	86000072 B/op	   83520 allocs/op
+BenchmarkBoundedSearch-4          	     314	    800551 ns/op	  183984 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     199	   1037684 ns/op	  183985 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     294	    781242 ns/op	  183985 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     387	    904592 ns/op	  183985 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     250	    993270 ns/op	  183984 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     415	    870323 ns/op	  183984 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     376	    864194 ns/op	  183984 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     211	   1048738 ns/op	  183985 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     379	    775436 ns/op	  183984 B/op	      41 allocs/op
+BenchmarkBoundedSearch-4          	     418	    828355 ns/op	  183984 B/op	      41 allocs/op
+PASS
+ok  	go-satranc/internal/ai	98.686s
+PASS
+ok  	go-satranc/internal/ai/cluster	0.118s
+PASS
+ok  	go-satranc/internal/ai/tb5	0.039s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/chess
+BenchmarkIsSquareAttacked-4     	  866050	       237.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1054147	       277.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1000000	       301.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1303275	       197.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1031744	       196.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1291120	       240.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1000000	       224.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1298551	       227.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1031302	       305.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkIsSquareAttacked-4     	 1192500	       243.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1488837	       173.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1202916	       201.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1444723	       159.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1000000	       219.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1522075	       163.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1286472	       189.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1604125	       168.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1455727	       164.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1215542	       226.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMakeUnmake-4           	 1000000	       213.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFENParse-4             	   38511	      8595 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   63444	      6292 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   41654	      7959 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   28152	      7998 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   24610	      9612 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   23608	      8614 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   24288	      9464 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   23930	      9858 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   34398	      7649 ns/op	     224 B/op	      17 allocs/op
+BenchmarkFENParse-4             	   38450	      7199 ns/op	     224 B/op	      17 allocs/op
+BenchmarkGenerateLegalMoves-4   	    7418	     31952 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   12925	     24900 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   25360	     10053 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   10000	     20812 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   10000	     23568 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   11046	     21403 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   16207	     12723 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   26367	      9751 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   22827	      9021 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkGenerateLegalMoves-4   	   23143	     23901 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkFromFEN-4              	   32476	      7547 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   37179	      6020 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	  132540	      5151 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	  106206	      6174 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   58461	      3635 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   70441	      6510 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   33074	      6318 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   50655	      7104 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   35864	      6766 ns/op	     194 B/op	      13 allocs/op
+BenchmarkFromFEN-4              	   39955	      5319 ns/op	     194 B/op	      13 allocs/op
+BenchmarkComputeHash-4          	  671817	       477.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	 1000000	       531.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  769218	       298.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  859708	       271.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	 1272226	       573.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  368508	       574.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  268516	       778.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  465153	       545.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	  308325	       726.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComputeHash-4          	 1036990	       719.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMoveGen-4              	    8577	     31484 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	    9246	     27213 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	   10000	     25054 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	    8517	     26308 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	    8511	     23862 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	   19530	     14794 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	    9841	     26552 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	   10000	     32238 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	    7197	     30974 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkMoveGen-4              	   10000	     36032 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 144991640 ns/op	14320240 B/op	    9324 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 119141432 ns/op	14320296 B/op	    9324 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 134197891 ns/op	14320128 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 160949114 ns/op	14320128 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 151227058 ns/op	14320128 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 120400834 ns/op	14320128 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 152904531 ns/op	14320184 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 126007890 ns/op	14320184 B/op	    9323 allocs/op
+BenchmarkPerft/StartD4-4        	       2	 134476536 ns/op	14320240 B/op	    9324 allocs/op
+BenchmarkPerft/StartD4-4        	       3	 110703368 ns/op	14320128 B/op	    9323 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2231942916 ns/op	153523312 B/op	   99951 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	1234717187 ns/op	153523648 B/op	   99954 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2061840051 ns/op	153523312 B/op	   99951 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2298824478 ns/op	153523536 B/op	   99953 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2837711926 ns/op	153523760 B/op	   99955 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2600042031 ns/op	153523536 B/op	   99953 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2686917238 ns/op	153523312 B/op	   99951 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2800017186 ns/op	153523648 B/op	   99954 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2215453906 ns/op	153524096 B/op	   99958 allocs/op
+BenchmarkPerft/KiwipeteD4-4     	       1	2347830624 ns/op	153524208 B/op	   99959 allocs/op
+BenchmarkSAN-4                  	     198	   1362374 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     180	   1466522 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     195	   1079642 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     159	   1271795 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     182	   1344536 ns/op	        48.00 moves/op-call	   58662 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     375	    653465 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     247	    976200 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     211	   1039570 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     212	   1531020 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkSAN-4                  	     282	    855484 ns/op	        48.00 moves/op-call	   58661 B/op	     134 allocs/op
+BenchmarkPGNParse-4             	       3	 103041476 ns/op	 8877869 B/op	   61598 allocs/op
+BenchmarkPGNParse-4             	       3	 110470208 ns/op	 8890408 B/op	   61601 allocs/op
+BenchmarkPGNParse-4             	       3	  75474063 ns/op	 8878029 B/op	   61600 allocs/op
+BenchmarkPGNParse-4             	       3	 123783767 ns/op	 8877954 B/op	   61599 allocs/op
+BenchmarkPGNParse-4             	       2	 100459766 ns/op	 8877892 B/op	   61599 allocs/op
+BenchmarkPGNParse-4             	       4	  69960990 ns/op	 8896430 B/op	   61601 allocs/op
+BenchmarkPGNParse-4             	       3	  81887604 ns/op	 8878029 B/op	   61600 allocs/op
+BenchmarkPGNParse-4             	       4	  58074206 ns/op	 8877934 B/op	   61599 allocs/op
+BenchmarkPGNParse-4             	       2	 123618333 ns/op	 8878004 B/op	   61600 allocs/op
+BenchmarkPGNParse-4             	       2	 107647552 ns/op	 8877844 B/op	   61598 allocs/op
+BenchmarkFENGenerate-4          	   55130	      6317 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   46021	      5168 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   40069	      6104 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   43784	      4711 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   56232	      5951 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   41966	      5082 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   35578	      6043 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   37392	      6833 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   53643	      6042 ns/op	     376 B/op	      21 allocs/op
+BenchmarkFENGenerate-4          	   52432	      5469 ns/op	     376 B/op	      21 allocs/op
+PASS
+ok  	go-satranc/internal/chess	71.259s
+PASS
+ok  	go-satranc/internal/chess/custom	0.036s
+PASS
+ok  	go-satranc/internal/coach	0.036s
+PASS
+ok  	go-satranc/internal/lan	0.028s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/matchmaking
+BenchmarkMatchmaking-4   	     204	   1412703 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     618	    522358 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     193	   1186436 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     201	   1246113 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     200	   1158399 ns/op	   21945 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     180	   1123440 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     186	   1258963 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     229	   1005915 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     230	   1047885 ns/op	   21944 B/op	       4 allocs/op
+BenchmarkMatchmaking-4   	     234	   1115851 ns/op	   21944 B/op	       4 allocs/op
+PASS
+ok  	go-satranc/internal/matchmaking	4.217s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/rating
+BenchmarkRatingUpdate-4   	   18975	     12838 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   14706	     14564 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   17515	     13202 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   22936	     12542 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   19316	     11791 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   29199	      9679 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   28797	      8812 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   15363	     16628 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   18301	     11854 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRatingUpdate-4   	   26468	     12780 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	go-satranc/internal/rating	4.237s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/realtime
+BenchmarkHubPublishFanout-4   	   76251	      3219 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	  114914	      3588 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	  102488	      3095 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   83688	      3101 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   76326	      3597 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   70230	      2959 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   64008	      3140 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   65599	      3439 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   79602	      4015 ns/op	     131 B/op	       0 allocs/op
+BenchmarkHubPublishFanout-4   	   50008	      4021 ns/op	     131 B/op	       0 allocs/op
+PASS
+ok  	go-satranc/internal/realtime	4.049s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/server
+BenchmarkGameStateJSON-4           	    7418	     31281 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	    8882	     28777 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	   12993	     25942 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	   11497	     26767 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	   10000	     30339 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	   10000	     25592 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	    6229	     33838 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	    7704	     26174 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	    9432	     21395 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkGameStateJSON-4           	   10000	     33541 ns/op	    1840 B/op	       2 allocs/op
+BenchmarkAPIHandlerConfig-4        	   14702	     17672 ns/op	    6787 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   19590	     15665 ns/op	    6787 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	    8466	     31471 ns/op	    6789 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   10000	     21817 ns/op	    6789 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   15366	     14539 ns/op	    6787 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   13174	     24740 ns/op	    6788 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   11032	     18396 ns/op	    6788 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   10000	     20352 ns/op	    6789 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   11594	     20512 ns/op	    6788 B/op	      26 allocs/op
+BenchmarkAPIHandlerConfig-4        	   10285	     28236 ns/op	    6789 B/op	      26 allocs/op
+BenchmarkLegalMoveScan-4           	   36276	      6708 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   33133	     10747 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   40311	      9266 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   37432	      5853 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   18957	     10960 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   37560	     11089 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   23568	      9643 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   22264	     12434 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   37443	      8919 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkLegalMoveScan-4           	   46410	      6668 ns/op	    1536 B/op	       1 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  106836	      2085 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  115126	      2295 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  109350	      2064 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  238056	       858.9 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  179565	      1622 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  118882	      2298 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  136065	      2295 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  245943	       929.9 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  279612	       987.9 ns/op	      48 B/op	       2 allocs/op
+BenchmarkRateLimiterConcurrent-4   	  350425	      1028 ns/op	      48 B/op	       2 allocs/op
+PASS
+ok  	go-satranc/internal/server	17.398s
+goos: linux
+goarch: arm64
+pkg: go-satranc/internal/storage
+BenchmarkUsernameLookup-4   	  201141	      1092 ns/op	      25 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  301755	       934.0 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  430132	       610.2 ns/op	      23 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  224008	      1337 ns/op	      25 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  287876	       845.9 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  205748	      1113 ns/op	      25 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  192230	      1049 ns/op	      26 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  209234	      1157 ns/op	      25 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  172072	      1525 ns/op	      25 B/op	       1 allocs/op
+BenchmarkUsernameLookup-4   	  248450	      1189 ns/op	      25 B/op	       1 allocs/op
+PASS
+ok  	go-satranc/internal/storage	115.626s
+PASS
+ok  	go-satranc/internal/stress	0.510s

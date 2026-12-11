@@ -77,7 +77,23 @@ func fileOf(s Square) int { return int(s) & 7 }
 
 func squareAt(file, rank int) Square { return Square(rank*16 + file) }
 
+// squareNames caches the algebraic name of every valid square so hot paths
+// (SAN, UCI, FEN, game-state JSON) return an existing string instead of
+// allocating two new ones per call (MINIPRO-9).
+var squareNames = func() [128]string {
+	var t [128]string
+	for sq := Square(0); sq < 128; sq++ {
+		if sq.valid() {
+			t[sq] = string([]byte{byte('a' + fileOf(sq)), byte('1' + rankOf(sq))})
+		}
+	}
+	return t
+}()
+
 func squareName(s Square) string {
+	if s >= 0 && s < 128 && s.valid() {
+		return squareNames[s]
+	}
 	return string(rune('a'+fileOf(s))) + string(rune('1'+rankOf(s)))
 }
 
@@ -204,6 +220,8 @@ var kingOffsets = [8]Square{17, 16, 15, 1, -1, -15, -16, -17}
 
 var rookDirs = [4]Square{16, -16, 1, -1}
 var bishopDirs = [4]Square{17, 15, -15, -17}
+var queenDirs = [8]Square{16, -16, 1, -1, 17, 15, -15, -17}
+var pawnCaptureOffsets = [2]Square{-1, 1}
 
 func pieceValue(t Piece) int {
 	switch t {

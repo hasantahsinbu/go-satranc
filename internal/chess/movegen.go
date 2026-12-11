@@ -51,7 +51,7 @@ func GeneratePseudoMovesInto(p *Position, moves []Move) []Move {
 				}
 			}
 
-			for _, df := range []Square{-1, 1} {
+			for _, df := range pawnCaptureOffsets {
 				to := sq + dir + df
 				if !to.valid() {
 					continue
@@ -112,7 +112,7 @@ func GeneratePseudoMovesInto(p *Position, moves []Move) []Move {
 			case Rook:
 				dirs = rookDirs[:]
 			case Queen:
-				dirs = []Square{16, -16, 1, -1, 17, 15, -15, -17}
+				dirs = queenDirs[:]
 			}
 			for _, dir := range dirs {
 				to := sq + dir
@@ -174,12 +174,7 @@ func legalDropSurvivesKingSafety(p *Position, m Move) bool {
 }
 
 func addPromotions(p *Position, moves *[]Move, from, to Square, extra MoveFlag) {
-	promotions := []Piece{Queen, Rook, Bishop, Knight}
-	if p.IsAntichess() {
-		// Antichess promotion may create a (capturable) king.
-		promotions = append(promotions, King)
-	}
-	for _, promo := range promotions {
+	for _, promo := range [4]Piece{Queen, Rook, Bishop, Knight} {
 		*moves = append(*moves, Move{
 			From:  from,
 			To:    to,
@@ -187,11 +182,26 @@ func addPromotions(p *Position, moves *[]Move, from, to Square, extra MoveFlag) 
 			Flags: FlagPromotion | extra,
 		})
 	}
+	if p.IsAntichess() {
+		// Antichess promotion may create a (capturable) king.
+		*moves = append(*moves, Move{From: from, To: to, Promo: King, Flags: FlagPromotion | extra})
+	}
 }
 
 func addCastles(p *Position, moves *[]Move, us Color) {
 	if p.IsAntichess() {
 		return // Antichess has no castling rights or castling moves.
+	}
+	// Rights gate first (MINIPRO-9): most generated positions have no rights
+	// left for the mover, and InCheck is a full attack scan. Both the
+	// standard and the Chess960 paths below require a rights bit, so the
+	// gate cannot change the generated move set.
+	sideRights := uint8(CastleWK | CastleWQ)
+	if us == Black {
+		sideRights = CastleBK | CastleBQ
+	}
+	if p.Castling&sideRights == 0 {
+		return
 	}
 	if InCheck(p) {
 		return

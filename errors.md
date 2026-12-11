@@ -47,6 +47,9 @@ Summary:
 | 38 | Low | ✅ Resolved (MINIPRO-8) | Room creation unbounded in count (memory exhaustion below the per-IP rate budget) |
 | 39 | Medium | ⚠️ Environment (toolchain) | 16 stdlib vulnerabilities reachable under go1.26.8; fixed in go1.26.12 (verified clean via GOTOOLCHAIN) |
 | 40 | Low | ✅ Resolved (MINIPRO-8) | Session tokens stored plaintext in the durable log/snapshot |
+| 41 | Low | ✅ Resolved (MINIPRO-9) | `BenchmarkAPIHandlerConfig` fails with 429: benchmark loops from one source IP through the 600/min rate limiter |
+| 42 | Low | ✅ Resolved (MINIPRO-9) | Hot-path allocation churn: PGN parsing regenerated legal moves + rebuilt a replacer per SAN candidate; FEN parse allocated per piece; hub replay buffer reallocated on every publish past 256 |
+| 43 | Info | ⚠️ Open (recommendation) | Load on the target phone plateaus ≈330 moves/s (server+client share one CPU); hub replay retains 256 full state snapshots per room (≈1–2 MB/room live heap) |
 
 ---
 
@@ -861,3 +864,86 @@ the per-IP strict tier (lockout-DoS trade-off), same-IP matchmaking
 sockpuppet detection data (move timings are kept; engine detection is out
 of scope), the unauthenticated redacted cluster-status projection, and a
 password-reset flow (does not exist).
+
+## MINIPRO-9 addendum (2026-12-11)
+
+Performance session on the proot phone (server and load client share one
+CPU; see the report for the full before/after bench tables and the
+50→100→250→500-player ladder). Baseline and post-optimization benchmark
+files: `docs/minipro/raporlar/bench_once.txt` / `bench_sonra.txt`
+(`-count=10 -benchtime=200ms`; the literal default-benchtime command took
+13+ minutes and failed `BenchmarkAPIHandlerConfig`, so per the protocol's
+"single command ≤ ~10 min" rule the benchtime was reduced — ns/op medians
+remain comparable).
+
+### 41. LOW — `BenchmarkAPIHandlerConfig` always fails under sustained load — resolved (MINIPRO-9)
+
+**Symptom:** the first full baseline run (`-bench=. -count=10 ./...`) failed
+only here: `status 429`. The benchmark hammers `/api/config` from
+httptest's single default `RemoteAddr`, so after 600 requests inside the
+limiter's 1-minute window every iteration is rate-limited.
+
+**Fix:** the benchmark rotates through 2048 precomputed source addresses
+(the 200 assertion is unchanged; prod limiter behaviour and its tests are
+untouched). Regression: the same command now passes end-to-end (EXIT=0).
+
+### 42. LOW (perf) — Allocation churn on hot paths — resolved (MINIPRO-9)
+
+Measured before → after (medians, `bench_once.txt` → `bench_sonra.txt`):
+
+- **PGN parsing** regenerated the legal-move list inside every `MoveToSAN`
+  candidate comparison, rebuilt a `strings.Replacer` per `normalizeSAN`
+  call, and `MoveToSAN` built strings by concatenation plus a full
+  `Clone()` (with Zobrist recompute) per call: 101.8ms/op, 61600 allocs/op
+  → **16.9ms/op (−83%), 6106 allocs/op (−90%)** for a 240-ply game.
+  Regression tests: MINIPRO-2 notation suite (unchanged, incl. the
+  `d8=B` promotion round-trip that caught a first-cut equivalence bug).
+- **FEN parse/generate**: `fenPiece` allocated `strings.ToLower(string(ch))`
+  per board character, `pieceFEN` allocated `strings.ToUpper` per piece,
+  and `FromFEN` heap-allocated a `map[rune]bool` per call:
+  17 allocs/op → **1**; 8296 → 4319 ns/op (−48%). `FEN()` output:
+  21 → 1 allocs/op.
+- **Hub replay buffer**: past 256 events the buffer resliced from the
+  front, reallocating and copying 256 events on every publish. Now a
+  fixed ring: `BenchmarkHubPublishFanout` 131 → 0 B/op.
+  Regression test: `TestMinipro9ReplayRingWrapsInOrder`.
+
+Movegen/perft ns/op moved within this device's ±25% run-to-run spread
+(allocs identical, counts re-verified by the MINIPRO-1 perft suite); no
+movegen regression is claimed or observed beyond noise. `BenchmarkRatingUpdate`
+shows −69% with **zero** rating-code changes — a thermal/parallel-package
+artifact of the baseline run, explicitly not credited as an optimization.
+
+### 43. INFO — Load plateau and replay-buffer retention on the phone — open recommendation
+
+`cmd/loadtest` ladder (30s rungs, 100ms think time, server+client on one
+phone under proot): throughput pins at ≈310–342 moves/s from 100 players
+upward; p99 goes 76ms (50) → 117ms (100) → 435ms (250) → 899ms (500).
+Errors 0%, no rate limiting (each virtual player dials from its own
+loopback source address, so per-player buckets stay honest), no broken
+connections, and server goroutines/FDs return exactly to baseline
+(15 goroutines, 8 FDs) within seconds of every rung — **no leak**. The
+phone target "250 players, move p99 < 150ms" is **missed on this device**
+(p99 435ms); the same server on a real Linux host is expected to behave
+very differently (ptrace + shared CPU inflate every syscall/RTT).
+
+Heap note: the hub replay ring retains 256 full room-state JSON payloads
+per room, ≈1–2 MB live heap per room (591 ladder rooms ≈ 482 MB
+HeapAlloc after the run, before the 10-minute empty-room sweep removes
+them). Recommendation: byte-cap the replay buffer (e.g. evict by total
+payload bytes, keeping the newest N events within a budget) instead of a
+count-only cap. Not changed here: replay depth is a MINIPRO-5 protocol
+property (reconnect resync), so the cap policy needs a product decision.
+
+### MINIPRO-9 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Baseline bench | `go test -run=^$ -bench=. -benchmem -count=10 -benchtime=200ms ./... > bench_once.txt` | ✅ EXIT=0, 350 lines (first default-benchtime attempt: 13+ min, EXIT=1 solely from #41) |
+| Post bench | same command `> bench_sonra.txt` | ✅ EXIT=0, 350 lines |
+| Perft re-verify | `go test ./internal/chess/ -run 'Perft|TestMinipro1' -count=1` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (session-final run; see report) |
+| Load | `cmd/loadtest` 50/100/250/500 players × 30s | ✅ ran; targets in #43 (p99 target missed at 250 on-device) |
+| Race yerine stres | `MINIPRO_RACE=0`: realtime/chess suites `-count=20 -cpu=1,2,4,8` subsets | ✅ pass; race deferred to CI (MINIPRO-10) |
