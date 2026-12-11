@@ -138,13 +138,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_3_rapor.md`
   - Not: ClockSource enjeksiyonu ve 20 sahte-saat testiyle yaşam döngüsü/sonuçlar/saat deterministik kanıtlandı; bayraklı hamlenin başarı dönmesi, takeback moveTimes/talep geri sarması, teklif korumaları ve saat taşma wrap'i düzeltildi.
 
-- [ ] **MINIPRO-4** — Eşzamanlılık: yarışlar, kilitlenmeler, goroutine sızıntıları
+- [x] **MINIPRO-4** — Eşzamanlılık: yarışlar, kilitlenmeler, goroutine sızıntıları
   - **Oku:** `docs/minipro/minipro_4.txt`
   - **Yap:** Paylaşılan durum envanteri; statik inceleme; -race + stres testleri; sızıntı testleri;
     graceful shutdown entegrasyon testi.
   - **Ek doğrulama:** `MINIPRO_RACE=1` → `go test -race -count=3 ./...`; `0` → invariant'lı stres testleri `-count=50 -cpu=1,2,4,8`
   - **Çıktı:** `docs/minipro/raporlar/minipro_4_rapor.md`
-  - Not:
+  - Not: Paylaşılan durum envanteri ve kilit-sırası denetimiyle arena snapshot çökmesi, TT resize yarışı, cluster pending ve Ably goroutine sızıntıları, kilitsiz review/simul/authorize okumaları düzeltildi; SSE shutdown drenajı ve 17 invariant'lı stres/sızıntı testi kanıtlandı (race CI'a devredildi).
 
 - [ ] **MINIPRO-5** — Gerçek zamanlı çok oyunculu: WebSocket protokolü ve dayanıklılık
   - **Oku:** `docs/minipro/minipro_5.txt`

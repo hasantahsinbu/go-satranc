@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -51,6 +52,12 @@ type Manager struct {
 	quests         *QuestService
 	lan            *lan.Service
 	cluster        *cluster.Master
+	// shutdownCtx is set once by APIHandler at handler construction
+	// (before the server starts serving) and read by SSE stream handlers
+	// so they exit on server shutdown instead of leaning on http.Server
+	// force-close (MINIPRO-4). Nil in tests that build handlers without
+	// a server context.
+	shutdownCtx context.Context
 }
 
 func NewManager() *Manager {
@@ -101,7 +108,11 @@ func NewManagerWithConfig(mode, ablyKey string) *Manager {
 		m.arenas.recordRoomResult(room.ID, result)
 		// Result consumers must observe the colors used by the game that just
 		// ended; rematch/series transitions rotate them for the next game.
+		// hostColor reads Host.Color, which Leave/rematch write under
+		// room.mu, so snapshot it under the lock (MINIPRO-4).
+		room.mu.Lock()
 		hostIsWhite := hostColor(room) == "w"
+		room.mu.Unlock()
 		m.ratings.RecordRoomResult(room, result)
 		m.rematch.RecordResult(room.ID, chess.ResultString(result), hostIsWhite)
 		m.recordSeriesResult(room, result)
@@ -504,6 +515,12 @@ func (m *Manager) CancelAISearches() {
 	if m.tv != nil {
 		m.tv.Close()
 	}
+	// Join the Ably REST mirror goroutine (if this transport has one) so
+	// shutdown leaves no goroutine behind (MINIPRO-4). The internal hub
+	// has no goroutine and does not implement Close.
+	if closer, ok := m.transport.(interface{ Close() }); ok {
+		closer.Close()
+	}
 	m.reviewsMu.Lock()
 	for _, job := range m.reviews {
 		if job != nil && job.cancel != nil {
@@ -561,6 +578,15 @@ func (m *Manager) Flush() error {
 		}
 	}
 	return firstErr
+}
+
+// streamContext returns the server shutdown context for SSE handlers,
+// or Background when no server context was supplied at construction.
+func (m *Manager) streamContext() context.Context {
+	if m != nil && m.shutdownCtx != nil {
+		return m.shutdownCtx
+	}
+	return context.Background()
 }
 
 func (m *Manager) Transport() realtime.Transport    { return m.transport }

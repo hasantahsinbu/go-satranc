@@ -18,6 +18,13 @@ Summary:
 | 9 | Low | ✅ Resolved (MINIPRO-3) | Takeback left `moveTimes` samples and cleared a valid repetition claim |
 | 10 | Low | ✅ Resolved (MINIPRO-3) | Draw offers allowed before start, spammable, and acceptable after flag fall |
 | 11 | Low | ✅ Resolved (MINIPRO-3) | Clock increment credit could wrap past `time.Duration` max |
+| 12 | **High** | ✅ Resolved (MINIPRO-4) | Arena snapshot aliasing live maps → concurrent map iteration/write crash during persistence |
+| 13 | Medium | ✅ Resolved (MINIPRO-4) | TT resize raced unsynchronised `ttStore`/`ttEntryMask` reads → index-out-of-range panic |
+| 14 | Medium | ✅ Resolved (MINIPRO-4) | Cluster master pending jobs leaked forever on timeout/cancel |
+| 15 | Medium | ✅ Resolved (MINIPRO-4) | Ably REST mirror goroutine could never stop (one leak per transport) |
+| 16 | Medium | ✅ Resolved (MINIPRO-4) | `reviewJob` status/review/err read without synchronisation |
+| 17 | Medium | ✅ Resolved (MINIPRO-4) | SSE streams ignored server shutdown context → `http.Server.Shutdown` always waited out its timeout |
+| 18 | Low | ✅ Resolved (MINIPRO-4) | Unlocked field reads: simul seat resolution, `authorizeGame` owner, difficulty persona, `HostIDForSession`, hook `hostColor` |
 
 ---
 
@@ -322,3 +329,60 @@ aliases `5+0`, `15+10`, `30+0` were added to `presetSeconds`.
 | Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server 52.7s) |
 | Ek doğrulama | `go test ./internal/server/ -run 'TestMinipro3\|…' -count=20` | ✅ pass (3.2s with related legacy clock tests) |
 | Race yerine stres | `go test -run 'TestMinipro3(…)' -count=50 -cpu=1,2,4,8` (clock-core subset) | ✅ pass; `MINIPRO_RACE=0`, race deferred to CI (MINIPRO-10) |
+
+## MINIPRO-4 addendum (2026-12-11)
+
+### 12. HIGH — Arena persistence snapshot aliased live maps — resolved (MINIPRO-4)
+
+**Symptom:** `PersistAll` (and `RecordResult`'s post-unlock marshal) crashed under concurrent join/tick/result traffic with a fatal concurrent map iteration/write inside `persistSnapshotLocked`'s `json.Marshal` (reproduced by `TestMinipro4ArenaPersistStress`).
+
+**Root cause:** `snapshotArena` shallow-copied `Players` (map and `*arenaPlayer` values), `Pairings` (slice and elements), `kicked`, `PlayedPairs`, `Byes`, `Rounds`, `Forfeits`. Callers marshal the snapshot **after** releasing `ArenaManager.mu`, so live mutations raced the encoder.
+
+**Fix:** `snapshotArena` now deep-copies every mutable structure. Regression tests: `TestMinipro4ArenaSnapshotIsDeepCopy` (deterministic), `TestMinipro4ArenaPersistStress`.
+
+### 13. MEDIUM — Transposition-table resize raced readers — resolved (MINIPRO-4)
+
+**Symptom:** Concurrent `ConfigureTT` + `TTStoreGen`/`TTProbeGen`/`TTFill` panicked with `index out of range [15] with length 4` in `TTFill` (reproduced by `TestMinipro4TTConfigureRace`).
+
+**Root cause:** `shardFor` read the `ttStore` slice header and `TTStoreGen` read `ttEntryMask` with no synchronisation against `ConfigureTT`'s writes under `ttConfigMu`.
+
+**Fix:** Geometry is published as one immutable `ttTable` via `atomic.Pointer`; every store/probe/fill/clear/hint-export loads a single consistent `(shards, mask, bits)` snapshot. Regression test: `TestMinipro4TTConfigureRace`.
+
+### 14. MEDIUM — Cluster pending-job leak — resolved (MINIPRO-4)
+
+**Symptom:** After searches against a silent worker, `Master.Status().ActiveJobs` stayed at 20 (one per timed-out root move) — reproduced by `TestMinipro4MasterPendingJobsReapedOnTimeout`.
+
+**Root cause:** Job goroutines that hit `JobTimeout`/`ctx.Done()` abandoned their `pending` entry without deleting it; a worker that never answered leaked it forever.
+
+**Fix:** `Master.abandonPending` reaps the entry under `m.mu` (serialised with `deliverResult`); late results become no-ops.
+
+### 15. MEDIUM — Ably mirror goroutine leak — resolved (MINIPRO-4)
+
+**Symptom:** Every `ablyTransport` that ever published with a key leaked its REST goroutine: it ranged over `restQ`, which nothing ever closed.
+
+**Fix:** Added `(*ablyTransport).Close()` (stop channel + WaitGroup, idempotent, joined under the publish mutex); `Manager.CancelAISearches` closes the transport when it implements `Close()`. Publish after Close still delivers locally. Regression test: `TestMinipro4AblyTransportCloseStopsGoroutine`.
+
+### 16. MEDIUM — Review job fields read unlocked — resolved (MINIPRO-4)
+
+**Symptom:** HTTP handlers read `reviewJob.status/review/err` after `currentReviewJob` released `reviewsMu`, racing the worker goroutine's writes (a "complete" response could in principle carry a nil review).
+
+**Fix:** `reviewJob` gained its own mutex with `fail`/`complete`/`snapshot`; all prod reads/writes go through it (lock order `reviewsMu -> job.mu`, worker takes only `job.mu`). Regression test: `TestMinipro4ReviewJobSnapshotConsistency`.
+
+### 17. MEDIUM — SSE streams ignored server shutdown — resolved (MINIPRO-4)
+
+**Symptom:** With an open room SSE stream, `http.Server.Shutdown(5s)` always returned `context deadline exceeded`: stream handlers selected only on the request context and transport events, never on the server context (reproduced by `TestMinipro4GracefulShutdownIntegration`).
+
+**Fix:** `APIHandler` publishes its server context as `Manager.shutdownCtx`; all six streaming handlers (room stream/events, arena, battle, simul, TV) also select on it, and `runServer` cancels the background/server context *before* draining HTTP. Regression test: `TestMinipro4GracefulShutdownIntegration`.
+
+### 18. LOW — Unlocked field reads — resolved (MINIPRO-4)
+
+`SimulManager.Move` resolved seats/boards (`Joined`/`SeatToken`) without `Simul.mu`; `authorizeGame` read `Game.ownerID` unlocked; `handleSetDifficulty` read `Settings.Persona` after unlocking; `Room.HostIDForSession` read `Host` unlocked; the game-over hook read `hostColor(room)` unlocked. All now read under the owning lock. Regression tests: `TestMinipro4SimulConcurrentJoinAndMove`, `TestMinipro4AuthorizeGameConcurrentReset`.
+
+### MINIPRO-4 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages) |
+| Race yerine stres | `MINIPRO_RACE=0`: invariant stress `-count=50 -cpu=1,2,4,8` on the fast MINIPRO-4 subsets (server/matchmaking/realtime/ai/root) + `-count=20` create/delete stress + `-count=10` cluster pending stress | ✅ pass; race deferred to CI (MINIPRO-10) |

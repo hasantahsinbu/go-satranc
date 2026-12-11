@@ -137,6 +137,7 @@ func handleSimulEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	shutdownDone := mgr.streamContext().Done()
 	for {
 		select {
 		case ev, open := <-events:
@@ -154,6 +155,8 @@ func handleSimulEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !send("tick", map[string]any{"simulId": id, "state": view, "serverNow": time.Now().UnixMilli()}) {
 				return
 			}
+		case <-shutdownDone:
+			return
 		case <-r.Context().Done():
 			return
 		}

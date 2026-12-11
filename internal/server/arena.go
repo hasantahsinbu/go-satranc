@@ -196,17 +196,70 @@ func (m *ArenaManager) PersistAll() error {
 	return nil
 }
 
+// snapshotArena deep-copies every mutable structure. PersistAll and
+// RecordResult marshal the snapshot after releasing ArenaManager.mu, so a
+// shallow copy would race live arena mutations during JSON encoding
+// (MINIPRO-4): concurrent map iteration and map write could crash the
+// process. The caller must hold m.mu (or the arena must be unpublished).
 func snapshotArena(a *Arena) arenaSnapshot {
-	return arenaSnapshot{
+	snap := arenaSnapshot{
 		ID: a.ID, Code: a.Code, Name: a.Name, Duration: a.Duration,
 		StartedAt: a.StartedAt, EndsAt: a.EndsAt, FinishedAt: a.FinishedAt,
 		Settings: a.Settings, MaxPlayers: a.MaxPlayers, IsPublic: a.IsPublic,
-		Players: a.Players, Pairings: a.Pairings, Status: a.Status,
+		Status:          a.Status,
 		lastPairingTime: a.lastPairingTime, Format: a.Format, Password: a.Password,
-		AllowBerserk: a.AllowBerserk, HostID: a.HostID, HostKey: a.HostKey, kicked: a.kicked,
-		Rounds: a.Rounds, RoundIndex: a.RoundIndex, PlayedPairs: a.PlayedPairs, Byes: a.Byes,
-		Forfeits: a.Forfeits,
+		AllowBerserk: a.AllowBerserk, HostID: a.HostID, HostKey: a.HostKey,
+		RoundIndex: a.RoundIndex,
 	}
+	if a.Players != nil {
+		snap.Players = make(map[string]*arenaPlayer, len(a.Players))
+		for id, p := range a.Players {
+			if p == nil {
+				snap.Players[id] = nil
+				continue
+			}
+			cp := *p
+			snap.Players[id] = &cp
+		}
+	}
+	if a.Pairings != nil {
+		snap.Pairings = make([]*arenaPairing, len(a.Pairings))
+		for i, p := range a.Pairings {
+			if p == nil {
+				continue
+			}
+			cp := *p
+			snap.Pairings[i] = &cp
+		}
+	}
+	if a.kicked != nil {
+		snap.kicked = make(map[string]bool, len(a.kicked))
+		for k, v := range a.kicked {
+			snap.kicked[k] = v
+		}
+	}
+	if a.Rounds != nil {
+		snap.Rounds = make([][]arenaRoundPair, len(a.Rounds))
+		for i, round := range a.Rounds {
+			snap.Rounds[i] = append([]arenaRoundPair(nil), round...)
+		}
+	}
+	if a.PlayedPairs != nil {
+		snap.PlayedPairs = make(map[string]bool, len(a.PlayedPairs))
+		for k, v := range a.PlayedPairs {
+			snap.PlayedPairs[k] = v
+		}
+	}
+	if a.Byes != nil {
+		snap.Byes = make(map[string]bool, len(a.Byes))
+		for k, v := range a.Byes {
+			snap.Byes[k] = v
+		}
+	}
+	if a.Forfeits != nil {
+		snap.Forfeits = append([]ArenaForfeit(nil), a.Forfeits...)
+	}
+	return snap
 }
 
 func (m *ArenaManager) persistLocked(a *Arena) {

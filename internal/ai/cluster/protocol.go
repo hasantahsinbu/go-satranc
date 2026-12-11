@@ -464,6 +464,20 @@ func (m *Master) deliverResult(workerID string, msg Message) {
 	m.mu.Unlock()
 }
 
+// abandonPending reaps a job whose waiter timed out or was cancelled
+// (MINIPRO-4). Without it the pending entry leaked forever when a worker
+// never answered, so ActiveJobs grew without bound and a late result
+// could still be delivered into a channel nobody reads. Serialised with
+// deliverResult by m.mu: whichever runs first wins, the other no-ops.
+func (m *Master) abandonPending(jobID string) {
+	m.mu.Lock()
+	if j, ok := m.pending[jobID]; ok {
+		j.done = true
+		delete(m.pending, jobID)
+	}
+	m.mu.Unlock()
+}
+
 func (m *Master) acquireWorker(ctx context.Context, forMove string) *workerState {
 	deadline := time.Now().Add(m.cfg.JobTimeout)
 	for {
@@ -576,8 +590,10 @@ func (m *Master) Search(ctx context.Context, fen string, depth int, timeMS int) 
 				results[idx] = candidate{move: moves[idx], score: -res.Score,
 					nodes: res.Nodes, pv: append([]string{ucify(moves[idx])}, res.PV...)}
 			case <-time.After(m.cfg.JobTimeout):
+				m.abandonPending(jobID)
 				results[idx] = candidate{move: moves[idx], local: true}
 			case <-ctx.Done():
+				m.abandonPending(jobID)
 				results[idx] = candidate{move: moves[idx], local: true}
 			}
 		}(i)

@@ -213,6 +213,14 @@ type ablyTransport struct {
 	client *http.Client
 	restQ  chan Event
 	once   sync.Once
+	// mu serialises Publish's enqueue against Close so the mirror
+	// goroutine is always joined before Close returns (MINIPRO-4).
+	// Previously the goroutine ranged over restQ forever — one leaked
+	// goroutine per Ably transport.
+	mu      sync.Mutex
+	stopped bool
+	stop    chan struct{}
+	wg      sync.WaitGroup
 }
 
 // NewAbly wraps the internal hub and additionally mirrors events to Ably when
@@ -224,6 +232,7 @@ func NewAbly(apiKey string) *ablyTransport {
 		apiKey: apiKey,
 		client: ablyHTTPClient,
 		restQ:  make(chan Event, 512),
+		stop:   make(chan struct{}),
 	}
 }
 
@@ -238,10 +247,29 @@ func (t *ablyTransport) Publish(room string, ev Event) {
 	if ev.Seq == 0 || t.apiKey == "" {
 		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.stopped {
+		return // local hub already delivered; only the mirror is off
+	}
 	t.once.Do(func() {
+		t.wg.Add(1)
 		go func() {
-			for queued := range t.restQ {
-				t.publishREST(queued)
+			defer t.wg.Done()
+			for {
+				// Check stop first so Close cannot be delayed by a
+				// full queue of slow REST publishes.
+				select {
+				case <-t.stop:
+					return
+				default:
+				}
+				select {
+				case queued := <-t.restQ:
+					t.publishREST(queued)
+				case <-t.stop:
+					return
+				}
 			}
 		}()
 	})
@@ -250,6 +278,21 @@ func (t *ablyTransport) Publish(room string, ev Event) {
 	case t.restQ <- ev:
 	default: // never block the game on an external mirror; SSE remains authoritative
 	}
+}
+
+// Close stops the REST mirror goroutine and joins it. Idempotent.
+// The embedded hub keeps working after Close (subscribers are not
+// detached), because shutdown drains HTTP handlers separately.
+func (t *ablyTransport) Close() {
+	t.mu.Lock()
+	if t.stopped {
+		t.mu.Unlock()
+		return
+	}
+	t.stopped = true
+	close(t.stop)
+	t.mu.Unlock()
+	t.wg.Wait()
 }
 
 func (t *ablyTransport) publishREST(ev Event) {

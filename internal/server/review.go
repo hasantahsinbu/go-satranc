@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"go-satranc/internal/ai"
@@ -90,13 +91,37 @@ type GameReview struct {
 	CreatedAt     time.Time         `json:"createdAt"`
 }
 
+// reviewJob is written by its worker goroutine and read by HTTP
+// handlers. status/review/err are guarded by mu (MINIPRO-4): previously
+// handlers read them with no synchronisation after currentReviewJob
+// released reviewsMu, racing the worker's writes. revision/cancel/done
+// are immutable after publication in startReview.
 type reviewJob struct {
+	mu       sync.Mutex
 	revision string
 	status   string
 	review   *GameReview
 	err      string
 	cancel   context.CancelFunc
 	done     chan struct{}
+}
+
+func (j *reviewJob) fail(err string) {
+	j.mu.Lock()
+	j.status, j.err = "failed", err
+	j.mu.Unlock()
+}
+
+func (j *reviewJob) complete(review *GameReview) {
+	j.mu.Lock()
+	j.status, j.review = "complete", review
+	j.mu.Unlock()
+}
+
+func (j *reviewJob) snapshot() (status string, review *GameReview, err string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.status, j.review, j.err
 }
 
 type GameReviewResponse struct {
@@ -218,12 +243,13 @@ func reviewResponseFromJob(gameID string, job *reviewJob) GameReviewResponse {
 	if job == nil {
 		return GameReviewResponse{OK: true, Status: "pending", GameID: gameID}
 	}
-	resp := GameReviewResponse{OK: job.status != "failed", Status: job.status, GameID: gameID, Revision: job.revision}
-	if job.status == "complete" {
-		resp.Review = job.review
+	status, review, jobErr := job.snapshot()
+	resp := GameReviewResponse{OK: status != "failed", Status: status, GameID: gameID, Revision: job.revision}
+	if status == "complete" {
+		resp.Review = review
 	}
-	if job.status == "failed" {
-		resp.Error = job.err
+	if status == "failed" {
+		resp.Error = jobErr
 		resp.Retryable = true
 	}
 	return resp
@@ -283,9 +309,10 @@ func handleGameReview(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 	if job := mgr.currentReviewJob(revision); job != nil {
-		if r.Method == http.MethodGet || job.status != "failed" {
+		jobStatus, _, _ := job.snapshot()
+		if r.Method == http.MethodGet || jobStatus != "failed" {
 			status := http.StatusOK
-			if job.status == "running" || job.status == "pending" {
+			if jobStatus == "running" || jobStatus == "pending" {
 				status = http.StatusAccepted
 			}
 			writeJSON(w, status, reviewResponseFromJob(id, job))
@@ -306,9 +333,13 @@ func (m *Manager) startReview(data reviewGameData, revision string, reviewers ..
 		owner = reviewers[0]
 	}
 	m.reviewsMu.Lock()
-	if existing := m.reviews[revision]; existing != nil && existing.status != "failed" {
-		m.reviewsMu.Unlock()
-		return existing
+	if existing := m.reviews[revision]; existing != nil {
+		// Lock order reviewsMu -> job.mu; the worker never takes
+		// reviewsMu while holding job.mu, so this cannot invert.
+		if status, _, _ := existing.snapshot(); status != "failed" {
+			m.reviewsMu.Unlock()
+			return existing
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &reviewJob{revision: revision, status: "running", cancel: cancel, done: make(chan struct{})}
@@ -320,33 +351,23 @@ func (m *Manager) startReview(data reviewGameData, revision string, reviewers ..
 		defer close(job.done)
 		review, err := generateGameReview(ctx, data, revision)
 		if err != nil {
-			m.reviewsMu.Lock()
-			job.status = "failed"
-			job.err = err.Error()
-			m.reviewsMu.Unlock()
+			job.fail(err.Error())
 			return
 		}
 		if m.store != nil {
 			payload, marshalErr := json.Marshal(review)
 			if marshalErr != nil {
-				m.reviewsMu.Lock()
-				job.status, job.err = "failed", "could not encode review"
-				m.reviewsMu.Unlock()
+				job.fail("could not encode review")
 				return
 			}
 			if persistErr := m.store.AppendGameEvent(storage.GameEvent{
 				GameID: data.id, Type: "review.complete", Payload: string(payload), CreatedAt: time.Now().UTC(),
 			}); persistErr != nil {
-				m.reviewsMu.Lock()
-				job.status, job.err = "failed", "could not persist review"
-				m.reviewsMu.Unlock()
+				job.fail("could not persist review")
 				return
 			}
 		}
-		m.reviewsMu.Lock()
-		job.status = "complete"
-		job.review = review
-		m.reviewsMu.Unlock()
+		job.complete(review)
 		// Puzzle generation starts strictly after review.complete is durable,
 		// and is tracked by the same wait group so shutdown joins it.
 		m.startPuzzleGeneration(ctx, data, review, owner)

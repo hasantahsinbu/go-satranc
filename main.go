@@ -188,10 +188,16 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		exitCode = 1
 	}
 	log.Printf("shutdown: draining HTTP requests")
+	// Cancel the background/server context BEFORE draining HTTP
+	// (MINIPRO-4): it stops the periodic workers and the rate-limiter
+	// janitor, and SSE stream handlers select on it (via
+	// Manager.shutdownCtx), so http.Server.Shutdown drains open streams
+	// promptly instead of waiting out the full timeout on them. The
+	// workers are joined right after the drain.
+	stopBackground()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	stopBackground()
 	<-backgroundDone
 	if lanSvc != nil {
 		_ = lanSvc.Close()

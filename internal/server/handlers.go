@@ -129,10 +129,19 @@ func authorizeGame(mgr *Manager, r *http.Request, g *Game, explicit string) bool
 	if mgr.Sessions() == nil {
 		return true
 	}
-	if g == nil || g.ownerID == "" {
+	if g == nil {
 		return false
 	}
-	return IdentityFromToken(mgr.Sessions(), gameRequestToken(r, explicit)) == g.ownerID
+	// ownerID is written under g.mu by setOwnerLocked/reset; read it
+	// under the same lock instead of racing concurrent resets
+	// (MINIPRO-4). All callers invoke authorizeGame without holding g.mu.
+	g.mu.Lock()
+	ownerID := g.ownerID
+	g.mu.Unlock()
+	if ownerID == "" {
+		return false
+	}
+	return IdentityFromToken(mgr.Sessions(), gameRequestToken(r, explicit)) == ownerID
 }
 
 func normalize(s *Settings) {
@@ -200,6 +209,12 @@ func normalize(s *Settings) {
 // context-free limiter and spawn no background goroutine.
 func APIHandler(mgr *Manager, ctxs ...context.Context) http.Handler {
 	limiter := newAPIRateLimiter(ctxs...)
+	if len(ctxs) > 0 && ctxs[0] != nil {
+		// Published once at construction, before serving begins (the
+		// same startup-only pattern as SetStore); SSE handlers read it
+		// via streamContext to exit on shutdown (MINIPRO-4).
+		mgr.shutdownCtx = ctxs[0]
+	}
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case (r.URL.Path == "/api/newgame" || r.URL.Path == "/api/new") && r.Method == http.MethodPost:

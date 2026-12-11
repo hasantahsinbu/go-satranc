@@ -23,9 +23,11 @@ func ExportTTHints(limit int) []TTWireEntry {
 	if limit <= 0 || limit > 4096 {
 		limit = 4096
 	}
-	ttConfigMu.RLock()
-	shards := ttStore
-	ttConfigMu.RUnlock()
+	table := currentTTTable()
+	var shards []ttShard
+	if table != nil {
+		shards = table.shards
+	}
 	out := make([]TTWireEntry, 0, limit)
 	for i := range shards {
 		sh := &shards[i]

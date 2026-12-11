@@ -44,15 +44,30 @@ type ttShard struct {
 	fill    uint64
 }
 
+// ttTable is one immutable TT geometry: the shard slice, the per-shard
+// entry mask and the shard-selection shift always belong together.
+// ConfigureTT publishes a whole ttTable through ttPublished so a hot-path
+// store/probe observes one consistent triple even while a resize is in
+// flight (MINIPRO-4). Previously the slice header and mask were plain
+// writes raced by unsynchronised reads, which could tear the header or
+// index a smaller new table with the old mask and panic the search
+// goroutine.
+type ttTable struct {
+	shards []ttShard
+	mask   uint64
+	bits   int
+}
+
 var (
-	ttStore     []ttShard
-	ttBits      = ttMinBits
-	ttShift     uint64 // ttBits, published atomically for hot-path shard selection
-	ttEntryMask = uint64(1<<ttMinBits - 1)
+	ttPublished atomic.Pointer[ttTable]
 	ttGen       uint32
 	ttTotalFill uint64
-	ttConfigMu  sync.RWMutex
+	// ttConfigMu only serialises ConfigureTT calls against each other;
+	// readers never take it.
+	ttConfigMu sync.RWMutex
 )
+
+func currentTTTable() *ttTable { return ttPublished.Load() }
 
 func init() {
 	mb := DefaultTTMemoryMB
@@ -87,9 +102,13 @@ func ConfigureTTMemoryMB(mb int) error {
 	return ConfigureTT(shards, bits)
 }
 
-// ConfigureTT resizes the shared table. It must be called while no searches
-// are running. Maximum bits are capped so a misconfiguration cannot exhaust
-// memory; the returned byte count is available through TTMemoryBytes.
+// ConfigureTT resizes the shared table. It is safe to call concurrently
+// with searches (MINIPRO-4): the new geometry is published atomically and
+// in-flight probes/stores finish against the snapshot they loaded;
+// entries written to a superseded table are simply orphaned. Callers
+// that need a quiescent table (tests) still clear it afterwards. Maximum
+// bits are capped so a misconfiguration cannot exhaust memory; the
+// returned byte count is available through TTMemoryBytes.
 func ConfigureTT(shards, bits int) error {
 	if shards < 1 || shards > 64 || shards&(shards-1) != 0 {
 		return fmt.Errorf("tt shards must be a power of two in [1,64], got %d", shards)
@@ -103,10 +122,7 @@ func ConfigureTT(shards, bits int) error {
 	for i := range store {
 		store[i].entries = make([]ttEntry, 1<<bits)
 	}
-	ttStore = store
-	ttBits = bits
-	atomic.StoreUint64(&ttShift, uint64(bits))
-	ttEntryMask = uint64(1<<bits - 1)
+	ttPublished.Store(&ttTable{shards: store, mask: uint64(1<<bits - 1), bits: bits})
 	atomic.AddUint32(&ttGen, 1)
 	atomic.StoreUint64(&ttTotalFill, 0)
 	return nil
@@ -114,16 +130,20 @@ func ConfigureTT(shards, bits int) error {
 
 // TTConfig reports the current shard count and bits per shard.
 func TTConfig() (int, int) {
-	ttConfigMu.RLock()
-	defer ttConfigMu.RUnlock()
-	return len(ttStore), ttBits
+	table := currentTTTable()
+	if table == nil {
+		return 0, ttMinBits
+	}
+	return len(table.shards), table.bits
 }
 
 // TTMemoryBytes reports the exact allocated size of the table entries.
 func TTMemoryBytes() uint64 {
-	ttConfigMu.RLock()
-	defer ttConfigMu.RUnlock()
-	return uint64(len(ttStore)) * (1 << ttBits) * uint64(unsafe.Sizeof(ttEntry{}))
+	table := currentTTTable()
+	if table == nil {
+		return 0
+	}
+	return uint64(len(table.shards)) * (1 << table.bits) * uint64(unsafe.Sizeof(ttEntry{}))
 }
 
 // RuleAwareKey mixes position hash with halfmove clock and repetition count so
@@ -136,10 +156,14 @@ func RuleAwareKey(hash uint64, halfmove, repetitions int) uint64 {
 
 // shardFor uses the HIGH key bits for sharding while the low bits select the
 // slot inside a shard. Using the same low bits for both collapses the table to
-// a single shard's worth of distinct slots.
-func shardFor(key uint64) *ttShard {
-	shift := atomic.LoadUint64(&ttShift)
-	return &ttStore[(key>>shift)&uint64(len(ttStore)-1)]
+// a single shard's worth of distinct slots. It returns the shard and the
+// entry mask from the same published table snapshot.
+func shardFor(key uint64) (*ttShard, uint64) {
+	table := currentTTTable()
+	if table == nil || len(table.shards) == 0 {
+		return nil, 0
+	}
+	return &table.shards[(key>>uint(table.bits))&uint64(len(table.shards)-1)], table.mask
 }
 
 func incrementGen() {
@@ -148,13 +172,17 @@ func incrementGen() {
 
 func ClearTT() {
 	incrementGen()
-	for i := range ttStore {
-		ttStore[i].mu.Lock()
-		for j := range ttStore[i].entries {
-			ttStore[i].entries[j] = ttEntry{}
+	table := currentTTTable()
+	if table == nil {
+		return
+	}
+	for i := range table.shards {
+		table.shards[i].mu.Lock()
+		for j := range table.shards[i].entries {
+			table.shards[i].entries[j] = ttEntry{}
 		}
-		atomic.StoreUint64(&ttStore[i].fill, 0)
-		ttStore[i].mu.Unlock()
+		atomic.StoreUint64(&table.shards[i].fill, 0)
+		table.shards[i].mu.Unlock()
 	}
 	atomic.StoreUint64(&ttTotalFill, 0)
 }
@@ -172,9 +200,12 @@ func NewTTSearch() uint32 {
 // generation. Occupancy counts real filled slots, so replacing a slot does not
 // inflate the fill counters.
 func TTStoreGen(entry ttEntry, gen uint32) {
-	shard := shardFor(entry.key)
+	shard, mask := shardFor(entry.key)
+	if shard == nil {
+		return
+	}
 	shard.mu.Lock()
-	idx := entry.key & ttEntryMask
+	idx := entry.key & mask
 	entry.gen = gen
 	entry.occupied = true
 	old := shard.entries[idx]
@@ -192,9 +223,12 @@ func TTStoreGen(entry ttEntry, gen uint32) {
 
 // TTProbeGen reads only entries belonging to the given search generation.
 func TTProbeGen(key uint64, depth int, alpha, beta, ply int, gen uint32) (chess.Move, int, bool, bool) {
-	shard := shardFor(key)
+	shard, mask := shardFor(key)
+	if shard == nil {
+		return chess.Move{}, 0, false, false
+	}
 	shard.mu.Lock()
-	e := shard.entries[key&ttEntryMask]
+	e := shard.entries[key&mask]
 	shard.mu.Unlock()
 
 	if !e.occupied || e.key != key || e.gen != gen {
@@ -235,9 +269,13 @@ func TTProbe(key uint64, depth int, alpha, beta, ply int) (chess.Move, int, bool
 
 // TTFill reports the number of occupied slots across all shards.
 func TTFill() uint64 {
+	table := currentTTTable()
+	if table == nil {
+		return 0
+	}
 	total := uint64(0)
-	for i := range ttStore {
-		total += atomic.LoadUint64(&ttStore[i].fill)
+	for i := range table.shards {
+		total += atomic.LoadUint64(&table.shards[i].fill)
 	}
 	return total
 }

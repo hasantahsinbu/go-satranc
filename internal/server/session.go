@@ -286,6 +286,11 @@ func spectatorToken(r *http.Request) string {
 
 // HostIDForSession is a stable identifier for the host seat.
 func (room *Room) HostIDForSession() string {
+	if room == nil {
+		return ""
+	}
+	room.mu.Lock()
+	defer room.mu.Unlock()
 	if room.Host == nil {
 		return ""
 	}

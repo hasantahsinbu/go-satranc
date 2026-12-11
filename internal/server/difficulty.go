@@ -93,9 +93,10 @@ func handleSetDifficulty(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	g.mu.Lock()
 	st := g.stateLocked()
+	persona := g.Settings.Persona // capture under g.mu; Settings is reset under it
 	g.mu.Unlock()
 	writeJSON(w, http.StatusOK, DifficultyResponse{
-		OK: true, GameID: id, Difficulty: key, Persona: g.Settings.Persona, PersonaName: personaName(g.Settings.Persona), Name: profile.Name,
+		OK: true, GameID: id, Difficulty: key, Persona: persona, PersonaName: personaName(persona), Name: profile.Name,
 		Depth: profile.MaxDepth, TimeBudgetMS: profile.TimeBudget.Milliseconds(),
 		TargetElo: profile.TargetElo, State: &st,
 	})

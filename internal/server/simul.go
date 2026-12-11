@@ -191,6 +191,13 @@ func (m *SimulManager) Move(id, boardID, token, fromName, toName, promoName, dro
 	if !ok {
 		return errors.New("simul not found")
 	}
+	// Resolve the seat and board under s.mu (MINIPRO-4): simulSeat reads
+	// Joined/SeatToken, which Join writes under the same lock. Reading
+	// them unlocked raced concurrent joins. The board pointer and its
+	// immutable HostColor are captured here; the game lock is taken
+	// after s.mu is released so Snapshot's s.mu -> Game.mu nesting is
+	// the only nested order and it is never inverted.
+	s.mu.Lock()
 	host, own := simulSeat(s, token)
 	var board *SimulBoard
 	if host {
@@ -203,12 +210,15 @@ func (m *SimulManager) Move(id, boardID, token, fromName, toName, promoName, dro
 	} else if own != nil && own.ID == boardID {
 		board = own
 	}
+	status := s.Status
+	var boardHostColor chess.Color
+	if board != nil {
+		boardHostColor = board.HostColor
+	}
+	s.mu.Unlock()
 	if board == nil {
 		return errors.New("board not found for this seat")
 	}
-	s.mu.Lock()
-	status := s.Status
-	s.mu.Unlock()
 	if status != "playing" {
 		return errors.New("simul has not started")
 	}
@@ -218,9 +228,9 @@ func (m *SimulManager) Move(id, boardID, token, fromName, toName, promoName, dro
 		g.mu.Unlock()
 		return errors.New("game is over")
 	}
-	want := board.HostColor
+	want := boardHostColor
 	if !host {
-		want = board.HostColor.Opponent()
+		want = boardHostColor.Opponent()
 	}
 	if g.pos.STM != want {
 		g.mu.Unlock()

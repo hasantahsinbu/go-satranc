@@ -459,6 +459,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 	ticker := time.NewTicker(RoomStreamTick)
 	defer ticker.Stop()
+	shutdownDone := mgr.streamContext().Done()
 	for {
 		select {
 		case ev, open := <-events:
@@ -473,6 +474,8 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !send("tick", map[string]any{"serverNow": time.Now().UnixMilli(), "roomId": room.ID}) {
 				return
 			}
+		case <-shutdownDone:
+			return
 		case <-r.Context().Done():
 			return
 		}
@@ -526,6 +529,7 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	}
 	keepalive := time.NewTicker(RoomKeepaliveTick)
 	defer keepalive.Stop()
+	shutdownDone := mgr.streamContext().Done()
 	for {
 		select {
 		case ev, open := <-events:
@@ -540,6 +544,8 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if err := sseWrite(w, flusher, ": keepalive\n\n"); err != nil {
 				return
 			}
+		case <-shutdownDone:
+			return
 		case <-r.Context().Done():
 			return
 		}

@@ -63,6 +63,7 @@ func handleTVEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	shutdownDone := mgr.streamContext().Done()
 	for {
 		select {
 		case ev, open := <-events:
@@ -81,6 +82,8 @@ func handleTVEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 			if !send("tv_tick", TVTick{ServerNow: time.Now().UnixMilli(), RoomID: roomID}) {
 				return
 			}
+		case <-shutdownDone:
+			return
 		case <-r.Context().Done():
 			return
 		}
