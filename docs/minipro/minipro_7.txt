@@ -1,0 +1,70 @@
+=== MINIPRO-7 / 10 — VERİTABANI, KALICILIK VE VERİ BÜTÜNLÜĞÜ ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Go'da veri erişim katmanları ve ilişkisel veritabanlarında uzman bir backend mühendisisin. Kaybolan tek bir oyun
+kaydı bile kullanıcı için kabul edilemez.
+
+AMAÇ
+Kalıcılık katmanının doğru, tutarlı, performanslı ve gerçek veritabanına karşı test edilmiş olmasını sağlamak.
+
+1) KEŞİF
+- ÖNEMLİ: go.mod'da bağımlılık yok, yani SQL sürücüsü de yok. Kalıcılık büyük olasılıkla data/ altında DOSYA tabanlıdır
+  (JSON/PGN/özel biçim). Öyleyse 2–5. adımlardaki SQL maddelerini "MEVCUT DEĞİL" say ve onların yerine aşağıdaki
+  "DOSYA TABANLI KALICILIK" bölümünü uygula.
+- Veritabanını (PostgreSQL, MySQL, SQLite...), erişim yöntemini (database/sql, pgx, sqlx, sqlc, GORM, ent),
+  migration aracını ve Redis vb. önbellekleri belirle. Şemayı (tablolar, indeksler, kısıtlar) rapora çıkar.
+
+2) ŞEMA VE MİGRATION
+- Boş veritabanından tüm migration'lar sırayla uygulanabilmeli; down migration'lar varsa geri alınıp tekrar
+  uygulanabilmeli (up → down → up testi).
+- Kısıtlar: yabancı anahtarlar, benzersizlik (kullanıcı adı, e-posta — büyük/küçük harf duyarsız mı?),
+  NOT NULL, CHECK (ör. sonuç değerleri). Eksik kritik kısıtları ekle.
+- İndeksler: sık sorgular (kullanıcının oyun geçmişi, aktif oyunlar, liderlik tablosu, eşleştirme) için EXPLAIN ile
+  kontrol et; tam tablo taraması yapan kritik sorgulara indeks ekle.
+
+3) ERİŞİM KODU İNCELEMESİ
+- sql.Rows her zaman Close ediliyor ve rows.Err() kontrol ediliyor mu? Tx'ler her yolda Commit/Rollback ediliyor mu?
+- Tüm sorgular context alıyor ve zaman aşımına sahip mi? Hiç string birleştirme ile SQL kuruluyor mu (SQL injection)?
+- N+1 sorgu desenleri (oyun listesi + her oyun için oyuncu sorgusu) → JOIN/toplu sorgu ile düzelt.
+- Bağlantı havuzu ayarları (MaxOpenConns, MaxIdleConns, ConnMaxLifetime) mantıklı mı?
+- sql.ErrNoRows doğru ele alınıp 404'e dönüşüyor mu, yoksa 500 mü?
+- Zaman damgaları UTC mi? Saat dilimi karışıklığı var mı?
+
+4) OYUN KAYDI BÜTÜNLÜĞÜ
+- Kaydet → oku gidiş-dönüşü: hamle listesi, saat bilgileri, sonuç, sonuç nedeni, oyuncular, derece değişimleri birebir.
+- Kaydedilen hamle listesinden oyun yeniden oynatıldığında aynı son pozisyona ulaşılmalı (kural motoru ile çapraz kontrol).
+- Sunucu oyun ortasında çökerse ne kaybolur? Aktif oyun durumu ne sıklıkla kalıcılaşıyor? Politikayı belgele,
+  kritik boşluk varsa (bitmiş oyunun hiç kaydedilmemesi gibi) düzelt.
+- Eşzamanlı güncellemeler: aynı satıra iki yazma (ör. derece, istatistik) → kayıp güncelleme olmamalı
+  (SELECT ... FOR UPDATE, iyimser kilitleme veya atomik UPDATE).
+
+5) ENTEGRASYON TESTLERİ
+- proot içinde Docker ÇALIŞMAZ: testcontainers-go / dockertest KULLANMA.
+- PostgreSQL projesi: proot Ubuntu'da yerel sunucu kullan (apt install -y postgresql; service postgresql start;
+  systemd/systemctl YOK). Root olduğun için kullanıcı/DB işlemleri: su postgres -c "psql -c '...'".
+  Testler bağlantıyı MINIPRO_TEST_DB_URL ortam değişkeninden alsın;
+  her test kendi geçici şemasını (CREATE SCHEMA test_<rastgele>) açıp sonunda silsin.
+- SQLite projesi: t.TempDir() içinde geçici dosya. CGO sorun çıkarırsa saf Go sürücüsü (modernc.org/sqlite) değerlendir.
+- MySQL vb. kurulamıyorsa testler AÇIK mesajla atlanmalı (ortam eksikliği için t.Skip kabul edilir, kod hatası için değil).
+- Hepsi `//go:build integration` etiketiyle ayrılmalı.
+- Her test izole: kendi şeması/veritabanı veya rollback edilen transaction.
+- Repository katmanı için birim testlerde arayüz + sahte implementasyon kullanımı tutarlı olsun.
+
+6) DOSYA TABANLI KALICILIK (data/ kullanılıyorsa)
+- Atomik yazma: geçici dosyaya yaz → fsync → os.Rename. Doğrudan üzerine yazma (yarım dosya riski) varsa düzelt.
+- Eşzamanlı yazma: aynı dosyaya iki goroutine'in yazması kilitle korunmalı (MINIPRO-4 ile tutarlı); kayıp güncelleme testi yaz.
+- Bozuk/yarım/boş dosya ile açılış: sunucu çökmemeli, anlaşılır hata vermeli veya yedekten kurtarmalı.
+- Biçim sürümleme: dosyada sürüm alanı yoksa ekle ve eski biçimi okuyabilen geçiş yolu bırak.
+- Büyüme: tek dev JSON dosyası her kayıtta baştan yazılıyorsa ölçeklenme sorununu raporla (ileride SQLite önerisi).
+- Testler gerçek data/ klasörüne ASLA yazmamalı; veri dizini yapılandırılabilir olmalı ve testlerde t.TempDir() kullanılmalı.
+- Proje SD kartta (exFAT/FUSE) olabilir: rename ve fsync davranışı farklı olabilir; testleri t.TempDir() (Ubuntu içi) üzerinde çalıştır.
+
+KABUL KRİTERLERİ
+- Migration up/down/up testi geçiyor; kritik sorgular indeksli; Rows/Tx sızıntısı yok.
+- Oyun kaydı gidiş-dönüş ve yeniden oynatma testleri geçiyor; kayıp güncelleme senaryosu testle kapatıldı.
+
+RAPOR EK BÖLÜMÜ
+- Şema özeti ve eklenen indeks/kısıtlar.
+- Entegrasyon testlerini çalıştırma komutu (ör. go test -tags=integration ./...).

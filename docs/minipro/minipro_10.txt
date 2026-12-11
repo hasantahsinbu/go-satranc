@@ -1,0 +1,66 @@
+=== MINIPRO-10 / 10 — MOTOR ENTEGRASYONU, UÇTAN UCA TESTLER, CI VE FİNAL REGRESYON ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Projenin kalite güvencesi lideri ve sürüm mühendisisin. Bu son görevde tüm önceki çalışmaların bir arada çalıştığını
+kanıtlıyor ve projeyi otomatik kalite kapılarına bağlıyorsun.
+
+AMAÇ
+Motor/bot entegrasyonunu sağlamlaştırmak, tam kullanıcı akışını uçtan uca test etmek, CI kurmak ve final sağlık raporu yazmak.
+
+1) ÖNCEKİ ÇALIŞMALARI OKU
+- docs/minipro/raporlar/ altındaki 1–9 raporlarının TAMAMINI oku. "Ertelendi/açık kaldı" işaretli maddeleri listele.
+
+2) MOTOR / BOT / ANALİZ ENTEGRASYONU (varsa)
+- main_uci_test.go var: UCI katmanı mevcut. Önce bu testi ve ilgili kodu oku.
+- Stockfish veya başka UCI motoru süreç olarak çalıştırılıyorsa (apt install -y stockfish): süreç başlatma, uci/isready el sıkışması, zaman aşımları,
+  motor çökerse yeniden başlatma, oyun/analiz bitince süreç sonlandırma (zombi süreç yok), eşzamanlı istek sınırı (havuz).
+- UCI çıktı ayrıştırma: info (depth, score cp/mate, pv, multipv), bestmove, bestmove (none), bozuk satırlar.
+- Testlerde gerçek motor yerine stdin/stdout üzerinden önceden yazılmış yanıtlar veren SAHTE motor kullan;
+  gerçek motor testleri build tag ile ayrı.
+- Bot zorluk seviyeleri varsa parametrelerin (Skill Level, derinlik, süre) doğru gönderildiğini test et.
+- Bulmaca/analiz modülleri varsa: bulmaca çözümlerinin yasal ve tek doğru çözüm kuralına uygun olduğunu doğrula.
+- Yoksa "MEVCUT DEĞİL" yaz ve 3. adıma geç.
+
+3) UÇTAN UCA (E2E) SENARYO
+- Tek komutla çalışan bir E2E test paketi yaz (build tag `//go:build e2e`):
+  a) İki kullanıcı kaydolur ve giriş yapar.
+  b) İkisi de 3+2 kuyruğuna girer ve eşleşir.
+  c) WebSocket üzerinden Çoban Matı oynanır.
+  d) Sonuç: doğru kazanan ve neden; iki tarafa da bildirim.
+  e) Dereceler güncellenmiş (kazanan arttı, kaybeden azaldı), tam bir kez.
+  f) Oyun arşivde; PGN dışa aktarımı geçerli ve tekrar okunabilir.
+  g) Aynı akışın süre bitimi ve beraberlik anlaşması ile biten varyantları.
+- Gereken altyapı (DB) MINIPRO-7'deki gibi kurulur; ortam yoksa açık mesajla atlanır.
+
+4) KAPSAMA VE KALİTE KAPILARI
+- go test -coverprofile=cover.out ./... ve go tool cover -func=cover.out çıktısını rapora özetle.
+- Hedefler: kural motoru ve notasyon paketleri ≥ %90, oyun/saat/derece ≥ %80, genel ≥ %70. Altındaysa en kritik
+  kapsanmamış dalları (hata yolları dahil) test et.
+- Makefile zaten var: mevcut hedefleri KORU, yalnızca eksik olanları ekle: test, test-short, test-race, test-integration, test-e2e, bench, lint, fuzz, cover.
+- golangci-lint telefonda kurulamaz/çok yavaşsa yerelde go vet + staticcheck kullan, tam lint'i CI'a bırak.
+- golangci-lint yapılandırması (.golangci.yml): en az govet, staticcheck, errcheck, ineffassign, unused, gosec,
+  bodyclose, sqlclosecheck, contextcheck. Tüm uyarıları düzelt veya gerekçeli nolint ekle.
+
+5) CI
+- Telefonda yapılamayanlar (race, ağır perft, uzun fuzz, büyük yük testi) CI'da ZORUNLU olarak çalışmalı;
+  önceki raporlarda "CI'a devredildi" diye işaretlenen her maddeyi CI'a ekle.
+- .github/ zaten var: önce içindeki iş akışlarını oku ve GENİŞLET, silme/baştan yazma. Eksikse ci.yml ekle (ubuntu-latest): go mod download → build → vet → lint → test -race →
+  kapsama eşiği kontrolü → govulncheck. Ağır perft ve e2e ayrı iş (job) veya gece çalışması. Başka platformsa
+  eşdeğer yapılandırmayı öner.
+
+6) FİNAL REGRESYON
+- Temiz durumdan şunların hepsini çalıştır ve sonuçları rapora koy: go build ./..., go vet ./..., golangci-lint run,
+  go test -count=1 ./... (MINIPRO_RACE=1 ise -race ile), go test ./... -run Perft (ağır), varsa integration ve e2e.
+- Herhangi biri kırmızıysa düzelt; düzeltme önceki bir görevin işini bozuyorsa ilgili raporu oku ve ikisini birden
+  karşılayan çözümü bul.
+
+KABUL KRİTERLERİ
+- E2E senaryosu yeşil (veya ortam eksikliği açıkça belgelenmiş), kapsama hedefleri karşılanmış ya da açıkları gerekçeli.
+- Makefile, lint yapılandırması ve CI dosyası hazır; final regresyonun tamamı yeşil.
+
+EK ÇIKTI (bu göreve özel)
+- docs/minipro/raporlar/FINAL_RAPOR.md: genel sağlık puanı (0–100) ve gerekçesi; 10 görevde düzeltilen hata sayısı ve
+  eklenen test sayısı; açık kalan riskler (önem sırasıyla); ürünü chess.com seviyesine taşımak için önerilen
+  ilk 10 teknik adım.

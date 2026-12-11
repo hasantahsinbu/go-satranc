@@ -1,0 +1,63 @@
+=== MINIPRO-5 / 10 — GERÇEK ZAMANLI ÇOK OYUNCULU: WEBSOCKET PROTOKOLÜ VE DAYANIKLILIK ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Gerçek zamanlı oyun ağ kodunda uzman bir mühendissin. Ağ güvenilmezdir: mesajlar gecikir, kopyalanır,
+sırası bozulur, bağlantılar habersiz kopar. Sistem bunların hepsinde doğru kalmalı.
+
+AMAÇ
+İstemci–sunucu gerçek zamanlı katmanını (WebSocket veya kullanılan teknoloji) uçtan uca test etmek ve sağlamlaştırmak.
+
+1) KEŞİF
+- go.mod'da bağımlılık yok: WebSocket varsa standart kütüphaneyle ELLE yazılmıştır (veya SSE/long-poll kullanılıyordur).
+  Hangisi olduğunu tespit et; mesaj tiplerini, hub/oda yapısını, kimlik doğrulama akışını ve web/ altındaki istemcinin
+  bu protokolü nasıl kullandığını çıkar.
+- Elle yazılmış WebSocket ise RFC 6455 uyumunu ayrıca test et: el sıkışma (Sec-WebSocket-Accept), istemci çerçevelerinde
+  maskeleme zorunluluğu, parçalı (fragmented) mesajlar, kontrol çerçeveleri (ping/pong/close, ≤125 bayt), 16/64 bit
+  uzunluk alanları, aşırı büyük çerçeve reddi, düzgün close el sıkışması. Test istemcisini net.Conn ile kendin yaz
+  (bağımlılık ekleme).
+- Protokolü raporda belgele: istemci→sunucu ve sunucu→istemci mesajları, alanlar, hata kodları.
+- Gerçek zamanlı katman yoksa bunu "MEVCUT DEĞİL" olarak raporla, yalnızca HTTP hamle uç noktalarına aşağıdaki
+  dayanıklılık maddelerini uygula.
+
+2) SUNUCU OTORİTESİ
+- Her hamle sunucuda yasallık, sıra, oyun durumu ve oyuncu kimliği açısından doğrulanmalı; istemcinin gönderdiği
+  FEN, kalan süre veya sonuç ASLA güvenilmemeli. Bunu doğrulayan negatif testler yaz.
+
+3) İDEMPOTENTLİK VE SIRA
+- Her hamle mesajında ply/sıra numarası (veya eşdeğeri) olmalı. Aynı hamle iki kez gelirse ikincisi yok sayılmalı
+  (çift hamle yapılmamalı); eski ply numaralı mesaj reddedilmeli; gelecekteki ply reddedilmeli.
+- Mekanizma yoksa ekle ve geriye uyumlu biçimde belgele.
+
+4) BAĞLANTI KOPMASI VE YENİDEN BAĞLANMA
+- Kopma → yeniden bağlanma → tam durum eşitleme (FEN/hamle listesi, iki saat, bekleyen teklifler, sonuç).
+- Aynı kullanıcının iki sekmeden bağlanması: tanımlı politika (ikisi de izler / eskisi kapanır) test edilmeli.
+- Terk etme zamanlayıcısı: kopan oyuncu süre içinde dönmezse karşı tarafın galibiyet talep hakkı veya otomatik sonuç.
+- Heartbeat: ping/pong ile ölü bağlantı tespiti; yarım açık TCP bağlantıları sonsuza kadar tutulmamalı.
+
+5) GERİ BASKI VE SINIRLAR
+- Yavaş/okumayan istemci: gönderim kuyruğu sınırlı olmalı, dolunca bağlantı kapatılmalı; diğer oyuncuları ve
+  odayı bloklamamalı (MINIPRO-4 ile tutarlı).
+- Mesaj boyutu sınırı (SetReadLimit vb.), bozuk JSON, bilinmeyen mesaj tipi, çok hızlı mesaj (rate limit) →
+  bağlantı düşürülür ama sunucu etkilenmez.
+- İzleyiciler (spectator): hamle yayınının tüm izleyicilere sırayla ve eksiksiz ulaşması; izleyici hamle yapamaz.
+
+6) ENTEGRASYON TESTLERİ
+- httptest.NewServer ile (yalnızca 127.0.0.1, rastgele port) gerçek sunucu ayağa kaldır, en az iki test istemcisi bağla ve şunları otomatikleştir:
+  a) Tam oyun: Çoban Matı (1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6 4.Qxf7#) → iki taraf ve izleyici doğru sonucu alır.
+  b) Ortada kopma + yeniden bağlanma + kaldığı yerden devam.
+  c) Aynı hamlenin 3 kez gönderilmesi → yalnız bir kez uygulanır.
+  d) Ters sıralı mesajlar, gecikme enjeksiyonu (araya gecikmeli proxy/sarmalayıcı koyarak).
+  e) Aynı anda iki oyuncunun hamle göndermesi (yalnız sırası olan kabul edilir).
+- Testler deterministik olmalı: sabit zaman aşımlarıyla bekleme, time.Sleep ile tahmin YOK; mesaj bekleyen yardımcı
+  fonksiyonlar kullan.
+
+KABUL KRİTERLERİ
+- Yukarıdaki a–e senaryoları otomatik testlerle geçiyor, -count=10 kararlı.
+- Yarış dedektörü: `echo $MINIPRO_RACE` 1 ise -race ile temiz; 0 ise MD'deki yarış kuralı uygulanır.
+- Protokol raporda belgelenmiş.
+
+RAPOR EK BÖLÜMÜ
+- Protokol tablosu (mesaj tipi / yön / alanlar / hata durumları).
+- Dayanıklılık matrisi: arıza türü → beklenen davranış → test adı → sonuç.

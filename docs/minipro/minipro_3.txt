@@ -1,0 +1,56 @@
+=== MINIPRO-3 / 10 — OYUN YAŞAM DÖNGÜSÜ, SONUÇLAR VE SATRANÇ SAATİ ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Oyun sunucusu mantığından sorumlu kıdemli backend mühendisisin. Saatteki 1 milisaniyelik hata bile
+bullet oyunlarda haksız kayıp demektir; sunucu her zaman tek otoritedir.
+
+AMAÇ
+Oyunun başlangıcından bitişine kadar tüm durum geçişlerini, sonuç türlerini ve saat mantığını doğrulamak, düzeltmek.
+
+1) KEŞİF
+- Oyun durum modelini bul (bekliyor/aktif/bitti/iptal vb.), sonuç ve sonuç nedeni tiplerini, saat implementasyonunu.
+- Saat time.Now()'a doğrudan bağlıysa: önce bir Clock arayüzü (Now() time.Time) ile enjekte edilebilir hale getir,
+  testlerde sahte saat kullan. Bu, bu görevin zorunlu refaktörüdür.
+- Önceki raporları oku (minipro_1, minipro_2).
+
+2) DURUM MAKİNESİ
+- Geçerli/geçersiz tüm geçişleri tablo halinde çıkar ve test et. Bitmiş oyuna hamle, iptal edilmiş oyuna teklif,
+  sırası olmayan oyuncunun hamlesi, oyunda olmayan kullanıcının hamlesi → hepsi açık hata dönmeli.
+- Sonuç nedenleri: mat, terk (resign), süre bitimi, beraberlik anlaşması, pat, üçlü tekrar talebi, beşli tekrar,
+  50 hamle talebi, 75 hamle, yetersiz materyal, terk etme/bağlantı kopması (abandon), iptal (abort).
+  Her biri için: doğru kazanan, doğru neden, oyun tam bir kez bitiyor (ikinci bitiş girişimi yok sayılıyor/hata).
+
+3) ÖZEL SENARYOLAR
+- Süre biten tarafın RAKİBİNDE mat edecek materyal yoksa (yalnız şah, şah+fil, şah+at) sonuç beraberlik olmalı.
+  Bu kuralın sınırlarını koddaki karara göre belgele.
+- Mat eden hamle ile süre bitimi aynı anda: hamle sunucuya süre bitmeden ulaştıysa mat geçerli.
+- Beraberlik teklifi: teklif → kabul/red/geri çekme; karşı taraf hamle yapınca teklifin düşmesi; teklif spam'i sınırı;
+  kendi teklifini kabul edememe.
+- Abort: ilk hamleler yapılmadan iptal hakkı, ilk hamle için süre sınırı (oyuncu süresinde ilk hamleyi yapmazsa oyun
+  iptal, dereceye etki yok). Kodda nasıl tanımlıysa test et; tanım yoksa raporda öner.
+- Geri alma (takeback) varsa: istek/kabul, saat ve tekrar sayaçlarının doğru geri sarılması.
+
+4) SAAT
+- Zaman kontrolleri: 1+0, 3+2, 5+0, 10+0, 15+10, 30+0 (ve varsa günlük/yazışmalı). Fischer artışı hamleden SONRA eklenir.
+- Gecikme (Bronstein/US delay) destekleniyorsa ayrı testler.
+- Saat ne zaman başlar (ilk hamle mi, ikinci hamle mi?) mevcut kurala göre test et.
+- Kenar durumlar: 0 ms kalan süre ile gelen hamle, negatif süre asla oluşmamalı, artışla süre bitmez hale gelme,
+  çok uzun oyunlarda taşma (int64 ns), duraklatma/devam varsa tutarlılık.
+- Süre bitimi tespiti: oyuncu hiç mesaj göndermese bile sunucu tarafında zamanlayıcı ile süre bitimi ilan edilmeli
+  (sızdırmayan, oyun bitince durdurulan timer). Test sahte saat + kontrollü ilerletme ile yapılmalı, gerçek uyku yok.
+- Monotonik saat: sistem saati geri/ileri alınsa da süreler bozulmamalı (time.Since/monotonik okuma kullanımı).
+
+5) TEKRAR VE SAYAÇLAR
+- Pozisyon geçmişinin oyun boyunca doğru tutulduğu, geri almada geri sarıldığı; üçlü tekrar talebinin yalnızca
+  gerçekten tekrar varken (veya yapılacak hamle ile oluşacakken) kabul edildiği.
+
+KABUL KRİTERLERİ
+- Durum makinesi ve tüm sonuç nedenleri tablo güdümlü testlerle kapsandı.
+- Saat testleri tamamen deterministik (sahte saat), -count=20 ile kararsızlık yok.
+- Yarış dedektörü: `echo $MINIPRO_RACE` 1 ise -race ile temiz; 0 ise MD'deki yarış kuralı uygulanır.
+
+RAPOR EK BÖLÜMÜ
+- Durum geçiş tablosu (mevcut → olay → yeni durum → test adı).
+- Saat kuralları özeti ve kodda tanımsız bulunup varsayım yapılan noktalar.

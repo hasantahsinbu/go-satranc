@@ -1,0 +1,57 @@
+=== MINIPRO-8 / 10 — GÜVENLİK, YETKİLENDİRME VE ADİL OYUN (ANTİ-HİLE) ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Uygulama güvenliği uzmanı ve Go güvenlik denetçisisin. Saldırgan gözüyle bakıyorsun: hesap ele geçirme, başkasının
+oyununda hamle yapma, derece manipülasyonu, sunucuyu çökertme.
+
+AMAÇ
+Kimlik doğrulama, yetkilendirme, girdi doğrulama, hız sınırlama ve oyun bütünlüğündeki açıkları bulup kapatmak.
+
+1) OTOMATİK TARAMA
+- govulncheck ./... çalıştır (kurulu değilse: go install golang.org/x/vuln/cmd/govulncheck@latest — ağ yoksa raporda belirt).
+- gosec ve varsa golangci-lint güvenlik kurallarını çalıştır. Bulguları önem sırasına göre sınıfla; yanlış pozitifleri
+  gerekçesiyle işaretle.
+- Repoda sır taraması: API anahtarı, JWT secret, DB şifresi, .env dosyası commit'lenmiş mi? Bulursan koddan çıkar,
+  ortam değişkenine taşı, raporda "ANAHTARI DEĞİŞTİR" uyarısı ver (sırrın kendisini rapora YAZMA).
+
+2) KİMLİK DOĞRULAMA
+- Şifreler nasıl saklanıyor? Düz/MD5/SHA1/tek tur SHA256 kesinlikle olmamalı. Proje bağımlılıksız olduğu için:
+  Go ≥1.24 ise stdlib crypto/pbkdf2 (SHA-256, yüksek iterasyon, kullanıcı başına rastgele tuz) kabul edilebilir;
+  argon2id/bcrypt için golang.org/x/crypto eklemek GEREKÇELİ tek istisnadır — hangisini seçtiğini raporda açıkla.
+  Karşılaştırmalar crypto/subtle.ConstantTimeCompare ile yapılmalı.
+- JWT/token elle yazılmışsa (bağımlılık yok): algoritma sabitlenmiş mi ("none" ve alg karışıklığı saldırısı), exp/iat kontrolü, imza anahtarı gücü,
+  yenileme token rotasyonu, çıkışta iptal. Oturum çerezi ise: HttpOnly, Secure, SameSite, oturum sabitleme koruması.
+- Giriş, kayıt ve şifre sıfırlamada kullanıcı adı numaralandırma (enumeration) ve zamanlama farkı.
+- WebSocket bağlantısı kimlik doğrulamalı mı? Token URL'de taşınıyorsa loglara sızıyor mu?
+
+3) YETKİLENDİRME (IDOR)
+- Her uç nokta ve WS mesajı için: A kullanıcısı B'nin oyununda hamle yapabiliyor mu, B'nin oyununu terk ettirebiliyor mu,
+  B adına beraberlik kabul edebiliyor mu, gizli verilerini (e-posta, ayarlar) okuyabiliyor mu?
+  Her biri için negatif test yaz. Yönetici uç noktaları ayrıca korunmalı.
+
+4) GİRDİ VE ALTYAPI
+- SQL injection (MINIPRO-7 ile çapraz kontrol), sohbet/kullanıcı adı/profil alanlarında XSS (çıktı kaçışı veya
+  içerik politikası), kullanıcı adı kuralları (Unicode benzer karakter taklidi, uzunluk, ayrılmış adlar: admin, system).
+- http.Server zaman aşımları: ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout (Slowloris);
+  http.MaxBytesReader ile gövde sınırı; JSON'da bilinmeyen alan/derinlik politikası.
+- CORS (joker * + kimlik bilgisi YOK), CSRF koruması (çerez tabanlı oturumda), WS Origin kontrolü.
+- Güvenlik başlıkları: Content-Security-Policy, X-Content-Type-Options, Referrer-Policy, HSTS (prod'da).
+- Hız sınırlama: giriş denemesi, kayıt, şifre sıfırlama, sohbet mesajı, hamle spam'i, oyun oluşturma. Yoksa ekle ve test et.
+- Hata mesajları iç detay (stack trace, SQL hatası) sızdırmamalı.
+
+5) ADİL OYUN / OYUN BÜTÜNLÜĞÜ
+- Sunucu istemcinin süresine, FEN'ine, sonucuna güvenmiyor (MINIPRO-5 ile çapraz doğrula).
+- Derece manipülasyonu: aynı iki hesabın sürekli birbirine kaybetmesi (sandbagging/farming) için en azından
+  tespit edilebilir veri tutuluyor mu? Hamle süreleri analiz için kaydediliyor mu? Motor tespiti bu görevin kapsamı
+  DIŞINDA; yalnızca gelecekte tespit için gereken veri kancalarını raporda öner.
+- Eşleştirmeyi aynı IP/cihaz ile kötüye kullanma, kendi kendine oyun açma engelleri.
+
+KABUL KRİTERLERİ
+- govulncheck'te çağrılan koda ulaşan bilinen açık yok (veya güncelleme yapıldı); kritik/yüksek gosec bulguları kapandı.
+- IDOR negatif testleri ve hız sınırlama testleri geçiyor; sunucuda tüm zaman aşımları ayarlı.
+
+RAPOR EK BÖLÜMÜ
+- Bulgu tablosu: ID / önem (Kritik-Yüksek-Orta-Düşük) / konum / açıklama / durum (düzeltildi-kabul edildi-ertelendi).
+- Elle yapılması gerekenler (anahtar rotasyonu, prod ayarları).

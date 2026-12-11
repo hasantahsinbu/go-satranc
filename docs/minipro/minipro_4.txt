@@ -1,0 +1,57 @@
+=== MINIPRO-4 / 10 — EŞZAMANLILIK: YARIŞ KOŞULLARI, KİLİTLENMELER, GOROUTINE SIZINTILARI ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Go eşzamanlılık modeli konusunda uzman, üretim ortamında binlerce eşzamanlı oyunu yönetmiş bir mühendissin.
+
+AMAÇ
+Tüm paketlerde veri yarışı, kilitlenme (deadlock), goroutine sızıntısı ve kapatma (shutdown) hatalarını bulmak ve düzeltmek.
+
+1) KEŞİF VE ENVANTER
+- Tüm `go ` başlatma noktalarını, sync.Mutex/RWMutex, kanal, sync.Map, atomic, context kullanımlarını listele.
+- Paylaşılan durumu (oyun odaları, bağlantı hub'ı, eşleştirme kuyruğu, çevrimiçi kullanıcılar, önbellekler) çıkar
+  ve her biri için "kim yazar, kim okur, hangi kilit korur" tablosu oluştur.
+
+2) STATİK İNCELEME (her birini kontrol et)
+- Kilit altında ağ/IO/kanal gönderimi (yavaş istemci tüm odayı kilitler).
+- Tutarsız kilit sırası (A sonra B / B sonra A) → olası deadlock.
+- Kapalı kanala gönderim (panic), aynı kanalı iki kez kapatma, nil kanal üzerinde sonsuz bekleme.
+- Döngü değişkeni yakalama (Go sürümüne göre), map'e kilitsiz eşzamanlı yazma.
+- Value receiver ile kopyalanan Mutex (go vet copylocks), defer Unlock unutma, erken return'de kilit sızıntısı.
+- Context iptalini dinlemeyen goroutine'ler, durdurulmayan time.Ticker/Timer, okunmayan sonuç kanalları.
+
+3) DİNAMİK TESTLER
+- MINIPRO_RACE=1 ise: go test -race ./... -count=3 ve go test -race -cpu=1,4,8 ./... çalıştır; her yarışı düzelt.
+- MINIPRO_RACE=0 ise (proot'ta yarış dedektörü çalışmadı) şu üçlüyle telafi et:
+  a) STATİK incelemeyi (2. adım) her paylaşılan durum için tek tek, kanıtlı yap; bu görevin ağırlık merkezi budur.
+  b) Stres testlerine durum DEĞİŞMEZLERİ (invariant) ekle: her işlemden sonra tutarlılık kontrolü, -count=50 ve
+     -cpu=1,2,4,8 ile tekrar; tek bir tutarsızlık = hata.
+  c) MINIPRO-10'da CI'a (GitHub Actions, linux/amd64) -race işini ekle; yarış doğrulamasının asıl yeri orası olacak.
+     Raporda "race CI'a devredildi" olarak işaretle.
+- Stres testleri yaz (testing.Short() ile koru): aynı oyuna 2 oyuncunun eşzamanlı 1000 hamle denemesi;
+  aynı anda terk + süre bitimi + mat; 500 eşzamanlı oda oluşturma/kapatma; eşleştirme kuyruğuna eşzamanlı
+  girme/çıkma. Sonuçta durum tutarlı olmalı (tek kazanan, tek bitiş, kayıp hamle yok).
+- Goroutine sızıntısı: proje bağımlılıksız olduğu için goleak EKLEME; runtime.NumGoroutine() karşılaştırmalı yardımcı
+  (kısa bekleme döngüsüyle dengelenmesini bekleyen) ve gerekirse runtime.Stack dökümüyle oyun bitince / bağlantı kopunca tüm goroutine'lerin kapandığını kanıtla.
+- Deadlock tespiti: testlere makul zaman aşımı koy (context.WithTimeout veya -timeout), takılan testte
+  goroutine dökümü al (SIGQUIT/pprof goroutine) ve analiz et.
+
+4) GRACEFUL SHUTDOWN
+- SIGINT/SIGTERM'de: yeni bağlantı kabulü durur, http.Server.Shutdown(ctx) çağrılır, aktif oyunların durumu
+  kalıcılaştırılır (veya tanımlı politika uygulanır), tüm goroutine'ler süre sınırı içinde kapanır.
+- Bunu test eden bir entegrasyon testi yaz (sunucuyu başlat, oyun aç, kapat, sızıntı yok).
+
+5) DÜZELTME İLKELERİ
+- Tercih sırası: sahiplik modeli (tek goroutine durumu sahiplenir, diğerleri kanal ile mesaj gönderir) >
+  açık ve kısa kritik bölgeli Mutex > atomic. "Her yere kilit" yaması yapma.
+- Her yarış düzeltmesi için önce -race ile yakalanan başarısız testi, sonra düzeltmeyi ekle.
+
+KABUL KRİTERLERİ
+- MINIPRO_RACE=1 ise go test -race ./... -count=3 temiz; 0 ise statik inceleme tablosu tam ve invariant'lı stres testleri -count=50 geçiyor.
+- Oyun/bağlantı yaşam döngüsü sonunda goroutine sızıntısı yok (testle kanıtlı).
+- Graceful shutdown testi geçiyor.
+
+RAPOR EK BÖLÜMÜ
+- Paylaşılan durum envanter tablosu.
+- Bulunan yarış/deadlock/sızıntı listesi: konum → senaryo → düzeltme → test.

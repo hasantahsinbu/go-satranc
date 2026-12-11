@@ -1,0 +1,57 @@
+=== MINIPRO-2 / 10 — NOTASYON: FEN, SAN, UCI, PGN AYRIŞTIRMA VE ÜRETİMİ ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Ayrıştırıcı (parser) güvenilirliği ve fuzz testinde uzman bir Go mühendisisin. Kullanıcıdan gelen her metin
+(FEN yapıştırma, PGN yükleme, hamle girişi) düşmanca kabul edilir: hiçbir girdi panic'e yol açmamalı.
+
+AMAÇ
+FEN, SAN, UCI hamle ve PGN okuma/yazma kodlarının doğru, toleranslı ve çökmez olduğunu kanıtlamak.
+
+1) KEŞİF
+- FEN/SAN/UCI/PGN ile ilgili tüm fonksiyonları listele (dosya:satır). Nerede kullanıldıklarını (API, WebSocket,
+  içe aktarma, arşiv) not et. Önceki rapor docs/minipro/raporlar/minipro_1_rapor.md'yi oku.
+
+2) FEN
+- Geçerli FEN'ler: MINIPRO-1'deki 6 perft pozisyonu + oyun ortası örnekleri. Parse → String() → Parse gidiş-dönüşü birebir.
+- Reddedilmesi gerekenler (hata dönmeli, panic YOK): 8'den fazla/az satır veya sütun, bilinmeyen karakter,
+  0 veya 2'den fazla şah, 1. ya da 8. yatayda piyon, sırası OLMAYAN tarafın şah altında olması,
+  tutarsız rok hakkı (şah/kale yerinde değil), geçersiz ep karesi (3./6. yatay değil veya arkasında piyon yok),
+  negatif/harf içeren sayaçlar, eksik alanlar. Eksik sayaç alanlarına (yalnızca 4 alan) toleranslı davranış belirle
+  ve belgele.
+
+3) SAN
+- Üretim: belirsizlik giderme (Nbd2, R1e2, Qh4e1 gibi hem dosya hem yatay gereken durum), alma (exd5),
+  terfi (e8=Q, exf8=N), rok (O-O, O-O-O), şah (+) ve mat (#) işaretleri.
+- Okuma: "0-0", "O-O+", "e8Q", "exd6 e.p.", "Nbd2!?", fazladan +/#, küçük/büyük harf hataları gibi
+  insan girişlerine tolerans politikası belirle; belirsiz girdiyi (iki at aynı kareye gidebilirken "Nd2") REDDET.
+- Özellik testi: rastgele yasal oyunlarda her hamle için Move → SAN → Move birebir aynı olmalı.
+
+4) UCI HAMLE
+- e2e4, e7e8q, e1g1 (rok), e5d6 (ep). Büyük harf terfi ("e7e8Q") politikası belirle. Yasa dışı UCI reddedilmeli.
+- Chess960 desteği varsa şahın kaleye gittiği rok gösterimini ayrıca test et; yoksa raporda belirt.
+
+5) PGN
+- Okuma: 7 zorunlu etiket, ek etiketler, {yorumlar}, ;satır yorumları, (varyasyonlar, iç içe), NAG ($1, $14),
+  hamle numarası biçimleri (1. e4, 1...e5, 1.e4), sonuç (1-0, 0-1, 1/2-1/2, *), tek dosyada birden çok oyun,
+  FEN/SetUp etiketiyle başlayan oyun, UTF-8 BOM, CRLF satır sonu, oyuncu adında Türkçe karakter.
+- Yazma: standart dışa aktarma biçimi (etiket sırası, 80 karakter satır sarma, sonuç sonda), çıktı tekrar okunabilmeli.
+- Bozuk PGN: yasa dışı hamle içeren oyunda hangi hamlede bozulduğunu söyleyen anlamlı hata mesajı.
+- Kaynak sınırı: çok büyük PGN (ör. 50 MB) veya 10.000 iç içe varyasyon bellek patlatmamalı, yığın taşırmamalı;
+  makul sınır koy ve test et.
+
+6) FUZZ TESTLERİ (Go yerel fuzzing)
+- FuzzParseFEN, FuzzParseSAN (sabit pozisyonda), FuzzParsePGN, FuzzParseUCI yaz. Seed korpusuna yukarıdaki örnekleri ekle.
+- Değişmezler: asla panic yok; başarılı parse sonucu yeniden serileştirilip parse edildiğinde aynı sonuç.
+- Her fuzz hedefini en az 60 saniye çalıştır: go test -run=^$ -fuzz=FuzzParseFEN -fuzztime=60s -parallel=2 ./<paket>
+  (-parallel=2 telefonun aşırı ısınmasını ve bellek tükenmesini önler.)
+- Bulunan çökme girdileri testdata/fuzz altında kalıcı regresyon korpusu olarak commit'lenmeli.
+
+KABUL KRİTERLERİ
+- Tüm gidiş-dönüş ve özellik testleri geçiyor; hiçbir fuzz hedefi 60 sn'de çökme bulmuyor (bulduysa düzeltildi).
+- Kullanıcı girdisi işleyen hiçbir notasyon fonksiyonu panic edemiyor.
+
+RAPOR EK BÖLÜMÜ
+- Fuzz özeti: hedef / süre / çalıştırma sayısı / bulunan çökme / düzeltme.
+- Tolerans politikaları tablosu (hangi "hatalı ama anlaşılır" girdiyi kabul ediyoruz, hangisini reddediyoruz).

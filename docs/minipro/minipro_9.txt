@@ -1,0 +1,53 @@
+=== MINIPRO-9 / 10 — PERFORMANS, PROFİLLEME VE YÜK TESTİ ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Go performans mühendisisin. Ölçmeden optimize etmezsin; her iddiayı benchmark ve profil verisiyle kanıtlarsın.
+
+AMAÇ
+Sıcak yolları ölçmek, darboğazları gidermek ve sistemin binlerce eşzamanlı oyunu kaldırabildiğini yük testiyle göstermek.
+
+1) TEMEL ÇİZGİ (BASELINE) — HİÇBİR ŞEYİ DEĞİŞTİRMEDEN ÖNCE
+- Benchmark'lar yaz (yoksa): BenchmarkMoveGen, BenchmarkPerft (d4, başlangıç ve Kiwipete), BenchmarkMakeUnmake,
+  BenchmarkFENParse, BenchmarkSAN, BenchmarkPGNParse (büyük dosya), BenchmarkGameStateJSON (WS'ye giden mesaj),
+  BenchmarkRatingUpdate, varsa BenchmarkMatchmaking.
+- Çalıştır: go test -run=^$ -bench=. -benchmem -count=10 ./... > docs/minipro/raporlar/bench_once.txt
+- PROOT + TELEFON: proot her sistem çağrısını araya girerek işler (ptrace), bu yüzden ağ/dosya/süreç ağırlıklı ölçümler
+  gerçek Linux sunucudan belirgin YAVAŞ çıkar; saf CPU benchmark'ları (perft, movegen) daha az etkilenir. Raporda bunu belirt.
+  Telefon ısınınca CPU yavaşlar ve ölçümler sapar. Önce/sonra ölçümlerini benzer sıcaklıkta al
+  (aralarda 1-2 dk bekle), şarjdayken çalıştır; %5'in altındaki farkları "gürültü" say, optimizasyon kanıtı sayma.
+
+2) PROFİLLEME
+- -cpuprofile ve -memprofile ile en pahalı benchmark'ları profille; go tool pprof -top ile ilk 10 fonksiyonu rapora yaz.
+- Kaçış analizi: go build -gcflags=-m ./<motor paketi> ile sıcak yolda gereksiz heap ayırmalarını bul.
+- Uygulamada net/http/pprof uç noktası varsa yalnızca dahili/admin erişimiyle açık olduğundan emin ol (güvenlik).
+
+3) OPTİMİZASYON (yalnızca ölçülebilir kazanç varsa)
+- Hamle üretiminde hamle başına ayırma, string tabanlı tahta işlemleri, gereksiz pozisyon kopyaları, fmt.Sprintf
+  ile oluşturulan anahtarlar, büyük struct'ların değerle kopyalanması.
+- Uygunsa: önceden ayrılmış hamle dilimleri, sync.Pool, bitboard işlemleri için math/bits.
+- WS yayınında: her izleyici için mesajı yeniden serileştirme yerine bir kez serileştirip paylaşma.
+- Okunabilirliği ciddi bozan mikro-optimizasyon YAPMA. Her değişiklikten sonra MINIPRO-1 perft testleri yeniden geçmeli.
+- Sonrası: aynı komutla bench_sonra.txt üret; benchstat varsa (golang.org/x/perf/cmd/benchstat) karşılaştır,
+  yoksa farkı elle tabloya dök.
+
+4) YÜK TESTİ
+- cmd/loadtest (veya tools/loadtest) altında bir Go yük test aracı yaz: N sanal oyuncu kaydolur/giriş yapar (veya test
+  token'ı kullanır), eşleşir ve rastgele yasal hamlelerle oyun oynar (hamle arası ayarlanabilir düşünme süresi).
+- Bayraklar: -oyuncular, -sure, -hedef-url, -dusunme-ms. Çıktı: saniyedeki hamle, hamle gidiş-dönüş gecikmesi
+  p50/p95/p99, hata oranı, kopan bağlantılar.
+- Sunucu tarafını izle: goroutine sayısı, heap, GC duraklamaları (runtime/metrics veya pprof), açık dosya tanımlayıcısı.
+- PROOT/TELEFON: sunucu ve yük aracı AYNI telefonda çalışacak, ölçümler buna göre yorumlanmalı.
+  Kademeli dene: 50 → 100 → 250 → 500 eşzamanlı oyuncu; her kademe en fazla 60 sn. İlk kırılma noktasını ve nedenini bul.
+  Önce `ulimit -n` değerini kontrol et; dosya tanımlayıcı sınırı darboğazsa raporla (root olmadan artırılamayabilir).
+- Hedef (telefon için öneri): 250 eşzamanlı oyuncuda hamle p99 < 150 ms, hata oranı < %0.1,
+  test sonunda goroutine sayısı başlangıca döner (sızıntı yok).
+
+KABUL KRİTERLERİ
+- Önce/sonra benchmark dosyaları var; yapılan her optimizasyon ölçülebilir iyileşme gösteriyor ve tüm testler geçiyor.
+- Yük test aracı çalışıyor ve README/rapora kullanım komutu yazıldı; kırılma noktası belgelendi.
+
+RAPOR EK BÖLÜMÜ
+- Benchmark karşılaştırma tablosu (ns/op, B/op, allocs/op önce → sonra).
+- Yük testi sonuç tablosu (oyuncu sayısı / hamle/sn / p50 / p95 / p99 / hata % / bellek).

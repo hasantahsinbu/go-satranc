@@ -1,0 +1,71 @@
+=== MINIPRO-1 / 10 — HAMLE ÜRETİMİ, KURAL MOTORU VE PERFT DOĞRULAMASI ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" bu görev için de geçerlidir.
+
+ROL
+Kıdemli bir Go geliştiricisi ve satranç motoru uzmanısın. Hamle üretimindeki tek bir hata bile bütün platformu
+(dereceli oyunlar, analiz, bulmacalar) bozar. Bu görevde sıfır tolerans var.
+
+AMAÇ
+Kural motorunun (hamle üretimi, yasal hamle filtresi, şah/mat/pat tespiti, özel hamleler) %100 doğru olduğunu
+perft testleriyle kanıtlamak; bulunan her hatayı regresyon testiyle birlikte düzeltmek.
+
+1) KEŞİF
+- Tahta temsilini bul (bitboard, 0x88, mailbox, [64]Piece...). Hamle tipini, yasal/pseudo-legal hamle üreten
+  fonksiyonları ve make/unmake (veya kopyala-yap) mantığını belirle.
+- go.mod'da bağımlılık yok: kural motoru tamamen projenin kendi kodu (muhtemelen internal/ altında). Hepsini test et.
+- Mevcut main_test.go, main_p10_test.go, main_uci_test.go testlerini oku; aynı şeyi tekrar test etme, eksikleri tamamla.
+- Başlangıç durumunu kaydet: `go test ./... -count=1` özetini rapora yaz.
+
+2) PERFT ALTYAPISI
+- Yoksa perft(pos, depth) ve divide(pos, depth) (kök hamle başına düğüm sayısı) yaz. Dışa açmak gerekmiyorsa _test.go içinde.
+- Tablo güdümlü TestPerft yaz. Aşağıdaki değerler kesin referanstır:
+  a) Başlangıç: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+     d1=20 d2=400 d3=8902 d4=197281 d5=4865609
+  b) Kiwipete: r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1
+     d1=48 d2=2039 d3=97862 d4=4085603
+  c) Pozisyon 3: 8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1
+     d1=14 d2=191 d3=2812 d4=43238 d5=674624
+  d) Pozisyon 4: r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1
+     d1=6 d2=264 d3=9467 d4=422333
+  e) Pozisyon 5: rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8
+     d1=44 d2=1486 d3=62379
+  f) Pozisyon 6: r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10
+     d1=46 d2=2079 d3=89890
+- d4 ve üzerini testing.Short() altında atla (go test -short telefonda da birkaç saniyede bitmeli).
+- Başlangıç pozisyonu d5 gibi en ağır derinlikleri ayrıca `//go:build heavy` etiketiyle ayır; telefonda ısınmayı önle.
+- Renk simetrisi: Pozisyon 4'ün aynası r2q1rk1/pP1p2pp/Q4n2/bbp1p3/Np6/1B3NBn/pPPP1PPP/R3K2R b KQ - 0 1 aynı sayıları vermeli.
+
+3) PERFT HATASI ÇIKARSA AYIKLAMA YÖNTEMİ
+- divide ile hatalı kök hamleyi bul, o hamleyi yap, derinliği 1 azaltıp tekrar böl; hatayı tek hamleye kadar daralt.
+- Sistemde stockfish varsa (apt install -y stockfish) ("position fen <FEN>" + "go perft N") referans divide'ı oradan al.
+- Make/unmake varsa: her hamleden sonra unmake'in pozisyonu (hash, rok hakları, ep karesi, sayaçlar dahil)
+  BİREBİR geri getirdiğini doğrulayan invariant testi yaz.
+
+4) ÖZEL KURAL TESTLERİ (her biri ayrı t.Run alt testi)
+- Rok: şah altındayken yok; geçilen/varılan kare tehdit altındaysa yok; aradaki kareler doluysa yok; şah veya kale
+  oynadıktan sonra hak kaybı; kale ALINDIĞINDA rakibin o taraftaki rok hakkının düşmesi.
+- En passant: yalnızca hemen sonraki hamlede; açmazda yasak; YATAY açmaz (aynı yatayda şah-piyon-piyon-kale) yasak;
+  en passant ile şah tehdidinden kurtulma.
+- Terfi: Q/R/B/N'ye terfi, alarak terfi, terfi ile şah ve mat.
+- Şah: çift şahta yalnızca şah oynar; açmazdaki taş yalnızca açmaz hattında hareket eder; şah tehditli kareye gidemez;
+  iki şah yan yana gelemez.
+- Bitiş: mat (Aptal Matı: 1.f3 e5 2.g4 Qh4#), pat (7k/5Q2/6K1/8/8/8/8/8 b - - 0 1),
+  yetersiz materyal (K-K, K+B-K, K+N-K, aynı renk kareli fillerle K+B-K+B) ve yetersiz OLMAYAN durumlar
+  (K+N+N-K, K+B-K+N: mat mümkün olduğundan otomatik beraberlik DEĞİL).
+- Tekrar: üçlü tekrar (talep edilebilir), beşli tekrar (otomatik), 50 hamle (talep), 75 hamle (otomatik).
+  Pozisyon eşitliğinde sıra, rok hakları ve en passant hakkı da sayılır (ep hakkı yalnızca yasal bir ep hamlesi
+  gerçekten varsa pozisyonu farklı kılar).
+
+5) ZOBRIST / HASH (varsa)
+- Artımlı hash ile sıfırdan hesaplanan hash'in her hamleden sonra eşit olduğunu rastgele oyunlarla test et
+  (sabit seed, en az 1000 oyun, rastgele yasal hamleler).
+
+KABUL KRİTERLERİ
+- Tüm perft değerleri birebir doğru (-short ile d3'e kadar, -short olmadan tüm tablo).
+- Özel kural testlerinin tamamı geçiyor; düzeltilen her hata için regresyon testi var.
+- Yarış dedektörü: `echo $MINIPRO_RACE` 1 ise -race ile temiz; 0 ise MD'deki yarış kuralı uygulanır.
+
+RAPOR EK BÖLÜMÜ
+- Perft tablosu: pozisyon / derinlik / beklenen / bulunan / süre.
+- Bulunan hatalar: belirti → kök neden → düzeltme → regresyon testi adı.

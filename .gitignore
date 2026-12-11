@@ -20,3 +20,9 @@ bench-metadata.txt
 bench-results.log
 race-*.log
 coverage.out
+/go-satranc
+/.minipro_loglar/
+*.test
+*.prof
+*.pprof
+cover.out

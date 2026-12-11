@@ -1,0 +1,50 @@
+=== MINIPRO-6 / 10 — DERECELENDİRME (ELO/GLICKO-2) VE EŞLEŞTİRME SİSTEMİ ===
+Proje: chess.com'a rakip olacak, Go ile yazılmış satranç platformu.
+Ön koşul: MINIPRO_GOREVLER.md içindeki "Ajan çalışma protokolü", "Genel kurallar" ve "Ortam: proot Ubuntu (Termux)" geçerlidir.
+
+ROL
+Derecelendirme sistemleri ve eşleştirme algoritmalarında uzman bir mühendissin. Puan hesabındaki küçük bir hata
+binlerce oyuncunun güvenini kaybettirir.
+
+AMAÇ
+Derece hesaplamasının matematiksel doğruluğunu, güncellemenin atomikliğini ve eşleştirmenin adil/tutarlı olduğunu kanıtlamak.
+
+1) KEŞİF
+- Kullanılan sistemi bul (Elo, Glicko, Glicko-2, özel). Zaman kontrolü başına ayrı derece (bullet/blitz/rapid) var mı?
+- Eşleştirme kuyruğu yapısını, eşleşme kriterlerini ve renk atamasını çıkar.
+- Bu modüller yoksa "MEVCUT DEĞİL" yaz; büyük yeni sistem kurma, yalnızca test edilebilir arayüz önerisini raporla.
+
+2) MATEMATİKSEL DOĞRULUK
+- Glicko-2 ise Glickman makalesindeki örnekle doğrula: oyuncu r=1500, RD=200, σ=0.06, τ=0.5;
+  rakipler (1400, RD 30) kazandı, (1550, RD 100) kaybetti, (1700, RD 300) kaybetti →
+  yeni r ≈ 1464.06, RD ≈ 151.52, σ ≈ 0.05999. Toleransla (ör. ±0.01) test et.
+  Volatilite iterasyonunun (Illinois algoritması) her durumda yakınsadığını ve sonsuz döngüye girmediğini test et.
+- Elo ise: beklenen skor E = 1 / (1 + 10^((Rb-Ra)/400)); K faktörü politikası (yeni oyuncu, yüksek dereceli);
+  sıfır toplam (iki oyuncunun değişimleri eşit ve zıt mı, değilse neden) testleri.
+- Kenar durumlar: aşırı derece farkı (3000 vs 100), beraberlik, ilk oyun, uzun süre oynamamış oyuncuda RD artışı,
+  taban/tavan derece sınırları, kayan nokta yuvarlama tutarlılığı (DB'ye yazılan ile gösterilen aynı).
+- Özellik testleri: kazanan asla derece kaybetmez, kaybeden asla kazanmaz; daha güçlü rakibi yenmek daha fazla puan verir.
+
+3) GÜNCELLEMENİN BÜTÜNLÜĞÜ
+- Oyun sonunda iki oyuncunun derecesi TEK işlemde (transaction) güncellenmeli; biri başarılı diğeri başarısız olamaz.
+- Tam bir kez: aynı oyun için sonuç işleme iki kez tetiklenirse (yeniden deneme, eşzamanlı bitiş) derece iki kez
+  değişmemeli (oyun id ile idempotentlik). Eşzamanlı testle kanıtla.
+- Derecesiz (casual) ve iptal edilmiş (abort) oyunlar dereceyi değiştirmemeli. Derece geçmişi tutuluyorsa tutarlı olmalı.
+
+4) EŞLEŞTİRME
+- Aynı zaman kontrolü ve derecelendirme türü dışındaki oyuncular eşleşmemeli.
+- Derece aralığı beklemeyle genişliyorsa sahte saatle test et.
+- Bir oyuncu asla kendisiyle veya aynı anda iki rakiple eşleşmemeli (eşzamanlı kuyruk girişiyle stres testi).
+- Kuyruktan çıkma (cancel) ile eşleşmenin aynı anda olması: tutarlı sonuç (ya eşleşti ya çıktı).
+- Bağlantısı kopan oyuncu kuyruktan temizlenmeli.
+- Renk ataması: uzun vadede dengeli (ör. 10.000 simüle eşleşmede — telefonda birkaç saniyeyi geçmemeli beyaz oranı ~%50) ve renk geçmişi dikkate alınıyorsa doğru.
+- Adalet: uzun bekleyen oyuncu aç kalmamalı (starvation testi).
+
+KABUL KRİTERLERİ
+- Referans örnek ve özellik testleri geçiyor; derece güncellemesi atomik ve idempotent (testle kanıtlı).
+- Eşleştirmede çift eşleşme/kendiyle eşleşme imkansız.
+- Yarış dedektörü: `echo $MINIPRO_RACE` 1 ise -race ile temiz; 0 ise MD'deki yarış kuralı uygulanır.
+
+RAPOR EK BÖLÜMÜ
+- Derece formülü ve parametreleri (koddan çıkarılmış hali).
+- Eşleştirme kuralları ve simülasyon istatistikleri.
