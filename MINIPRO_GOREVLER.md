@@ -146,13 +146,13 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_4_rapor.md`
   - Not: Paylaşılan durum envanteri ve kilit-sırası denetimiyle arena snapshot çökmesi, TT resize yarışı, cluster pending ve Ably goroutine sızıntıları, kilitsiz review/simul/authorize okumaları düzeltildi; SSE shutdown drenajı ve 17 invariant'lı stres/sızıntı testi kanıtlandı (race CI'a devredildi).
 
-- [ ] **MINIPRO-5** — Gerçek zamanlı çok oyunculu: WebSocket protokolü ve dayanıklılık
+- [x] **MINIPRO-5** — Gerçek zamanlı çok oyunculu: WebSocket protokolü ve dayanıklılık
   - **Oku:** `docs/minipro/minipro_5.txt`
   - **Yap:** Protokolü belgele; sunucu otoritesi, ply ile idempotentlik, yeniden bağlanma/eşitleme, heartbeat,
     geri baskı ve sınırlar; httptest ile a–e entegrasyon senaryoları.
   - **Ek doğrulama:** `go test -count=10 ./<ws/hub paketleri>` (`MINIPRO_RACE=1` ise `-race` ekle)
   - **Çıktı:** `docs/minipro/raporlar/minipro_5_rapor.md`
-  - Not:
+  - Not: WebSocket olmadığı (SSE+HTTP+Ably aynası) kanıtlanıp protokol belgelendi; ply/idempotency kapısı, yavaş-abonede bağlantı kesme ve atomik subscribe+replay eklendi, a–e entegrasyon senaryoları ile sunucu-otoritesi/heartbeat/reconnect/gap testleri -count=10 ve -count=50 stresle yeşil geçti (race CI'a devredildi).
 
 - [ ] **MINIPRO-6** — Derecelendirme (Elo/Glicko-2) ve eşleştirme
   - **Oku:** `docs/minipro/minipro_6.txt`

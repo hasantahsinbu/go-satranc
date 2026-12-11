@@ -25,6 +25,9 @@ Summary:
 | 16 | Medium | ✅ Resolved (MINIPRO-4) | `reviewJob` status/review/err read without synchronisation |
 | 17 | Medium | ✅ Resolved (MINIPRO-4) | SSE streams ignored server shutdown context → `http.Server.Shutdown` always waited out its timeout |
 | 18 | Low | ✅ Resolved (MINIPRO-4) | Unlocked field reads: simul seat resolution, `authorizeGame` owner, difficulty persona, `HostIDForSession`, hook `hostColor` |
+| 19 | Medium | ✅ Resolved (MINIPRO-5) | Room moves carried no ply/idempotency token: duplicates rejected only incidentally by turn/legality, no stale/future distinction |
+| 20 | Medium | ✅ Resolved (MINIPRO-5) | Hub silently dropped events for a stalled subscriber while its SSE stream stayed open (missed events indefinitely) |
+| 21 | Low | ✅ Resolved (MINIPRO-5) | SSE Subscribe-then-Replay seam could deliver one event twice (live channel + replay slice) |
 
 ---
 
@@ -386,3 +389,76 @@ aliases `5+0`, `15+10`, `30+0` were added to `presetSeconds`.
 | Vet | `go vet ./...` | ✅ pass |
 | Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages) |
 | Race yerine stres | `MINIPRO_RACE=0`: invariant stress `-count=50 -cpu=1,2,4,8` on the fast MINIPRO-4 subsets (server/matchmaking/realtime/ai/root) + `-count=20` create/delete stress + `-count=10` cluster pending stress | ✅ pass; race deferred to CI (MINIPRO-10) |
+
+## MINIPRO-5 addendum (2026-12-11)
+
+Architecture note (verified this session): there is **no WebSocket** in this
+codebase (`go.mod` has no dependencies; no `Sec-WebSocket-*` handling exists).
+The realtime protocol is HTTP POST (authoritative moves/actions) + SSE
+(`GET /api/room/events`, `GET /api/rooms/{id}/stream`; arena/battle/simul/TV
+have sibling SSE endpoints) + an optional Ably REST mirror where the server
+publishes `room:{id}` messages and the browser subscribes with a scoped
+token. The full protocol table is in `docs/minipro/raporlar/minipro_5_rapor.md`.
+
+### 19. MEDIUM — Room moves had no ply/idempotency token — resolved (MINIPRO-5)
+
+**Symptom:** `POST /api/room/move` carried only `{roomId, clientId, from, to,
+promo, drop}`. An at-least-once redelivery of an applied move was rejected
+only incidentally ("not your turn" / "illegal move"), indistinguishable from
+a genuinely illegal first attempt, and there was no way to express "this move
+was composed against ply N". A client retrying after a timeout could not tell
+whether its move had landed.
+
+**Fix:** Optional `ply` (`*int`, nil = legacy) on `RoomRequest`: the expected
+pre-move ply count. `RoomManager.MoveDropWithPly` checks it under
+`room.mu`+`Game.mu` before legality — below current → `ErrStalePly`, above →
+`ErrFuturePly`, both rejected with the current snapshot attached so clients
+can resync. Backward compatible: clients that omit `ply` behave exactly as
+before. Regression test: `TestMinipro5PlyIdempotency`.
+
+### 20. MEDIUM — Stalled hub subscriber silently lost events on an open stream — resolved (MINIPRO-5)
+
+**Symptom:** `hub.publishSequenced` dropped an event when a subscriber's
+128-event channel was full (`select/default`) but kept the subscription and
+the SSE stream open. A client that stopped reading (half-open TCP, wedged
+tab) could miss an unbounded number of state events with no signal; recovery
+depended on the web client's seq-gap heuristic noticing a later event.
+
+**Fix:** A full subscriber queue now disconnects that subscriber: it is
+removed from `subs` and its channel closed under `hub.mu` (single-close
+guard shared with the unsubscribe path); the SSE handler returns, the
+browser's EventSource reconnects and resyncs via replay + hello snapshot.
+Publishers and other subscribers never block. This supersedes the MINIPRO-4
+"drop for stalled consumer" note under MINIPRO-5 §5. Regression test:
+`TestMinipro5HubSlowSubscriberClosed` (batched publishes: a draining
+consumer receives every event; the never-reading one is closed at exactly
+its 128-event buffer).
+
+### 21. LOW — Subscribe/Replay seam could duplicate one event — resolved (MINIPRO-5)
+
+**Symptom:** Both room SSE handlers did `Subscribe(room)` then
+`Replay(room, after)`. An event published between the two calls landed in
+both the live channel and the replay slice, so a reconnecting client could
+receive the same `seq` twice (state frames are version-deduped by the web
+client, but chat/reaction frames are not).
+
+**Fix:** `Transport.SubscribeWithReplay(room, after)` snapshots the replay
+buffer and registers the subscription in one `hub.mu` acquisition; the two
+room SSE handlers use it (arena/battle/simul/TV handlers still use the old
+pair — follow-up). Regression tests:
+`TestMinipro5SubscribeWithReplayExactOnceSeam`,
+`TestMinipro5HubConcurrentSubscribeReplayInvariant`.
+
+### MINIPRO-5 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server 57.2s) |
+| Kabul | `go test ./internal/server/ ./internal/realtime/ -run TestMinipro5 -count=10` | ✅ pass (server 24.2s) |
+| Race yerine stres | `MINIPRO_RACE=0`: realtime `-count=50 -cpu=1,2,4,8`; server ply/delayed/simultaneous/two-tabs `-count=50 -cpu=1,2,4,8` | ✅ pass; race deferred to CI (MINIPRO-10) |
+
+Still open by product decision (MINIPRO-3, unchanged here): a disconnected
+seat pauses the clock indefinitely — there is no abandon-forfeit timer and no
+auto-result when a player never returns. See the MINIPRO-5 report.

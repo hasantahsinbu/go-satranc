@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -261,6 +262,15 @@ func (m *RoomManager) CreateWithVisibility(s Settings, hostColor chess.Color, is
 // proving possession of the seat token or a bound session.
 var ErrSeatAuth = errors.New("seat token required")
 
+// Ply idempotency sentinels (MINIPRO-5). A move carrying a ply below the
+// server's current ply count is a duplicate/stale delivery of a move that
+// was already applied (or superseded); a ply above it claims a predecessor
+// the server has not seen. Both are rejected without touching the board.
+var (
+	ErrStalePly  = errors.New("stale ply")
+	ErrFuturePly = errors.New("future ply")
+)
+
 // Join seats a guest or reconnects an existing player holding the seat token.
 func (m *RoomManager) Join(roomID, clientID string) (*Seat, error) {
 	room, ok := m.Get(roomID)
@@ -448,6 +458,20 @@ func (m *RoomManager) MoveWithSession(roomID, clientID, token, fromName, toName,
 
 // MoveDropWithSession extends MoveWithSession with Crazyhouse pocket drops.
 func (m *RoomManager) MoveDropWithSession(roomID, clientID, token, fromName, toName, promoName, dropName string) error {
+	return m.moveDropWithSession(roomID, clientID, token, fromName, toName, promoName, dropName, nil)
+}
+
+// MoveDropWithPly is MoveDropWithSession plus the optional ply
+// idempotency check (MINIPRO-5). ply, when non-nil, is the client's
+// expected pre-move ply count: it must equal the server's current
+// history length, otherwise the move is a stale duplicate
+// (ErrStalePly) or from the future (ErrFuturePly) and is rejected
+// before legality is considered.
+func (m *RoomManager) MoveDropWithPly(roomID, clientID, token, fromName, toName, promoName, dropName string, ply *int) error {
+	return m.moveDropWithSession(roomID, clientID, token, fromName, toName, promoName, dropName, ply)
+}
+
+func (m *RoomManager) moveDropWithSession(roomID, clientID, token, fromName, toName, promoName, dropName string, ply *int) error {
 	room, ok := m.Get(roomID)
 	if !ok {
 		return errors.New("room not found")
@@ -468,6 +492,24 @@ func (m *RoomManager) MoveDropWithSession(roomID, clientID, token, fromName, toN
 	}
 	g := room.Game
 	g.mu.Lock()
+	if ply != nil {
+		// Idempotency gate (MINIPRO-5): evaluated under both locks, so
+		// concurrent duplicate deliveries serialize here and at most
+		// one of them sees ply == current. The check precedes the
+		// game-over/turn checks so a replayed delivery is always
+		// reported as stale, never applied twice.
+		current := len(g.history)
+		if *ply < current {
+			g.mu.Unlock()
+			room.mu.Unlock()
+			return fmt.Errorf("%w: ply %d, current %d", ErrStalePly, *ply, current)
+		}
+		if *ply > current {
+			g.mu.Unlock()
+			room.mu.Unlock()
+			return fmt.Errorf("%w: ply %d, current %d", ErrFuturePly, *ply, current)
+		}
+	}
 	if g.result.Over {
 		g.mu.Unlock()
 		room.mu.Unlock()

@@ -284,7 +284,21 @@ func handleRoomMove(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		roomError(w, err)
 		return
 	}
-	if err := mgr.Rooms().MoveDropWithSession(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo, req.Drop); err != nil {
+	err := mgr.Rooms().MoveDropWithPly(req.RoomID, req.ClientID, req.SessionToken, req.From, req.To, req.Promo, req.Drop, req.Ply)
+	if err != nil {
+		if errors.Is(err, ErrStalePly) || errors.Is(err, ErrFuturePly) {
+			// Idempotency rejection (MINIPRO-5): attach the current
+			// snapshot so the client can resync its ply counter
+			// instead of guessing.
+			st, _ := mgr.Rooms().Snapshot(req.RoomID, req.ClientID)
+			resp := RoomResponse{Error: err.Error()}
+			if st != nil {
+				resp.State = st
+				resp.MoveCount = st.MoveCount
+			}
+			writeJSON(w, http.StatusBadRequest, resp)
+			return
+		}
 		roomError(w, err)
 		return
 	}
@@ -435,7 +449,9 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if spectatorID != "" {
 		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
 	}
-	events, cancel := mgr.Transport().Subscribe(roomID)
+	// Atomic subscribe+replay (MINIPRO-5): no event is delivered both
+	// in the replay slice and on the live channel.
+	events, replay, cancel := mgr.Transport().SubscribeWithReplay(roomID, lastEventID(r))
 	defer cancel()
 
 	send := func(name string, payload any) bool {
@@ -447,7 +463,7 @@ func handleRoomStream(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		parts = append(parts, fmt.Sprintf("event: %s\ndata: %s\n\n", name, raw))
 		return sseWrite(w, flusher, parts...) == nil
 	}
-	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
+	for _, replayed := range replay {
 		if !send(replayed.Type, replayed) {
 			return
 		}
@@ -502,7 +518,8 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		return
 	}
 
-	events, cancel := mgr.Transport().Subscribe(roomID)
+	// Atomic subscribe+replay (MINIPRO-5), as in handleRoomStream.
+	events, replay, cancel := mgr.Transport().SubscribeWithReplay(roomID, lastEventID(r))
 	defer cancel()
 
 	send := func(name string, payload any) bool {
@@ -518,7 +535,7 @@ func handleRoomEvents(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 	if spectatorID != "" {
 		defer mgr.Rooms().UnregisterSpectator(roomID, spectatorID)
 	}
-	for _, replayed := range mgr.Transport().Replay(roomID, lastEventID(r)) {
+	for _, replayed := range replay {
 		if !send(replayed.Type, replayed) {
 			return
 		}

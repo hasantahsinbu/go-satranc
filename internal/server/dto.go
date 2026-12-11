@@ -176,27 +176,35 @@ type SeriesState struct {
 }
 
 type RoomRequest struct {
-	RoomID           string          `json:"roomId"`
-	ClientID         string          `json:"clientId"`
-	Side             string          `json:"side"`
-	TimeControl      string          `json:"timeControl"`
-	BaseSeconds      int             `json:"baseSeconds"`
-	IncrementSeconds int             `json:"incrementSeconds"`
-	DelaySeconds     int             `json:"delaySeconds"`
-	DelayType        string          `json:"delayType"`
-	IsPublic         bool            `json:"isPublic"`
-	Variant          string          `json:"variant"`
-	From             string          `json:"from"`
-	To               string          `json:"to"`
-	Promo            string          `json:"promo"`
-	Drop             string          `json:"drop,omitempty"`
-	Action           string          `json:"action"`
-	SessionToken     string          `json:"sessionToken,omitempty"`
-	Type             string          `json:"type"`
-	Data             json.RawMessage `json:"data"`
-	BestOf           int             `json:"bestOf"`
-	TournamentID     string          `json:"tournamentId"`
-	Berserk          bool            `json:"berserk"`
+	RoomID           string `json:"roomId"`
+	ClientID         string `json:"clientId"`
+	Side             string `json:"side"`
+	TimeControl      string `json:"timeControl"`
+	BaseSeconds      int    `json:"baseSeconds"`
+	IncrementSeconds int    `json:"incrementSeconds"`
+	DelaySeconds     int    `json:"delaySeconds"`
+	DelayType        string `json:"delayType"`
+	IsPublic         bool   `json:"isPublic"`
+	Variant          string `json:"variant"`
+	From             string `json:"from"`
+	To               string `json:"to"`
+	Promo            string `json:"promo"`
+	Drop             string `json:"drop,omitempty"`
+	// Ply is the optional idempotency token for /api/room/move
+	// (MINIPRO-5): the number of plies already played when the move was
+	// composed, i.e. the expected MoveCount before this move. nil means
+	// the legacy client sent no ply and the move is validated only by
+	// turn + legality. A present ply below the server's current count
+	// is a stale/duplicate delivery and above it is from the future;
+	// both are rejected without touching the board.
+	Ply          *int            `json:"ply,omitempty"`
+	Action       string          `json:"action"`
+	SessionToken string          `json:"sessionToken,omitempty"`
+	Type         string          `json:"type"`
+	Data         json.RawMessage `json:"data"`
+	BestOf       int             `json:"bestOf"`
+	TournamentID string          `json:"tournamentId"`
+	Berserk      bool            `json:"berserk"`
 }
 
 type RoomResponse struct {

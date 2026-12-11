@@ -43,6 +43,12 @@ type Transport interface {
 	Mode() string
 	Publish(room string, ev Event)
 	Subscribe(room string) (<-chan Event, func())
+	// SubscribeWithReplay atomically snapshots the replay buffer and
+	// registers the subscription under the same lock acquisition, so an
+	// event is delivered exactly once across the replay slice and the
+	// live channel (MINIPRO-5). A plain Subscribe-then-Replay sequence
+	// could deliver an event published in between twice.
+	SubscribeWithReplay(room string, after uint64) (<-chan Event, []Event, func())
 	Replay(room string, after uint64) []Event
 	CloseRoom(room string)
 }
@@ -124,10 +130,24 @@ func (h *hub) publishSequenced(room string, ev Event) Event {
 		buf = buf[len(buf)-replayBufferLimit:]
 	}
 	h.buffer[room] = buf
+	var stalled []chan Event
 	for ch := range h.subs[room] {
 		select {
 		case ch <- ev:
-		default: // drop for a stalled consumer instead of blocking the game
+		default:
+			// Bounded queue full: disconnect the stalled consumer
+			// instead of silently dropping events while its stream
+			// stays open (MINIPRO-5). The SSE handler observes the
+			// closed channel and returns; EventSource reconnects
+			// and resyncs via Replay + the hello snapshot. Other
+			// subscribers and the publisher are never blocked.
+			stalled = append(stalled, ch)
+		}
+	}
+	for _, ch := range stalled {
+		if _, ok := h.subs[room][ch]; ok {
+			delete(h.subs[room], ch)
+			close(ch)
 		}
 	}
 	return ev
@@ -161,16 +181,50 @@ func (h *hub) Subscribe(room string) (<-chan Event, func()) {
 	h.mu.Unlock()
 	var once sync.Once
 	return ch, func() {
-		once.Do(func() {
-			h.mu.Lock()
-			if subscribers, ok := h.subs[room]; ok {
-				if _, found := subscribers[ch]; found {
-					delete(subscribers, ch)
-					close(ch)
-				}
-			}
-			h.mu.Unlock()
-		})
+		once.Do(func() { h.unsubscribe(room, ch) })
+	}
+}
+
+// unsubscribe detaches one subscriber and closes its channel exactly once:
+// membership in the subs map (checked under mu) is the single-close guard,
+// shared with the stalled-consumer close in publishSequenced.
+func (h *hub) unsubscribe(room string, ch chan Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if subscribers, ok := h.subs[room]; ok {
+		if _, found := subscribers[ch]; found {
+			delete(subscribers, ch)
+			close(ch)
+		}
+	}
+}
+
+// SubscribeWithReplay atomically registers a subscriber and snapshots the
+// replay buffer (events with Seq > after) under one hub lock acquisition.
+// Events published afterwards are delivered only on the live channel, so
+// replay+live delivery has no duplicates and no gap at the seam.
+func (h *hub) SubscribeWithReplay(room string, after uint64) (<-chan Event, []Event, func()) {
+	ch := make(chan Event, 128)
+	h.mu.Lock()
+	if h.roomClosedLocked(room, time.Now()) {
+		close(ch)
+		h.mu.Unlock()
+		return ch, nil, func() {}
+	}
+	if h.subs[room] == nil {
+		h.subs[room] = make(map[chan Event]struct{})
+	}
+	h.subs[room][ch] = struct{}{}
+	var replay []Event
+	for _, ev := range h.buffer[room] {
+		if ev.Seq > after {
+			replay = append(replay, ev)
+		}
+	}
+	h.mu.Unlock()
+	var once sync.Once
+	return ch, replay, func() {
+		once.Do(func() { h.unsubscribe(room, ch) })
 	}
 }
 
