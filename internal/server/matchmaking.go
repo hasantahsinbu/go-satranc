@@ -9,6 +9,7 @@ import (
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/matchmaking"
+	"go-satranc/internal/rating"
 )
 
 const (
@@ -66,51 +67,57 @@ func invalidMatchToken(mgr *Manager, r *http.Request, req MatchmakingRequest) bo
 	return token != "" && IdentityFromToken(mgr.Sessions(), token) == ""
 }
 
-func (s *MatchmakingService) identity(mgr *Manager, r *http.Request, req MatchmakingRequest) (string, float64) {
+func (s *MatchmakingService) identity(mgr *Manager, r *http.Request, req MatchmakingRequest) (string, rating.Rating) {
 	token := requestToken(r, req.Token)
 	if token != "" {
 		if mgr.Sessions() == nil {
-			return "", 1500
+			return "", rating.New()
 		}
 		sess, ok := mgr.Sessions().Validate(token)
 		if !ok {
-			return "", 1500
+			return "", rating.New()
 		}
 		if sess.UserID != "" {
-			rating := 1500.0
+			rt := rating.New()
 			if mgr.Ratings() != nil {
-				rating = mgr.Ratings().Get(sess.UserID, matchmakingVariant(req.Variant)).Rating
+				rt = mgr.Ratings().Get(sess.UserID, matchmakingVariant(req.Variant))
 			}
-			return sess.UserID, rating
+			return sess.UserID, rt
 		}
-		return sess.GuestID, 1500
+		return sess.GuestID, rating.New()
 	}
 	if mgr.Sessions() != nil {
 		// Public client IDs are display hints, not credentials.
-		return "", 1500
+		return "", rating.New()
 	}
 	// Trusted in-process managers without a session service retain the legacy
 	// guest API. The production HTTP server always installs SessionManager.
 	id := strings.TrimSpace(req.ClientID)
 	if id == "" {
-		return "", 1500
+		return "", rating.New()
 	}
-	return id, 1500
+	return id, rating.New()
 }
 
 func (s *MatchmakingService) join(mgr *Manager, r *http.Request, req MatchmakingRequest) (bool, error) {
-	id, rating := s.identity(mgr, r, req)
+	id, rt := s.identity(mgr, r, req)
 	if id == "" {
 		return false, errInvalidAccount
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, found := s.delivered[id]; found {
-		return false, errors.New("match already found")
+	if delivery, found := s.delivered[id]; found {
+		if s.clock().Before(delivery.expiresAt) {
+			return false, errors.New("match already found")
+		}
+		// Expired delivery: drop both sides so the player can search again
+		// instead of being rejected until some poll happens to clean up.
+		delete(s.delivered, id)
+		delete(s.delivered, delivery.opponentID)
 	}
 	added := s.queue.AddIfAbsent(matchmaking.Player{
 		ID: id, ClientID: strings.TrimSpace(req.ClientID), Variant: matchmakingVariant(req.Variant),
-		TimeControl: matchmakingControl(req.TimeControl), Rating: rating,
+		TimeControl: matchmakingControl(req.TimeControl), Rating: rt.Rating, Deviation: rt.Deviation,
 		EnqueuedAt: s.clock(),
 	})
 	if !added {
@@ -149,7 +156,10 @@ func (s *MatchmakingService) poll(id string) *MatchDetails {
 		delete(s.delivered, delivery.opponentID)
 	}
 	s.queue.SweepExpired(now, matchmakingQueueTTL)
-	match, ok := s.queue.Find(now)
+	// Only pairings involving the caller may be consumed: a global Find
+	// here let any poller drain two strangers into a delivered limbo
+	// (MINIPRO-6).
+	match, ok := s.queue.FindFor(now, id)
 	if !ok {
 		return nil
 	}

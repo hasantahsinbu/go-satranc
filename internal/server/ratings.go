@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -55,6 +56,41 @@ type RatingService struct {
 	store storage.RatingRepository
 	users storage.UserRepository
 	mu    sync.Mutex
+	// applied is the exactly-once ledger for RecordRoomResult, keyed by the
+	// finished game (room + finish stamp + result + players). finalizeGame
+	// already guarantees a single hook call per finished game in the room
+	// flow; this ledger makes the rating update itself idempotent against
+	// duplicate/concurrent submissions regardless of the caller
+	// (MINIPRO-6). It is bounded FIFO so a long-lived process cannot leak
+	// one entry per game forever; replays arrive promptly (retry window),
+	// so evicting entries older than appliedRatingsCap is safe.
+	applied      map[string]struct{}
+	appliedOrder []string
+}
+
+const appliedRatingsCap = 8192
+
+func (s *RatingService) alreadyAppliedLocked(key string) bool {
+	_, ok := s.applied[key]
+	return ok
+}
+
+func (s *RatingService) markAppliedLocked(key string) {
+	if s.applied == nil {
+		s.applied = make(map[string]struct{})
+	}
+	if _, dup := s.applied[key]; dup {
+		return
+	}
+	s.applied[key] = struct{}{}
+	s.appliedOrder = append(s.appliedOrder, key)
+	if len(s.appliedOrder) > 2*appliedRatingsCap {
+		n := len(s.appliedOrder) / 2
+		for _, old := range s.appliedOrder[:n] {
+			delete(s.applied, old)
+		}
+		s.appliedOrder = append([]string(nil), s.appliedOrder[n:]...)
+	}
 }
 
 func NewRatingService(store storage.Store) *RatingService {
@@ -113,6 +149,15 @@ func (s *RatingService) isUser(userID string) bool {
 
 // RecordRoomResult applies one finished rated room to both participants.
 // Guest-only tables are skipped so guest play stays unaffected.
+//
+// The update is pair-atomic and exactly-once (MINIPRO-6 §3): both new
+// ratings are computed from one snapshot and written under the service
+// lock, serialized with Record; if the second write fails the first is
+// rolled back to the pre-game record and the game is NOT marked applied,
+// so a retry can apply it cleanly. A submission for an already-applied
+// finished game (same room, finish stamp, result and players) is a no-op.
+// The key includes FinishedAt, which finalizeGame stamps per finished game
+// and rematch resets, so the next game in the same room rates normally.
 func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 	if s == nil || room == nil || !result.Over || result.Reason == "game aborted" {
 		return
@@ -136,12 +181,12 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 		}
 	}
 	hostColor := hostColor(room)
+	finishedAt := room.FinishedAt
 	room.mu.Unlock()
-	if !rated || !s.isUser(hostID) || !s.isUser(guestID) {
+	if !rated || s.store == nil || hostID == "" || guestID == "" || hostID == guestID ||
+		!s.isUser(hostID) || !s.isUser(guestID) {
 		return
 	}
-	hostRating := s.Get(hostID, variant)
-	guestRating := s.Get(guestID, variant)
 	hostScore, guestScore := 0.5, 0.5
 	if result.Winner != 0 {
 		hostWon := (result.Winner == chess.White && hostColor == "w") ||
@@ -152,8 +197,37 @@ func (s *RatingService) RecordRoomResult(room *Room, result chess.Result) {
 			hostScore, guestScore = 0, 1
 		}
 	}
-	updatedHost := s.Record(hostID, variant, rating.Outcome{Opponent: guestRating, Score: hostScore})
-	updatedGuest := s.Record(guestID, variant, rating.Outcome{Opponent: hostRating, Score: guestScore})
+	key := fmt.Sprintf("%s|%d|%d|%s|%s|%s|%s", room.ID, finishedAt.UnixNano(), result.Winner,
+		result.Reason, hostID, guestID, variant)
+	s.mu.Lock()
+	if s.alreadyAppliedLocked(key) {
+		s.mu.Unlock()
+		return
+	}
+	hostRating := s.Get(hostID, variant)
+	guestRating := s.Get(guestID, variant)
+	updatedHost := rating.Update(hostRating, []rating.Outcome{{Opponent: guestRating, Score: hostScore}})
+	updatedGuest := rating.Update(guestRating, []rating.Outcome{{Opponent: hostRating, Score: guestScore}})
+	put := func(userID string, value rating.Rating) error {
+		return s.store.PutRating(storage.Rating{
+			UserID: userID, Variant: variant, Rating: value.Rating,
+			Deviation: value.Deviation, Volatility: value.Volatility,
+		})
+	}
+	if err := put(hostID, updatedHost); err != nil {
+		s.mu.Unlock()
+		return
+	}
+	if err := put(guestID, updatedGuest); err != nil {
+		// Roll the host back to the pre-game record: the pair is applied
+		// both-or-never from the caller's point of view, and because the
+		// game is not marked applied a retry re-applies it exactly once.
+		_ = put(hostID, hostRating)
+		s.mu.Unlock()
+		return
+	}
+	s.markAppliedLocked(key)
+	s.mu.Unlock()
 	if events, ok := s.store.(storage.GameEventRepository); ok {
 		at := time.Now().UTC()
 		for _, point := range []struct {
@@ -337,9 +411,12 @@ func handleAnalytics(w http.ResponseWriter, r *http.Request, mgr *Manager) {
 		ratings, err := store.ListRatings(owner)
 		if err == nil {
 			for _, rec := range ratings {
+				// Round exactly like RatingService.All: truncating here
+				// disagreed with /api/ratings/me by up to a point
+				// (MINIPRO-6).
 				resp.Ratings = append(resp.Ratings, RatingDTO{
-					Variant: rec.Variant, Rating: int(rec.Rating),
-					Deviation: int(rec.Deviation), Volatility: rec.Volatility,
+					Variant: rec.Variant, Rating: int(math.Round(rec.Rating)),
+					Deviation: int(math.Round(rec.Deviation)), Volatility: rec.Volatility,
 				})
 			}
 		}

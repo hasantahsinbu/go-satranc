@@ -154,12 +154,12 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_5_rapor.md`
   - Not: WebSocket olmadığı (SSE+HTTP+Ably aynası) kanıtlanıp protokol belgelendi; ply/idempotency kapısı, yavaş-abonede bağlantı kesme ve atomik subscribe+replay eklendi, a–e entegrasyon senaryoları ile sunucu-otoritesi/heartbeat/reconnect/gap testleri -count=10 ve -count=50 stresle yeşil geçti (race CI'a devredildi).
 
-- [ ] **MINIPRO-6** — Derecelendirme (Elo/Glicko-2) ve eşleştirme
+- [x] **MINIPRO-6** — Derecelendirme (Elo/Glicko-2) ve eşleştirme
   - **Oku:** `docs/minipro/minipro_6.txt`
   - **Yap:** Glickman referans örneği/Elo formül testleri, özellik testleri; atomik ve idempotent derece güncellemesi;
     eşleştirmede çift eşleşme, iptal yarışı, renk dengesi ve açlık testleri.
   - **Çıktı:** `docs/minipro/raporlar/minipro_6_rapor.md`
-  - Not:
+  - Not: Glickman referansı ve monotonluk/sıfır-toplam özellikleri kanıtlandı; `RecordRoomResult` oyun-bazlı defter ve rollback ile çift-atomik/idempotent yapıldı, Glicko girdileri finite-sonuç garantisiyle sağlamlaştırıldı, kuyruk aralığı tavanı kaldırıldı ve üçüncü-kişi poll drenajı ile analytics kırpması giderildi (race CI'a devredildi).
 
 - [ ] **MINIPRO-7** — Veritabanı, kalıcılık ve veri bütünlüğü
   - **Oku:** `docs/minipro/minipro_7.txt`

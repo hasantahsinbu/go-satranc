@@ -11,7 +11,11 @@ import (
 const (
 	baseRange       = 100.0
 	growthPerSecond = 10.0
-	maxRange        = 1500.0
+	// No upper cap on the tolerated gap: the range keeps growing with wait
+	// time so a long-waiting outlier eventually matches anyone (§4
+	// starvation). A previous 1500 cap starved pairs with a larger gap
+	// forever (MINIPRO-6). The matchmaking service's queue TTL bounds how
+	// long a search can actually wait.
 )
 
 // Player is one queued search. Rating is the player's per-variant Glicko-2
@@ -45,16 +49,13 @@ type Queue struct {
 
 func NewQueue() *Queue { return &Queue{players: make(map[string]Player)} }
 
-// RangeFor returns the widest rating gap tolerated after waiting d.
+// RangeFor returns the widest rating gap tolerated after waiting d. It
+// grows without bound so any finite gap eventually becomes acceptable.
 func (q *Queue) RangeFor(d time.Duration) float64 {
 	if d < 0 {
 		d = 0
 	}
-	allowed := baseRange + growthPerSecond*d.Seconds()
-	if allowed > maxRange {
-		return maxRange
-	}
-	return allowed
+	return baseRange + growthPerSecond*d.Seconds()
 }
 
 // Add enqueues a player, replacing an existing entry with the same ID.
@@ -136,6 +137,20 @@ func (q *Queue) Len() int {
 // Find returns the fairest eligible pairing at time now, preferring long
 // waits and small rating gaps, and removes both players from the queue.
 func (q *Queue) Find(now time.Time) (Match, bool) {
+	return q.find(now, "")
+}
+
+// FindFor is like Find but only returns a pairing that involves id. A poll
+// by an unrelated identity can therefore never consume (and strand) other
+// players' pairing (MINIPRO-6).
+func (q *Queue) FindFor(now time.Time, id string) (Match, bool) {
+	if id == "" {
+		return Match{}, false
+	}
+	return q.find(now, id)
+}
+
+func (q *Queue) find(now time.Time, onlyID string) (Match, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	list := make([]Player, 0, len(q.players))
@@ -154,6 +169,9 @@ func (q *Queue) Find(now time.Time) (Match, bool) {
 	for i := 0; i < len(list); i++ {
 		for j := i + 1; j < len(list); j++ {
 			a, b := list[i], list[j]
+			if onlyID != "" && a.ID != onlyID && b.ID != onlyID {
+				continue
+			}
 			if a.Variant != b.Variant || a.TimeControl != b.TimeControl {
 				continue
 			}

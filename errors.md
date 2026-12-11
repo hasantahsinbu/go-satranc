@@ -28,6 +28,11 @@ Summary:
 | 19 | Medium | ✅ Resolved (MINIPRO-5) | Room moves carried no ply/idempotency token: duplicates rejected only incidentally by turn/legality, no stale/future distinction |
 | 20 | Medium | ✅ Resolved (MINIPRO-5) | Hub silently dropped events for a stalled subscriber while its SSE stream stayed open (missed events indefinitely) |
 | 21 | Low | ✅ Resolved (MINIPRO-5) | SSE Subscribe-then-Replay seam could deliver one event twice (live channel + replay slice) |
+| 22 | Medium | ✅ Resolved (MINIPRO-6) | `RecordRoomResult` was neither idempotent nor pair-atomic: duplicate submissions compounded ratings, a failed second write left a half-applied pair, and a self-pairing (same user both seats) was rated |
+| 23 | Low | ✅ Resolved (MINIPRO-6) | Glicko-2 `Update` propagated NaN/Inf, kept σ=0 forever, accepted out-of-range scores, and the Illinois iteration had no div-zero guard or iteration cap |
+| 24 | Low | ✅ Resolved (MINIPRO-6) | Matchmaking range capped at 1500: pairs with a larger rating gap starved forever (then expired silently) |
+| 25 | Medium | ✅ Resolved (MINIPRO-6) | Matchmaking `poll` used a global `Find`: any identity could drain two strangers into delivered limbo; `join` after delivery expiry stayed rejected until a poll cleaned up |
+| 26 | Low | ✅ Resolved (MINIPRO-6) | `/api/analytics` truncated stored ratings to int while `/api/ratings/me` rounded — same rating displayed off by one |
 
 ---
 
@@ -462,3 +467,106 @@ pair — follow-up). Regression tests:
 Still open by product decision (MINIPRO-3, unchanged here): a disconnected
 seat pauses the clock indefinitely — there is no abandon-forfeit timer and no
 auto-result when a player never returns. See the MINIPRO-5 report.
+
+## MINIPRO-6 addendum (2026-12-11)
+
+System found (verified this session): **Glicko-2**, one pool per variant
+(7 rated variants in `ratedVariants`), τ=0.5, scale 173.7178, initial
+1500/RD350/σ0.06 (`internal/rating/glicko2.go`); the server's
+`RatingService` (`internal/server/ratings.go`) persists via
+`storage.RatingRepository` and applies room results in `RecordRoomResult`.
+There is **no per-time-control rating** — bullet/blitz/rapid share the
+variant pool; time control only separates queue pools. `rating.Service`
+is dead code (no callers). The queue (`internal/matchmaking/queue.go`)
+pairs same variant+time-control with a wait-growing rating range; the
+service (`internal/server/matchmaking.go`) adds 15-min queue TTL and
+2-min delivery TTL. **No colour assignment exists** in the queue, the
+matchmaking API, or the web client (which does not call matchmaking at
+all) — see the MINIPRO-6 report.
+
+### 22. MEDIUM — Rating update was not idempotent or pair-atomic — resolved (MINIPRO-6)
+
+**Symptom:** 34 concurrent/duplicate `RecordRoomResult` submissions for one
+game compounded the host's rating to 2172.63 instead of the single-application
+1662.31; with a store failing on the second write the host kept the new rating
+while the guest kept the old (half-applied pair); a room whose two seats
+resolved to the same user was rated twice (net 1497.45 written).
+
+**Root cause:** `RecordRoomResult` called `Record` twice (two separate lock
+acquisitions and commits, errors ignored), kept no applied-game ledger, and
+had no `hostID != guestID` guard. The room layer's `finalizeGame`
+exactly-once hook masked this in the normal flow, but the rating update
+itself carried no defence.
+
+**Fix:** One `s.mu` critical section computes both updates from a single
+snapshot and writes both; a failed second write rolls the first back to the
+pre-game record and leaves the game unmarked so a retry applies it exactly
+once. A bounded (8192-entry FIFO) applied-game ledger keyed by
+room+finish stamp+result+players makes duplicate submissions no-ops;
+rematch games get a new finish stamp and rate normally. Self-pairings are
+skipped. Regression tests: `TestMinipro6RecordRoomResultIdempotentConcurrent`,
+`TestMinipro6RecordRoomResultNextGameAppliesAgain`,
+`TestMinipro6RecordRoomResultSkipsUnratedAbortSelfAndGuest`,
+`TestMinipro6RecordRoomResultAtomicOnStoreFailure` in
+`internal/server/minipro6_rating_matchmaking_test.go`.
+
+### 23. LOW — Glicko-2 `Update` propagated non-finite values — resolved (MINIPRO-6)
+
+**Symptom (probed):** NaN rating/deviation/volatility or opponent rating →
+NaN result persisted verbatim; σ=0 stayed 0 forever (idle and played);
+scores outside [0,1] were accepted (score 2 ≈ double-win); the Illinois
+volatility loop divided by `fB-fA` with no zero guard and no iteration cap.
+
+**Fix:** Field-wise sanitization (non-finite/non-positive RD or σ →
+provisional defaults, valid fields kept), score clamping (NaN→draw,
+±Inf→win/loss), finite-output post-condition with fallback to the sanitized
+starting rating, and iteration/div-zero guards in `updateVolatility`.
+Normal-path results are unchanged (Glickman example still
+1464.05/151.52/0.059996). Regression tests:
+`TestMinipro6UpdateNeverReturnsNonFinite`,
+`TestMinipro6VolatilityConvergesExtreme` in
+`internal/rating/minipro6_glicko_test.go`.
+
+### 24. LOW — Queue rating range cap starved extreme gaps — resolved (MINIPRO-6)
+
+The 1500-point cap meant a 1600-gap pair could never match however long they
+waited, contradicting the documented "long waits eventually find any
+opponent" and ending only in silent TTL expiry. `RangeFor` now grows
+unbounded (service TTL bounds real waits). Regression test:
+`TestMinipro6RangeGrowsBeyondCapNoStarvation`.
+
+### 25. MEDIUM — Third-party poll could drain the matchmaking queue — resolved (MINIPRO-6)
+
+**Symptom:** `poll("ghost-not-queued")` paired two queued strangers into
+`delivered` limbo (queue len 2→0) and returned nil; after a delivery expired,
+`join` kept failing with "match already found" until a poll cleaned up.
+
+**Fix:** `poll` now uses the new `Queue.FindFor(now, id)` (only pairings
+involving the caller); `join` drops an expired delivery (both sides) before
+re-queuing. Player entries now also carry the stored deviation (previously
+never populated). Regression tests:
+`TestMinipro6MatchmakingThirdPartyPollCannotDrainQueue`,
+`TestMinipro6MatchmakingJoinAfterDeliveryExpiry`,
+`TestMinipro6FindForRestrictsToCaller`.
+
+### 26. LOW — Analytics truncated ratings, ratings DTO rounded — resolved (MINIPRO-6)
+
+1500.6/123.6 displayed as 1500/123 via `/api/analytics` but 1501/124 via
+`/api/ratings/me`. The analytics path now uses `math.Round` like every other
+rating surface. Regression test:
+`TestMinipro6AnalyticsRoundingMatchesRatingsDTO`.
+
+### MINIPRO-6 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Tests (short) | `go test -short -count=1 ./...` | ✅ pass (all packages; server 62.5s) |
+| Kabul | `go test ./internal/server/ ./internal/matchmaking/ ./internal/rating/ -run TestMinipro6 -count=1` | ✅ pass |
+| Race yerine stres | `MINIPRO_RACE=0`: rating+matchmaking `TestMinipro6 -count=50 -cpu=1,2,4,8`; server rating/matchmaking `TestMinipro6 -count=50 -cpu=1,2,4,8`; full `TestMinipro6 -count=10` | ✅ pass; race deferred to CI (MINIPRO-10) |
+
+Still open by product decision (MINIPRO-3/5, unchanged here): a disconnected
+seat pauses the clock indefinitely, so a never-finishing game never reaches
+the rating update. Colour-balanced assignment in matchmaking does not exist
+yet (see the MINIPRO-6 report for the simulation statistics).
