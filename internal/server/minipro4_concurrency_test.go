@@ -737,7 +737,7 @@ func TestMinipro4GracefulShutdownIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: APIHandler(mgr, bgCtx)}
+	srv := &http.Server{Handler: APIHandler(mgr, bgCtx), ReadHeaderTimeout: 5 * time.Second}
 	serveDone := make(chan struct{})
 	go func() {
 		defer close(serveDone)

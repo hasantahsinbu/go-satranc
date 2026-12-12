@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// V40-01/02: one lossless variation-tree codec. Node identity is the ply
+// TreeNode is one node in the lossless variation-tree codec. Node identity is the ply
 // path plus the variation index; all annotations share the StudyArrow-like
 // shape used by studies and the analysis board.
 type TreeNode struct {

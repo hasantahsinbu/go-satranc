@@ -65,7 +65,7 @@ func runWorkerSession(ctx context.Context, cfg WorkerConfig) error {
 		return err
 	}
 	conn := &Conn{Conn: c}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := conn.Send(Message{Type: "hello", WorkerID: cfg.WorkerID, Version: cfg.Version,
 		Threads: cfg.Threads, Features: []string{"standard", "chess960", "threecheck", "koth", "atomic", "crazyhouse", "antichess"},

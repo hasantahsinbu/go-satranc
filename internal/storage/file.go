@@ -231,7 +231,7 @@ func validateLogOffset(dir string, offset int64) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	var previous [1]byte
 	if _, err := file.ReadAt(previous[:], offset-1); err != nil {
 		return fmt.Errorf("validate snapshot log offset %d: %w", offset, err)
@@ -358,7 +358,7 @@ func (s *FileStore) replay(offset int64) (replayOutcome, error) {
 	if err != nil {
 		return outcome, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if offset > 0 {
 		if _, err := f.Seek(offset, 0); err != nil {
 			return outcome, err
@@ -740,7 +740,7 @@ func (s *FileStore) appendLine(line []byte) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if _, err = f.Write(append(line, '\n')); err != nil {
 		return err
 	}

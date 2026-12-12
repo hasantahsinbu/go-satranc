@@ -190,11 +190,6 @@ func studyStartPosition(chapter storage.StudyChapter) (chess.Position, string, e
 	return pos, variant, nil
 }
 
-func validateStudyChapter(chapter storage.StudyChapter) error {
-	_, err := normalizeStudyChapter(chapter)
-	return err
-}
-
 func normalizeStudyChapter(chapter storage.StudyChapter) (storage.StudyChapter, error) {
 	name := strings.TrimSpace(chapter.Name)
 	if name == "" {

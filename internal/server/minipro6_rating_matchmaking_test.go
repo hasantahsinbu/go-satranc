@@ -360,7 +360,7 @@ func TestMinipro6AnalyticsRoundingMatchesRatingsDTO(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/analytics", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authToken(t, reg)})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authToken(t, reg), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	handleAnalytics(rec, req, mgr)
 	if rec.Code != http.StatusOK {

@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-// PGNGame is the parsed main line of a PGN.
 // PGNAnnotation is the additive annotation payload retained alongside the
-// main line. Keys in PGNGame.Annotations are ply numbers as decimal strings.
+// main line (PGNGame is the parsed main line of a PGN). Keys in PGNGame.Annotations are ply numbers as decimal strings.
 type PGNAnnotation struct {
 	Comment    string   `json:"comment,omitempty"`
 	NAGs       []string `json:"nags,omitempty"`

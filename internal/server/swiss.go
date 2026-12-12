@@ -2,7 +2,6 @@ package server
 
 import (
 	"sort"
-	"strconv"
 
 	"go-satranc/internal/chess"
 	"go-satranc/internal/realtime"
@@ -201,6 +200,3 @@ func swissCrosstable(results []swissResult) map[string]map[string]string {
 	}
 	return out
 }
-
-// formatSwissTiebreak renders a tiebreak with a stable fixed precision.
-func formatSwissTiebreak(v float64) string { return strconv.FormatFloat(v, 'f', 1, 64) }

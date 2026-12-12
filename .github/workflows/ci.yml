@@ -3,6 +3,11 @@ name: CI
 on:
   push:
   pull_request:
+  # Nightly: long fuzz runs and the load smoke below only run here (or
+  # on manual dispatch) so PRs stay fast. See the fuzz/load jobs.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 jobs:
   check:
@@ -11,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.26.12'
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -19,6 +24,12 @@ jobs:
         run: make test
       - name: Vet
         run: make vet
+      - name: Vulnerability scan
+        # MINIPRO-8 (#39): the toolchain is pinned to a patched release
+        # (setup-go above) so stdlib reachability findings stay at zero.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Coverage floors
         run: make cover
       - name: Live SSE through middleware
@@ -76,7 +87,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.26.12'
       - name: Race tests (full suite)
         run: make race 2>&1 | tee race-full.log
       - name: Race harness (SUSPECTED concurrency findings)
@@ -92,3 +103,99 @@ jobs:
             race-full.log
             race-harness.log
             race-tt.log
+
+  # Full lint (.golangci.yml). Locally on the Termux phone only `go vet`
+  # (+ staticcheck when installed) runs — golangci-lint is too heavy
+  # there — so this job is the authoritative lint gate.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" latest
+      - name: golangci-lint
+        run: "$(go env GOPATH)/bin/golangci-lint" run ./...
+
+  # Heavy perft (incl. the `heavy`-tagged startpos d5) and the tagged
+  # suites that are too slow for the phone workflow. MINIPRO-1/7/10.
+  heavy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Perft (full, no -short)
+        run: go test -run Perft -count=1 ./...
+      - name: Heavy perft (startpos d5)
+        run: go test -tags=heavy -run TestPerftHeavy -count=1 ./internal/chess/
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Integration (real filesystem store)
+        run: go test -tags=integration -count=1 ./...
+      - name: End-to-end user flow
+        run: go test -tags=e2e -run TestMinipro10E2E -count=1 -v ./internal/server/
+      - name: Engine binary subprocess lifecycle
+        run: go test -tags=engine -run TestMinipro10EngineBinary -count=1 -v .
+
+  # Nightly only: 60s fuzz per target (MINIPRO-2 deferred long runs).
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzParseFEN, FuzzParseSAN, FuzzParsePGN, FuzzParseUCI]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Fuzz ${{ matrix.target }}
+        run: go test -run=^$ -fuzz=${{ matrix.target }} -fuzztime=60s ./internal/chess/
+      - name: Upload fuzz corpus on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: internal/chess/testdata/fuzz/**
+          if-no-files-found: ignore
+
+  # Nightly only: load smoke against a real server binary
+  # (MINIPRO-9 cmd/loadtest). 100 players / 30s; the tool exits
+  # non-zero on broken connections / excessive errors.
+  load:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Build server and loadtest
+        run: |
+          CGO_ENABLED=0 go build -o /tmp/go-satranc .
+          CGO_ENABLED=0 go build -o /tmp/loadtest ./cmd/loadtest
+      - name: Load smoke (100 players, 30s)
+        run: |
+          set -euo pipefail
+          DATA_DIR="$(mktemp -d)"
+          ADDR=127.0.0.1:18080 GO_SATRANC_DATA_DIR="$DATA_DIR" GO_SATRANC_LAN=0 /tmp/go-satranc >server.log 2>&1 &
+          echo $! > server.pid
+          trap 'kill "$(cat server.pid)" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:18080/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:18080/healthz >/dev/null
+          /tmp/loadtest -oyuncular 100 -sure 30s -hedef-url http://127.0.0.1:18080 -dusunme-ms 100

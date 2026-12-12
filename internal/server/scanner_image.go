@@ -311,7 +311,6 @@ func classifyBoard(img image.Image) ScannerResponse {
 	conf := make([][]float64, 8)
 	totalConf := 0.0
 	occupied := 0
-	var boardMean rgb
 	lumSamples := make([]float64, 0, 64)
 	// First pass calibrates the board's light/dark square levels from the
 	// border ring. Pieces rarely occupy the entire ring, and low outliers are
@@ -324,12 +323,10 @@ func classifyBoard(img image.Image) ScannerResponse {
 			x0 := b.Min.X + int(float64(file)*cell)
 			y0 := b.Min.Y + int(float64(imageRank)*cell)
 			bg := squareBackground(board, x0, y0, x0+int(cell), y0+int(cell))
-			boardMean = boardMean.plus(bg)
 			lumSamples = append(lumSamples, bg.lum())
 		}
 	}
-	boardMean = boardMean.scale(1 / 64)
-	calibration := robustStd(lumSamples, boardMean.lum())
+	calibration := robustStd(lumSamples)
 	for imageRank := 0; imageRank < 8; imageRank++ {
 		boardRank := 7 - imageRank
 		for file := 0; file < 8; file++ {
@@ -360,7 +357,10 @@ func classifyBoard(img image.Image) ScannerResponse {
 	return out
 }
 
-func robustStd(values []float64, mean float64) float64 {
+// robustStd is the trimmed standard deviation of values: the outer 10%
+// of samples are discarded so outlier squares (large pieces) cannot skew
+// the calibration. The mean is computed from the trimmed set itself.
+func robustStd(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
 	}
@@ -710,21 +710,15 @@ func gridToFEN(grid [][]string) string {
 				continue
 			}
 			if empty > 0 {
-				b.WriteString(fmt.Sprintf("%d", empty))
+				fmt.Fprintf(&b, "%d", empty)
 				empty = 0
 			}
 			b.WriteString(ch)
 		}
 		if empty > 0 {
-			b.WriteString(fmt.Sprintf("%d", empty))
+			fmt.Fprintf(&b, "%d", empty)
 		}
 		rows = append(rows, b.String())
 	}
 	return strings.Join(rows, "/") + " w - - 0 1"
-}
-
-// averageRGBA is used by tests and diagnostics.
-func averageRGBA(c color.Color) float64 {
-	r, g, b, _ := c.RGBA()
-	return 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(b>>8)
 }

@@ -189,14 +189,6 @@ func stateCount(m Material) uint64 {
 	return uint64(32) * 64 * 64 * 64 * 2
 }
 
-func materialFromPos(p *chess.Position, strong chess.Color) (Material, bool) {
-	m, sc, ok := materialFor(p)
-	if !ok || sc != strong {
-		return "", false
-	}
-	return m, true
-}
-
 // positionFromSlot builds the canonical strong-White board. It returns nil for
 // structurally impossible slots.
 func positionFromSlot(m Material, sk, wk, p1, p2, stm int) (*chess.Position, bool) {

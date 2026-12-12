@@ -305,7 +305,7 @@ func castleRight(c Color, kingSide bool) uint8 {
 	return CastleBQ
 }
 
-// IsChess960 reports whether the position uses Fischer Random rules.
+// IsStandardChess reports whether the position uses standard chess rules (Chess960/Atomic share its dead-material rule).
 // IsStandardChess reports variants that use a dead-material rule. Chess960 and
 // Atomic share it (bare kings cannot win); Three-Check and KOTH are live.
 func (p *Position) IsStandardChess() bool {

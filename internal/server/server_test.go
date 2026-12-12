@@ -52,6 +52,11 @@ func TestRematchKeepsMutexUsable(t *testing.T) {
 	if st.PlayerColor != "b" || st.Status != "playing" || len(st.Moves) != 0 {
 		t.Fatalf("unexpected rematch state: %+v", st)
 	}
+	// The mutex must still be usable after reset (regression smoke).
 	g.mu.Lock()
+	st2 := g.stateLocked()
 	g.mu.Unlock()
+	if st2.PlayerColor != "b" || st2.Status != "playing" {
+		t.Fatalf("post-reset locked state: %+v", st2)
+	}
 }

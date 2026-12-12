@@ -47,7 +47,7 @@ func TestAuditSinglePlayerOwnerRequiredForMutationAndReads(t *testing.T) {
 	}
 	difficultyReq := httptest.NewRequest(http.MethodPatch, "/api/game/"+game.ID+"/difficulty", strings.NewReader(`{"level":5}`))
 	difficultyReq.Header.Set("Content-Type", "application/json")
-	difficultyReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: wrongToken})
+	difficultyReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: wrongToken, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	difficulty := httptest.NewRecorder()
 	h.ServeHTTP(difficulty, difficultyReq)
 	if difficulty.Code != http.StatusForbidden {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -104,7 +103,7 @@ func hasLegalUCI(pos chess.Position, uci string) bool {
 		return false
 	}
 	from, to := chess.ParseSquare(uci[:2]), chess.ParseSquare(uci[2:4])
-	var promo chess.Piece = chess.Empty
+	var promo = chess.Empty
 	if len(uci) == 5 {
 		switch strings.ToLower(uci[4:5]) {
 		case "q":
@@ -209,5 +208,3 @@ func handleLessonHint(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
-
-var errLessonNotFound = errors.New("lesson not found")

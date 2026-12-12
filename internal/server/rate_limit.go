@@ -154,9 +154,6 @@ func extractClientIP(r *http.Request) string {
 	return host
 }
 
-// apiClientIP is retained for callers and tests using the older name.
-func apiClientIP(r *http.Request) string { return extractClientIP(r) }
-
 func apiCredential(r *http.Request) string {
 	if v := strings.TrimSpace(r.Header.Get("X-Client-Id")); v != "" {
 		return "client:" + v

@@ -516,8 +516,6 @@ func (m *Manager) TickClocks(now time.Time) {
 func (m *Manager) Rooms() *RoomManager   { return m.rooms }
 func (m *Manager) Arenas() *ArenaManager { return m.arenas }
 
-// Flush writes every live game and arena to the durable store. It is called
-// during graceful shutdown so no in-memory state is lost on exit.
 // CancelAISearches stops in-flight engine and evaluation work for every game
 // before shutdown. The generation check in the callbacks already suppresses
 // stale results; cancelling also releases the goroutines promptly.

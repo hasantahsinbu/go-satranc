@@ -72,7 +72,7 @@ func TestArticleSecurityAndLocalization(t *testing.T) {
 	}
 	queue := httptest.NewRecorder()
 	queueReq := httptest.NewRequest("GET", "/api/articles/moderation", nil)
-	queueReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: owner.Token})
+	queueReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: owner.Token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	h.ServeHTTP(queue, queueReq)
 	var q articleResponse
 	_ = json.Unmarshal(queue.Body.Bytes(), &q)

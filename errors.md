@@ -7,8 +7,8 @@ Summary:
 
 | # | Severity | Status | Area |
 |---|----------|--------|------|
-| 1 | **High** | ❌ Failing test (release blocker) | Crazyhouse PGN export does not write the starting FEN, so drop PGNs can't be replayed |
-| 2 | **Medium** | ❌ Bug (verified) | `/api/state` reports `lastMove.from` as an off-board square (`h0`) for pocket drops |
+| 1 | **High** | ✅ Resolved (verified MINIPRO-10) | Crazyhouse PGN export does not write the starting FEN, so drop PGNs can't be replayed |
+| 2 | **Medium** | ✅ Resolved (verified MINIPRO-10) | `/api/state` reports `lastMove.from` as an off-board square (`h0`) for pocket drops |
 | 3 | Low | ✅ Resolved (MINIPRO-2) | `chess.FromFEN` accepts FENs that `chess.ValidateFEN` rejects |
 | 4 | Low | ⚠️ Stale docs (pre-existing) | `docs/ROADMAP.md` "open defects" table is largely already fixed |
 | 5 | Info | ⚠️ Environment only | `go test -race` cannot run under Termux (ThreadSanitizer VMA limitation) |
@@ -45,11 +45,12 @@ Summary:
 | 36 | Low | ✅ Resolved (MINIPRO-8) | `crypto/rand` failure fell back to predictable time values (and a known challenge HMAC key) |
 | 37 | Low | ✅ Resolved (MINIPRO-8) | Staff/system usernames (`admin`, `system`, …) were registrable |
 | 38 | Low | ✅ Resolved (MINIPRO-8) | Room creation unbounded in count (memory exhaustion below the per-IP rate budget) |
-| 39 | Medium | ⚠️ Environment (toolchain) | 16 stdlib vulnerabilities reachable under go1.26.8; fixed in go1.26.12 (verified clean via GOTOOLCHAIN) |
+| 39 | Medium | ✅ Resolved (MINIPRO-10 CI pin) | 16 stdlib vulnerabilities reachable under go1.26.8; fixed in go1.26.12 (verified clean via GOTOOLCHAIN; local phone toolchain still 1.26.8) |
 | 40 | Low | ✅ Resolved (MINIPRO-8) | Session tokens stored plaintext in the durable log/snapshot |
 | 41 | Low | ✅ Resolved (MINIPRO-9) | `BenchmarkAPIHandlerConfig` fails with 429: benchmark loops from one source IP through the 600/min rate limiter |
 | 42 | Low | ✅ Resolved (MINIPRO-9) | Hot-path allocation churn: PGN parsing regenerated legal moves + rebuilt a replacer per SAN candidate; FEN parse allocated per piece; hub replay buffer reallocated on every publish past 256 |
 | 43 | Info | ⚠️ Open (recommendation) | Load on the target phone plateaus ≈330 moves/s (server+client share one CPU); hub replay retains 256 full state snapshots per room (≈1–2 MB/room live heap) |
+| 44 | Low | ✅ Resolved (MINIPRO-10) | Scanner calibration: `boardMean.scale(1 / 64)` integer division zeroed the mean (latent — `robustStd` ignored its mean parameter entirely) |
 
 ---
 
@@ -947,3 +948,88 @@ property (reconnect resync), so the cap policy needs a product decision.
 | Tests (short) | `go test -short -count=1 ./...` | ✅ pass (session-final run; see report) |
 | Load | `cmd/loadtest` 50/100/250/500 players × 30s | ✅ ran; targets in #43 (p99 target missed at 250 on-device) |
 | Race yerine stres | `MINIPRO_RACE=0`: realtime/chess suites `-count=20 -cpu=1,2,4,8` subsets | ✅ pass; race deferred to CI (MINIPRO-10) |
+
+## MINIPRO-10 addendum (2026-12-11)
+
+Final integration session: UCI hardening with a scripted fake GUI,
+end-to-end user-flow tests, coverage/quality gates, CI wiring for every
+item the previous nine sessions deferred ("CI'a devredildi"), and a
+lint cleanup that took golangci-lint from 94 findings to 0. Details in
+`docs/minipro/raporlar/minipro_10_rapor.md` and `FINAL_RAPOR.md`.
+
+### #1 / #2 — verified already fixed in the working tree
+
+Both entries predate MINIPRO-1 and were fixed in the tree before this
+cycle started; they had simply never been re-marked. Verified in this
+session: `TestAuditCrazyhousePGNKeepsPockets` passes, and the single
+`moveJSONFor` projection (`internal/server/game.go`) emits
+`from == ""` plus `drop` for pocket drops. Summary statuses updated;
+no code change was needed.
+
+### #39 — CI toolchain pin taken (MINIPRO-10)
+
+`.github/workflows/ci.yml` now pins `setup-go` to go1.26.12 in every
+job and runs a govulncheck step in the check job. Verified locally:
+16 reachable stdlib vulnerabilities under the phone's go1.26.8, **0
+affecting** under `GOTOOLCHAIN=go1.26.12`. The phone toolchain itself
+was not upgraded (operator action; CI is the authoritative gate).
+
+### 44. LOW — Scanner board-mean integer division (latent) — resolved (MINIPRO-10)
+
+**Symptom:** staticcheck SA4025 at `internal/server/scanner_image.go`:
+`boardMean.scale(1 / 64)` — integer division yields 0, zeroing the
+64-square background mean fed to `robustStd` as its `mean` parameter.
+
+**Root cause (verified by probe):** the bug was latent with zero
+observable effect. `robustStd` never read its `mean` parameter (it
+computes its own trimmed mean), so calibration output was bit-identical
+with 1/64 and 1.0/64 on the synthetic-board probe (overall confidence
+0.860 both ways). The dead parameter and the dead `boardMean`
+accumulation were removed instead of merely fixing the division, so the
+bug class cannot return.
+
+**Fix:** `robustStd(values)` trimmed-std only; `boardMean` accumulation
+deleted from `classifyBoard`. Regression test:
+`TestMinipro10ScannerBoardMeanCalibration` (uniform empty board: all
+64 squares empty, confidence ≥ 0.8) plus the existing scanner suite.
+
+### Lint cleanup (94 → 0)
+
+First golangci-lint run (v2 config, 9 linters): 94 issues — unused 24,
+staticcheck 21, errcheck 18, contextcheck 16, gosec 10, bodyclose 3,
+ineffassign 2. Resolution: dead code deleted (24 items incl. tb5
+staging helpers and `bookLoadFailure`); errcheck Close/Remove results
+blank-checked (18); gosec production findings fixed in tests (cookies,
+ReadHeaderTimeout) and remaining test-only findings `#nosec`-annotated
+with reasons; doc-comment forms fixed (21 ST sites); style quickfixes
+(QF1001/1002/1003/1006, 14 sites) excluded in config with justification;
+contextcheck excluded for the handler layer / main / offline tools with
+architectural justification (request ctx is deliberately not threaded
+through the Manager API; streams use `shutdownCtx`). Final run:
+**0 issues**.
+
+### Deferred-to-CI items now wired
+
+Every "CI'a devredildi" item from MINIPRO-1..9 is now in
+`.github/workflows/ci.yml`: full `-race` suite (pre-existing race job),
+heavy perft incl. `-tags=heavy` startpos d5 (new `heavy` job),
+integration + e2e + engine-binary suites (new `e2e` job), golangci-lint
+(new `lint` job), govulncheck on a patched toolchain (check job),
+60s-per-target fuzz and a 100-player load smoke (nightly `fuzz`/`load`
+jobs, schedule + manual dispatch).
+
+### MINIPRO-10 gate results (this addendum's session)
+
+| Gate | Command | Result |
+|------|---------|--------|
+| Build | `go build ./...` | ✅ pass |
+| Vet | `go vet ./...` | ✅ pass |
+| Lint | `golangci-lint run ./...` (v2.16, local install) | ✅ 0 issues (from 94) |
+| Tests (full) | `go test -coverprofile=cover10_final.out -count=1 ./...` | ✅ pass, weighted coverage 76.2% |
+| Perft | `go test ./internal/chess/ -run Perft -count=1` | ✅ pass |
+| Heavy perft | `go test -tags=heavy ./internal/chess/ -run TestPerftHeavy -count=1` | ✅ pass |
+| Integration | `go test -tags=integration ./internal/storage/ -count=1` | ✅ pass |
+| E2E | `go test -tags=e2e ./internal/server/ -run TestMinipro10E2E -count=1` | ✅ pass (3 scenarios) |
+| Engine binary | `go test -tags=engine -run TestMinipro10EngineBinary -count=1 .` | ✅ pass (real subprocess, no zombie) |
+| govulncheck | `GOTOOLCHAIN=go1.26.12 govulncheck ./...` | ✅ 0 affecting (16 under local go1.26.8, #39) |
+| Race | `MINIPRO_RACE=0` (Termux TSAN) | ⚠️ CI race job is authoritative (unchanged from #5) |

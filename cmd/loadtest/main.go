@@ -123,7 +123,7 @@ func postJSON(ctx context.Context, client *http.Client, url string, body any) (i
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, data, err
 }
@@ -331,7 +331,7 @@ func fetchMetrics(ctx context.Context, client *http.Client, base string) (metric
 	if err != nil {
 		return metricsSnapshot{}, false
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return metricsSnapshot{}, false

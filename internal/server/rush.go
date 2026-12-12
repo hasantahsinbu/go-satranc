@@ -14,7 +14,7 @@ import (
 	"go-satranc/internal/storage"
 )
 
-// Authoritative Rush / Survival contract (V30-01..V30-05).
+// RushService implements the authoritative Rush / Survival contract (V30-01..V30-05).
 //
 // Start: only the server stamps StartedAt and chooses the duration (180 s or
 // 300 s for Rush; Survival is 3 strikes with no wall-clock deadline). A client

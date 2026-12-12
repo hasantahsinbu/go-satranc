@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// V30-13/V30-29: deterministic badge engine. Predicates are evaluated only
+// Badge is one award in the deterministic badge engine. Predicates are evaluated only
 // from server-verified events. Client progress, replayed event IDs and forged
 // timestamps cannot unlock an award.
 type Badge struct {

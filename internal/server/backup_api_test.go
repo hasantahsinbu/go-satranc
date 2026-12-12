@@ -38,7 +38,7 @@ func TestBackupAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/api/backup/export", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.Token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	srv.Config.Handler.ServeHTTP(rec, req)
 	if rec.Code != 200 {

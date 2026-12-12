@@ -464,7 +464,7 @@ func minInt(a, b int) int {
 // tables. Promotions additionally need one of the four pawnless four-piece
 // tables, which are built on first use and cached.
 func captureResult(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
-	return captureResultCtx(nil, p, mv)
+	return captureResultCtx(context.TODO(), p, mv)
 }
 
 func captureResultCtx(ctx context.Context, p *chess.Position, mv chess.Move) (int8, uint16, bool) {
@@ -498,8 +498,6 @@ func captureResultCtx(ctx context.Context, p *chess.Position, mv chess.Move) (in
 		return threeUnknown, dtmNone, false
 	}
 }
-
-func sq(v int) chess.Square { return square64(v) }
 
 func pieceColorIs(pc chess.Piece, c chess.Color) bool {
 	return (pc > 0) == (c == chess.White)
@@ -687,7 +685,7 @@ func verifySample(m Material, wdl []int8, dtm []uint16, n int) bool {
 	var pos chess.Position
 	for i := 0; i < n; i++ {
 		idx := (i*7919 + 13) % len(wdl)
-		if !verifyOne(nil, m, idx, wdl, dtm, buf, &pos) {
+		if !verifyOne(context.TODO(), m, idx, wdl, dtm, buf, &pos) {
 			sk, wk, p1, p2, stm := decodeSlot(idx)
 			p, _ := positionFromSlot(m, sk, wk, p1, p2, stm)
 			if p != nil {
@@ -703,7 +701,7 @@ func verifySample(m Material, wdl []int8, dtm []uint16, n int) bool {
 }
 
 func verifyArrays(m Material, wdl []int8, dtm []uint16) error {
-	return verifyArraysCtx(nil, m, wdl, dtm)
+	return verifyArraysCtx(context.TODO(), m, wdl, dtm)
 }
 
 func verifyArraysCtx(ctx context.Context, m Material, wdl []int8, dtm []uint16) error {
@@ -812,7 +810,7 @@ func dumpVerifyFailure(m Material, idx int, wdl []int8, dtm []uint16, buf []ches
 		var cw int8
 		var cd uint16
 		if mv.Flags.Has(chess.FlagCapture) || mv.Flags.Has(chess.FlagPromotion) {
-			cw, cd, _ = captureResultCtx(nil, p, mv)
+			cw, cd, _ = captureResultCtx(context.TODO(), p, mv)
 		} else if ci, good := predIndex(&child); good {
 			cw, cd = wdl[ci], dtm[ci]
 		} else {

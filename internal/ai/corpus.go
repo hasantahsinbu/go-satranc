@@ -8,7 +8,7 @@ import (
 	"go-satranc/internal/chess"
 )
 
-// V30-44: a versioned, reproducible archive corpus. Every position is sourced
+// CorpusVersion identifies the versioned, reproducible archive corpus format. Every position is sourced
 // from an existing verified fixture in this repository (puzzle bank, standard
 // start, variant starts). No invented game record or position is admitted.
 const CorpusVersion = "v3.0-corpus-1"

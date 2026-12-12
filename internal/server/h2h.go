@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// V30-28: head-to-head scorecards derived exclusively from durable game
+// H2HScorecard is a head-to-head scorecard derived exclusively from durable game
 // records. Duplicate/replayed archive entries are collapsed by game id so a
 // replay cannot inflate a scorecard.
 type H2HScorecard struct {

@@ -1,12 +1,46 @@
 GO ?= go
 NODE ?= node
 
-.PHONY: test vet build build-go-satranc bench race js-check js-smoke static-audit cover sse-live observability tuning corpus check ci v3-gates
+.PHONY: test test-short test-race test-integration test-e2e test-engine vet lint fuzz build build-go-satranc bench race js-check js-smoke static-audit cover sse-live observability tuning corpus check ci v3-gates
 
 test:
 	# Engine evaluations are wall-clock sensitive; serialise packages so a
 	# loaded CI runner cannot turn a bounded search into a false negative.
 	CGO_ENABLED=0 $(GO) test -p 1 ./...
+
+# MINIPRO-10 quality gates. `test`/`race`/`bench`/`cover` above are the
+# pre-existing targets and are kept unchanged; these add the short,
+# integration, e2e and engine-binary suites plus lint/fuzz entry points.
+test-short:
+	CGO_ENABLED=0 $(GO) test -short -count=1 ./...
+
+test-race: race
+
+test-integration:
+	CGO_ENABLED=0 $(GO) test -tags=integration -count=1 ./...
+
+test-e2e:
+	CGO_ENABLED=0 $(GO) test -tags=e2e -count=1 ./...
+
+test-engine:
+	CGO_ENABLED=0 $(GO) test -tags=engine -count=1 -run TestMinipro10EngineBinary .
+
+lint:
+	@if command -v golangci-lint >/dev/null 2>&1; then \
+		golangci-lint run ./...; \
+	elif command -v staticcheck >/dev/null 2>&1; then \
+		$(GO) vet ./... && staticcheck ./...; \
+	else \
+		echo "lint: golangci-lint/staticcheck not found, falling back to go vet (full lint runs in CI)"; \
+		$(GO) vet ./...; \
+	fi
+
+FUZZTIME ?= 60s
+fuzz:
+	@for target in FuzzParseFEN FuzzParseSAN FuzzParsePGN FuzzParseUCI; do \
+		echo "=== $$target ($(FUZZTIME)) ==="; \
+		$(GO) test -run='^$$' -fuzz=$$target -fuzztime=$(FUZZTIME) -parallel=2 ./internal/chess/ || exit 1; \
+	done
 
 vet:
 	$(GO) vet ./...

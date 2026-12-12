@@ -35,7 +35,7 @@ func attachTestGameCredential(req *http.Request, gameID string) {
 		return
 	}
 	if token, ok := testGameCookies.Load(gameID); ok {
-		req.AddCookie(&http.Cookie{Name: gameGuestCookieName, Value: token.(string)})
+		req.AddCookie(&http.Cookie{Name: gameGuestCookieName, Value: token.(string), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 }
 
@@ -52,7 +52,7 @@ func attachTestRushCredential(req *http.Request, sessionID string) {
 		return
 	}
 	if token, ok := testRushCookies.Load(sessionID); ok {
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token.(string)})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token.(string), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 }
 

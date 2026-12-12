@@ -526,7 +526,7 @@ func fourCaptureResult(p *chess.Position, mv chess.Move) (int8, uint16, bool) {
 // threeFromBoard resolves a position with exactly two kings and one non-king
 // piece through the canonical three-piece tables.
 func threeFromBoard(p *chess.Position) (int8, uint16, bool) {
-	var pieceSq chess.Square = chess.NoSquare
+	var pieceSq = chess.NoSquare
 	var kind chess.Piece
 	var color chess.Color
 	for sq := chess.Square(0); sq < 128; sq++ {
@@ -577,10 +577,6 @@ func threeFromBoard(p *chess.Position) (int8, uint16, bool) {
 	return threeResult(kind, canon)
 }
 
-func fourLookup(m fourMaterial, p *chess.Position) (int8, uint16, bool) {
-	return fourLookupCtx(nil, m, p)
-}
-
 func fourLookupCtx(ctx context.Context, m fourMaterial, p *chess.Position) (int8, uint16, bool) {
 	t, err := buildFour(ctx, m)
 	if err != nil {
@@ -628,10 +624,4 @@ func fourLookupTable(t *fourTable, p *chess.Position) (int8, uint16, bool) {
 		d = uint16(t.dtm8[idx])
 	}
 	return w, d, true
-}
-
-func clearFourCache() {
-	fourMu.Lock()
-	fourCache = map[fourMaterial]*fourTable{}
-	fourMu.Unlock()
 }

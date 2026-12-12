@@ -96,7 +96,7 @@ func (m *RoomManager) Chat(roomID, clientID, text, emoji string) (ChatBroadcast,
 	}
 
 	room.mu.Lock()
-	identity := clientID
+	var identity string
 	role := "spectator"
 	if seat := seatOfLocked(room, clientID); seat != nil {
 		role = "host"

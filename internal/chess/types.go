@@ -132,8 +132,6 @@ type Move struct {
 	Flags MoveFlag
 }
 
-func (m Move) isZero() bool { return m.From == m.To && m.From == 0 }
-
 func (m Move) name() string {
 	if m.Flags.Has(FlagDrop) {
 		return pieceLetter(m.Promo) + "@" + squareName(m.To)

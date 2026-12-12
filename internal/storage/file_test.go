@@ -367,7 +367,7 @@ func TestBackupRestore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(target, name), data, 0o600); err != nil { // #nosec G703 -- test writes only into its t.TempDir() target
 			t.Fatal(err)
 		}
 		again, err := os.ReadFile(filepath.Join(target, name))

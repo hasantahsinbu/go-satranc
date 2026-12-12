@@ -117,17 +117,9 @@ func newVariantID() string {
 	return "v" + token
 }
 
-type variantValidateBody struct {
-	Spec json.RawMessage `json:"spec"`
-}
-
 type variantCreateBody struct {
 	Spec   json.RawMessage `json:"spec"`
 	Public bool            `json:"public"`
-}
-
-type variantEncodeBody struct {
-	Spec json.RawMessage `json:"spec"`
 }
 
 type variantDecodeBody struct {

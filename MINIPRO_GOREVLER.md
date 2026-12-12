@@ -185,9 +185,9 @@ DURUM: TAMAMLANDI | KISMEN
   - **Çıktı:** `docs/minipro/raporlar/minipro_9_rapor.md`
   - Not: Baseline/after bench dosyaları ve profil/kaçış analiziyle PGN parse %83, FEN parse tahsisleri 17→1, hub replay reallocasyonu giderildi; cmd/loadtest ile 50→500 kademeli yük koşusunda throughput ~330 hamle/sn'de plato yaparken hata %0 ve goroutine/FD sızıntısızlığı kanıtlandı, 250 oyuncu p99<150ms hedefi bu telefonda sağlanamadı (435ms, race CI'a devredildi).
 
-- [ ] **MINIPRO-10** — Motor entegrasyonu, uçtan uca testler, CI ve final regresyon
+- [x] **MINIPRO-10** — Motor entegrasyonu, uçtan uca testler, CI ve final regresyon
   - **Oku:** `docs/minipro/minipro_10.txt` ve `docs/minipro/raporlar/` altındaki TÜM raporlar
   - **Yap:** UCI motor sağlamlaştırma (sahte motorla test); e2e senaryosu (kayıt → eşleşme → oyun → derece → PGN);
     kapsama hedefleri; Makefile, `.golangci.yml`, CI iş akışı (telefonda yapılamayan race/ağır testler dahil); tam final regresyon.
   - **Çıktı:** `docs/minipro/raporlar/minipro_10_rapor.md` **ve** `docs/minipro/raporlar/FINAL_RAPOR.md`
-  - Not:
+  - Not: UCI sahte-GUI + gerçek ikili süreç testleri, kayıt→eşleşme→Çoban Matı→derece→PGN e2e akışı (3 varyant) ve tam final regresyon yeşil geçti; Makefile/.golangci.yml/CI (race, heavy, e2e, lint, govulncheck, gece fuzz+load) kuruldu, kapsama %76.2'ye tabanlandı ve golangci 94 bulgudan 0'a indirildi (race CI'a devredildi).

@@ -20,7 +20,7 @@ func TestReviewFallsBackToValidSessionCookieWithLegacySeatToken(t *testing.T) {
 	_, id := completedReviewGame(t, mgr)
 	session, _ := mgr.Sessions().Issue("white-user", "")
 	req := httptest.NewRequest(http.MethodPost, "/api/game/"+id+"/review?sessionToken=legacy-seat-token", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session.Token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	APIHandler(mgr).ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted && rec.Code != http.StatusOK {

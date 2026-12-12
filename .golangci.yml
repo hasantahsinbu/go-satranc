@@ -1,0 +1,165 @@
+# golangci-lint v2 configuration (MINIPRO-10).
+#
+# Linters required by the task: govet, staticcheck, errcheck,
+# ineffassign, unused, gosec, bodyclose, sqlclosecheck, contextcheck.
+# sqlclosecheck/contextcheck are enabled even though the project has no
+# SQL (stdlib-only FileStore, MINIPRO-7): they cost nothing now and
+# guard any future database layer.
+#
+# Gosec categories excluded below are the false-positive classes triaged
+# in MINIPRO-8 (docs/minipro/raporlar/minipro_8_rapor.md, table M8-12..14;
+# 155 findings -> 133 after real fixes, remainder triaged):
+#   G115 integer-overflow conversions on provably bounded values
+#        (squares 0..7, board <= 10x10, depth caps) — engine invariants
+#        are fuzz/perft-proven in internal/chess and internal/ai.
+#   G404 math/rand outside security contexts (Zobrist determinism,
+#        book/move/puzzle selection). All credential material uses
+#        crypto/rand fail-closed (MINIPRO-8, errors.md #36).
+#   G304 file paths from internal config (DataDir, derived names).
+#   G104 unchecked Close/Remove results; benign in this codebase.
+#   G706 taint into operator log lines (no SQL sink exists).
+#   G602 bounded slice access behind length guards.
+#   G306 bookgen output file mode 0644 in a maintainer tool.
+#   G117 arena Password field carries the PBKDF2 hash, never plaintext.
+# Every other gosec rule (hardcoded credentials G101/G102, SQL G201/G202,
+# TLS G402, weak crypto G401/G403/G405, ...) stays enabled and must stay
+# at zero. Revisit these exclusions when touching the flagged areas.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - sqlclosecheck
+    - contextcheck
+  settings:
+    staticcheck:
+      # QF quickfix categories are style-only suggestions (tagged-switch
+      # and De Morgan rewrites in FEN validation / PGN export paths where
+      # the current form was already reviewed in MINIPRO-1/2). The SA
+      # correctness checks stay fully enabled; revisit when touching
+      # those functions. Counted at introduction: 13 sites (MINIPRO-10).
+      # ST1000/ST1020-1022 doc-comment-form findings were fixed in
+      # MINIPRO-10 (21 sites reworded) and stay enabled.
+      checks: ["all", "-QF1001", "-QF1002", "-QF1003", "-QF1006"]
+    errcheck:
+      check-type-assertions: true
+      exclude-functions:
+        - fmt.Print
+        - fmt.Printf
+        - fmt.Println
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        - G115
+        - G404
+        - G304
+        - G104
+        - G706
+        - G602
+        - G306
+        - G117
+  exclusions:
+    rules:
+      # Tests legitimately ignore recorder/closer errors; production
+      # code gets no such pass.
+      - path: _test\.go$
+        linters:
+          - errcheck
+      # SSE test clients intentionally hold response bodies open for the
+      # whole scenario (closed via context cancel / server shutdown in
+      # a goroutine bodyclose cannot track). Production code is held to
+      # the rule with no pass.
+      - path: _test\.go$
+        linters:
+          - bodyclose
+      # contextcheck: HTTP handlers intentionally do not thread
+      # r.Context() through the whole Manager API (handlers are plain
+      # funcs; long-lived streams select on Manager.shutdownCtx instead,
+      # MINIPRO-4). main.go's bgCtx is the process root context by
+      # design, and tb5/stress are offline batch tools. These are
+      # architectural, counted in the MINIPRO-10 report; revisit if a
+      # context-aware handler refactor lands.
+      - path: ^main\.go$
+        linters:
+          - contextcheck
+      - path: ^internal/server/(handlers|analysis|tablebase_handlers|tablebase_tb5_handlers)\.go$
+        linters:
+          - contextcheck
+      - path: ^internal/(ai/tb5|stress)/.*\.go$
+        linters:
+          - contextcheck
+      # SSE test clients intentionally hold response bodies open for the
+      # duration of the test (closed via context cancel / server
+      # shutdown, which bodyclose cannot see across goroutines).
+      - path: _test\.go$
+        linters:
+          - bodyclose
+      # contextcheck: the HTTP layer intentionally does not thread
+      # r.Context() through the Manager API. Request-scoped cancellation
+      # for streams goes through Manager.shutdownCtx/streamContext
+      # (MINIPRO-4 graceful-shutdown design); handler dispatchers in
+      # handlers.go/analysis.go/tablebase_*.go therefore have no context
+      # parameter to pass. Threading ctx through every handler is an
+      # API-wide refactor deferred to a dedicated change (counted in
+      # the MINIPRO-10 report), not a per-site fix.
+      - path: ^internal/server/(handlers|analysis|tablebase_handlers|tablebase_tb5_handlers)\.go$
+        linters:
+          - contextcheck
+      # main.go: bgCtx is the process-lifetime root context, cancelled
+      # explicitly before HTTP drain in runServer (MINIPRO-4). There is
+      # no parent context to inherit by design.
+      - path: ^main\.go$
+        linters:
+          - contextcheck
+      # Offline tooling (tb5 tablebase generation/verification CLI and
+      # the internal/stress harness) runs as batch jobs with their own
+      # lifetime management; request-style context inheritance does not
+      # apply. The tb5 Generate/Verify entry points still accept ctx
+      # for cancellation where the CLI provides one.
+      - path: ^internal/(ai/tb5|stress)/.*\.go$
+        linters:
+          - contextcheck
+      # SSE test clients intentionally hold response bodies open for the
+      # whole test (closed via context cancel / server shutdown, which
+      # bodyclose cannot see across goroutines). Production code gets
+      # no bodyclose pass.
+      - path: _test\.go$
+        linters:
+          - bodyclose
+      # contextcheck: the HTTP layer intentionally does not thread
+      # r.Context() through the Manager API. Request-scoped cancellation
+      # for streams goes through Manager.shutdownCtx/streamContext
+      # (MINIPRO-4 graceful-shutdown design); handler dispatchers in
+      # handlers.go/analysis.go/tablebase_*.go therefore have no context
+      # parameter to pass. Threading ctx through every handler is an
+      # API-wide refactor deferred to a dedicated change (counted in
+      # the MINIPRO-10 report), not a per-site fix.
+      - path: ^internal/server/(handlers|analysis|tablebase_handlers|tablebase_tb5_handlers)\.go$
+        linters:
+          - contextcheck
+      # main.go: bgCtx is the process-lifetime root context, cancelled
+      # explicitly before HTTP drain in runServer (MINIPRO-4). There is
+      # no parent context to inherit by design.
+      - path: ^main\.go$
+        linters:
+          - contextcheck
+      # Offline tooling (tb5 tablebase generation/verification CLI and
+      # the internal/stress harness) runs as batch jobs with their own
+      # lifetime management; request-style context inheritance does not
+      # apply. The tb5 Generate/Verify entry points still accept ctx
+      # for cancellation where the CLI provides one.
+      - path: ^internal/(ai/tb5|stress)/.*\.go$
+        linters:
+          - contextcheck

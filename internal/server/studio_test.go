@@ -43,7 +43,7 @@ func TestStudioAndAnalysisPersistence(t *testing.T) {
 		t.Fatalf("version conflict not detected: %d %s", conflict.Code, conflict.Body.String())
 	}
 	req := httptest.NewRequest("GET", "/api/analysis/list?tag="+url.QueryEscape("açılış"), nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.Token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var listed analysisSaveResponse

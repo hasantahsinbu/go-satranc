@@ -139,10 +139,10 @@ func castle960ExpectedCount(id int) int {
 		}
 	}
 	count := 0
-	if right != -1 && 6 != left && 5 != left {
+	if right != -1 && left != 6 && left != 5 {
 		count++
 	}
-	if left != -1 && 2 != right && 3 != right {
+	if left != -1 && right != 2 && right != 3 {
 		count++
 	}
 	return count

@@ -275,7 +275,7 @@ func (s *LeagueService) Settle(now time.Time) error {
 // SettleIfDue is called from read paths and the background janitor.
 func (s *LeagueService) SettleIfDue(now time.Time) { _ = s.Settle(now) }
 
-// Standing is the public projection.
+// LeagueStanding is the public projection.
 type LeagueStanding struct {
 	UserID   string `json:"userId"`
 	Username string `json:"username"`

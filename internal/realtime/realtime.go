@@ -322,7 +322,7 @@ func (t *ablyTransport) Replay(room string, after uint64) []Event {
 }
 
 func (t *ablyTransport) Publish(room string, ev Event) {
-	ev = t.hub.publishSequenced(room, ev) // keep the assigned seq for the mirror
+	ev = t.publishSequenced(room, ev) // keep the assigned seq for the mirror
 	if ev.Seq == 0 || t.apiKey == "" {
 		return
 	}

@@ -1,4 +1,4 @@
-// v3.0 record contracts. All new records are additive: older snapshots simply
+// Package storage defines the v3.0 record contracts. All new records are additive: older snapshots simply
 // restore empty maps for these types, and older readers ignore the new log
 // kinds. No external dependency is introduced.
 package storage

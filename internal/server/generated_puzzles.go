@@ -81,6 +81,7 @@ func detectGeneratedPuzzles(ctx context.Context, data reviewGameData, review *Ga
 	return detectGeneratedPuzzlesWith(ctx, data, review, owner, generatedPuzzleAnalyze)
 }
 
+//nolint:contextcheck // ctx is inherited from callers; the nil fallback below is a defensive default for in-package callers only
 func detectGeneratedPuzzlesWith(ctx context.Context, data reviewGameData, review *GameReview, owner string, analyze puzzleAnalyzer) []storage.CustomPuzzle {
 	if ctx == nil {
 		ctx = context.Background()

@@ -65,7 +65,7 @@ func TestV40JourneyCoverage(t *testing.T) {
 		postJSON(t, h, "/api/analysis/delete", `{"id":"`+sr.Record.ID+`","sessionToken":"`+token+`"}`)
 		listReq := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/api/analysis/list", nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		h.ServeHTTP(listReq, req)
 		var list analysisSaveResponse
 		_ = json.Unmarshal(listReq.Body.Bytes(), &list)
@@ -192,7 +192,7 @@ func TestV40ExtraCoverageBuffer(t *testing.T) {
 		postJSON(t, h, "/api/custom-puzzle/delete", `{"id":"`+cp.Puzzle.ID+`","sessionToken":"`+token+`"}`)
 	}
 	req := httptest.NewRequest("GET", "/api/custom-puzzle", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -224,7 +224,7 @@ func TestV40ExtraCoverageBuffer(t *testing.T) {
 
 	// Backup export and search endpoints.
 	req2 := httptest.NewRequest("GET", "/api/backup/export", nil)
-	req2.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	req2.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 	postJSON(t, h, "/api/backup/import", `{"archive":{},"sessionToken":"`+token+`"}`)

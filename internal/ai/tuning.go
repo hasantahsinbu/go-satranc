@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// V30-42/43: guarded parameter tuning. Only knobs on the approved registry
+// TuningKnob is one guarded parameter-tuning knob. Only knobs on the approved registry
 // may be changed, never arbitrary weights or production profile defaults.
 type TuningKnob struct {
 	Name     string

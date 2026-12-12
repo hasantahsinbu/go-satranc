@@ -18,7 +18,6 @@ import (
 var (
 	htmlTagRE      = regexp.MustCompile(`<[^>]*>`)
 	dangerousURLRE = regexp.MustCompile(`(?i)(javascript|data|vbscript):`)
-	articleIDRE    = regexp.MustCompile(`^[\pL0-9 _-]{3,80}$`)
 )
 
 const maxArticleBlocks = 128
@@ -98,7 +97,6 @@ type articleResponse struct {
 
 // ArticleComment is a moderated comment on an article. Pending comments are
 // visible only to the article owner (the moderator).
-type storageArticleCommentAlias = storage.ArticleComment
 
 func articleOwner(r *http.Request, mgr *Manager, explicit string) string {
 	token := strings.TrimSpace(explicit)

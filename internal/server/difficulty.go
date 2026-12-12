@@ -34,7 +34,7 @@ func resolveDifficulty(name string) (string, ai.Profile, bool) {
 	return "", ai.Profile{}, false
 }
 
-// SetDifficultyLocked changes the engine configuration without touching the
+// SetDifficulty changes the engine configuration without touching the
 // board, move history or clocks. Any search already in progress is cancelled
 // and its generation invalidated, so a late callback can never apply a move
 // chosen under the old settings. The caller must NOT hold g.mu.

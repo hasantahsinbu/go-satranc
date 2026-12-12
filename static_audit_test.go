@@ -64,7 +64,7 @@ func TestStaticAudit(t *testing.T) {
 			return nil
 		}
 		htmlFiles = append(htmlFiles, path)
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) // #nosec G122 -- test-only audit walk over checked-in repo tree
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func TestStaticAudit(t *testing.T) {
 				continue
 			}
 			local := filepath.Join("web", u[1:])
-			if _, err := os.Stat(local); err != nil {
+			if _, err := os.Stat(local); err != nil { // #nosec G703 -- test-only audit over repo tree
 				if filepath.Ext(u[1:]) == "" {
 					continue // application route, not an asset
 				}

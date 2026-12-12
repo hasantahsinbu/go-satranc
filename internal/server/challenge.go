@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -283,7 +282,7 @@ func handleChallengeAccept(w http.ResponseWriter, r *http.Request, mgr *Manager)
 	}
 	// The signed preferences must match the room the caller is joining.
 	if chessVariantOrStandard(payload.Variant) != chessVariantOrStandard(room.Settings.Variant) {
-		writeJSON(w, http.StatusForbidden, challengeResponse{Error: fmt.Sprintf("wrong-room challenge: variant mismatch")})
+		writeJSON(w, http.StatusForbidden, challengeResponse{Error: "wrong-room challenge: variant mismatch"})
 		return
 	}
 	token := req.SessionToken

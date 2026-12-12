@@ -135,7 +135,7 @@ func runServer(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintln(stderr, "storage:", err)
 		return 1
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	mgr.SetStore(store)
 	if err := mgr.RestoreGames(); err != nil {
 		log.Printf("game restore: %v", err)

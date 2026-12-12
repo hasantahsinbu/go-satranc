@@ -29,7 +29,7 @@ func TestRoomResignationIsPersistedForReview(t *testing.T) {
 	handler := APIHandler(mgr)
 	roomCall := func(path, body, token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		return rec
@@ -55,7 +55,7 @@ func TestRoomResignationIsPersistedForReview(t *testing.T) {
 		t.Fatalf("persisted result = %q, want 1-0", record.Result)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/game/"+host.RoomID+"/review", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: hostSession.Token})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: hostSession.Token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted && rec.Code != http.StatusOK {
@@ -82,7 +82,7 @@ func TestRoomIdentityPersistsRatingsAndReviewOwnership(t *testing.T) {
 	handler := APIHandler(mgr)
 	roomCall := func(path, body, token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		return rec

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"math/big"
 	"sort"
 	"strings"
 	"sync"
@@ -450,7 +449,7 @@ func (m *BattleManager) Publish(b *PuzzleBattle, note string) {
 	m.manager.transport.Publish(b.ID, realtime.NewEvent("battle_state", b.ID, payload))
 }
 
-// AnswerDTO is the wire request for POST /api/battle/answer.
+// BattleAnswerRequest is the wire request for POST /api/battle/answer.
 type BattleAnswerRequest struct {
 	BattleID string `json:"battleId"`
 	Token    string `json:"seatToken"`
@@ -459,14 +458,4 @@ type BattleAnswerRequest struct {
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Promo    string `json:"promo,omitempty"`
-}
-
-// randomBattleID exists to keep the crypto/rand import independent from the
-// rest of the server token helpers in tests.
-func randomBattleID() string {
-	n, err := rand.Int(rand.Reader, big.NewInt(1<<62))
-	if err != nil {
-		return randomToken(12)
-	}
-	return hex.EncodeToString([]byte(n.String()))
 }

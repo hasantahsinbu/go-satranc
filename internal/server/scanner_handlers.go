@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -14,8 +13,6 @@ const (
 )
 
 var scannerSlots = make(chan struct{}, 2)
-
-var errScannerBusy = errors.New("scanner busy")
 
 // HandleScannerClassify decodes one bounded image and returns an editable FEN.
 // Uploads are never written to disk, filenames are ignored and the decoder
@@ -44,7 +41,7 @@ func HandleScannerClassify(w http.ResponseWriter, r *http.Request) {
 		}
 		if part.FormName() != "image" {
 			_, _ = io.Copy(io.Discard, io.LimitReader(part, 1<<20))
-			part.Close()
+			_ = part.Close()
 			continue
 		}
 		fileParts++
@@ -53,7 +50,7 @@ func HandleScannerClassify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body, err := io.ReadAll(io.LimitReader(part, scannerMaxBytes+1))
-		part.Close()
+		_ = part.Close()
 		if err != nil || len(body) > scannerMaxBytes {
 			writeJSON(w, http.StatusRequestEntityTooLarge, ScannerResponse{Error: "image exceeds 8 MiB"})
 			return

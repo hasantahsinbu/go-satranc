@@ -24,7 +24,7 @@ func TestTurkishStrings(t *testing.T) {
 			if ext != ".html" && ext != ".js" {
 				return nil
 			}
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path) // #nosec G122 -- test-only string audit over checked-in tree
 			if err != nil {
 				return err
 			}

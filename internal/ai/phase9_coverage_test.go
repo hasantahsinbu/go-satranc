@@ -190,10 +190,9 @@ func TestUCIPhase9WriteFailureAndCoverHelpers(t *testing.T) {
 	} else if mv == (chess.Move{}) {
 		t.Fatal("zero book move")
 	}
-	if _, ok := BookMoveWithHistory(p, map[uint64]int{p.Hash: 2}); ok {
-		// A repetition-aware lookup may legitimately decline; just ensure the
-		// function is exercised without a panic.
-	}
+	// A repetition-aware lookup may legitimately decline; just ensure the
+	// function is exercised without a panic.
+	_, _ = BookMoveWithHistory(p, map[uint64]int{p.Hash: 2})
 	_ = NewTTSearch()
 }
 

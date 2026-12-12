@@ -96,7 +96,7 @@ func TestPuzzleCatalog(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &first); err != nil || !first.OK || first.Puzzle == nil {
 		t.Fatalf("create failed: %s (%v)", created.Body.String(), err)
 	}
-	if first.Puzzle.OwnerID != first.Puzzle.OwnerID || first.Puzzle.Canonical == "" {
+	if first.Puzzle.OwnerID == "" || first.Puzzle.Canonical == "" {
 		t.Fatalf("bad record: %+v", first.Puzzle)
 	}
 

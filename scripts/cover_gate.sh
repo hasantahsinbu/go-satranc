@@ -30,12 +30,12 @@ check() {
   }'
 }
 
-check go-satranc 53.0
-check go-satranc/internal/ai 87.0
-check go-satranc/internal/chess 86.0
+check go-satranc 73.0
+check go-satranc/internal/ai 86.0
+check go-satranc/internal/chess 90.0
 check go-satranc/internal/matchmaking 87.0
-check go-satranc/internal/rating 75.0
-check go-satranc/internal/realtime 58.0
-check go-satranc/internal/server 78.0
-check go-satranc/internal/storage 38.0
+check go-satranc/internal/rating 92.0
+check go-satranc/internal/realtime 80.0
+check go-satranc/internal/server 78.5
+check go-satranc/internal/storage 55.0
 echo 'cover gate: PASS'

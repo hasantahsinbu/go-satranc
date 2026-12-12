@@ -215,7 +215,7 @@ func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout",
 		strings.NewReader(`{"token":"`+authTokenValue+`"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	srv.Config.Handler.ServeHTTP(logout, req)
 	if logout.Code != http.StatusOK {
 		t.Fatalf("logout status %d: %s", logout.Code, logout.Body.String())
@@ -239,7 +239,7 @@ func TestLogoutAlwaysClearsCookieAndReportsGuest(t *testing.T) {
 
 	me := httptest.NewRecorder()
 	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	srv.Config.Handler.ServeHTTP(me, meReq)
 	if me.Code != http.StatusOK {
 		t.Fatalf("me status %d: %s", me.Code, me.Body.String())
@@ -278,7 +278,7 @@ func TestAJAXLogoutEndpointClearsCookieAndGuestState(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/logout", strings.NewReader(""))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	srv.Config.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("ajax logout = %d %s, want 200 ok", rec.Code, rec.Body.String())
@@ -295,7 +295,7 @@ func TestAJAXLogoutEndpointClearsCookieAndGuestState(t *testing.T) {
 
 	me := httptest.NewRecorder()
 	meReq := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue})
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: authTokenValue, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	srv.Config.Handler.ServeHTTP(me, meReq)
 	var state MeResponse
 	if err := json.Unmarshal(me.Body.Bytes(), &state); err != nil {

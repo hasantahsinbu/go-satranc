@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -213,19 +212,3 @@ func (s *QuestService) Claim(userID, questID string) (int, error) {
 var errQuestClaimed = fmt.Errorf("quest already claimed")
 
 const questVersion = "tr-1"
-
-func questMetricLabel(metric string) string {
-	switch metric {
-	case "games":
-		return "oyun"
-	case "wins":
-		return "galibiyet"
-	case "puzzles":
-		return "bulmaca"
-	case "mates":
-		return "mat"
-	case "tournament":
-		return "turnuva oyunu"
-	}
-	return strings.TrimSpace(metric)
-}

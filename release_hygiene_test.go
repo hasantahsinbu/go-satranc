@@ -61,7 +61,7 @@ func TestReleaseHygieneNoHardcodedSecrets(t *testing.T) {
 		}
 		ext := filepath.Ext(name)
 		if ext == ".go" || ext == ".js" || ext == ".html" || ext == ".md" || ext == ".yml" {
-			body, err := os.ReadFile(path)
+			body, err := os.ReadFile(path) // #nosec G122 -- test-only hygiene walk over checked-in tree
 			if err != nil {
 				return err
 			}

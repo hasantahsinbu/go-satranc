@@ -12,7 +12,7 @@ import (
 	"go-satranc/internal/realtime"
 )
 
-// Server-authoritative rematch state machine. Offers contain only public seat
+// RematchOffer is one offer in the server-authoritative rematch state machine. Offers contain only public seat
 // IDs; credentials are canonicalized at the boundary and never persisted in an
 // offer or emitted in a state response.
 type RematchOffer struct {

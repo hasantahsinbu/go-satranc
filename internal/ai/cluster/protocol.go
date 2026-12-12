@@ -379,7 +379,7 @@ func (m *Master) AddrLocked() string {
 
 func (m *Master) handleConn(c net.Conn) {
 	conn := &Conn{Conn: c}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	hello, err := conn.Recv()
 	if err != nil || hello.Type != "hello" || hello.WorkerID == "" {

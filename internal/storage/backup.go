@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// V30-45/46: versioned, checksummed, stdlib-only backup archive. Session
+// BackupVersion is the current version of the versioned, checksummed, stdlib-only backup archive format. Session
 // credentials and password hashes are never included. Older archives without
 // a version field are migrated on restore by treating them as version 1.
 //
@@ -896,7 +896,7 @@ func RestoreBackup(targetDir string, archive BackupArchive) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	if snapshotHasRecords(store.snap) {
 		return errors.New("refusing to restore over a non-empty store")
 	}

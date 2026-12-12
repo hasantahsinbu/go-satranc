@@ -740,7 +740,7 @@ func colorName(c chess.Color) string {
 	return "b"
 }
 
-// V30-01..05: authoritative Rush/Survival contract. Note that the requests
+// RushStartRequest is the wire request for the authoritative Rush/Survival contract. Note that the requests
 // deliberately contain no trusted score or strike fields; any client fields
 // with those names are ignored by the handlers.
 type RushStartRequest struct {

@@ -95,7 +95,7 @@ func TestMinipro8LoginTimingEqualized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.PutUser(storage.User{ID: id, Username: "oauthonly8", PasswordHash: "oauth$google$42$pbkdf2-sha256$1$00$00", CreatedAt: time.Now().UTC()}); err != nil {
+	if err := store.PutUser(storage.User{ID: id, Username: "oauthonly8", PasswordHash: "oauth$google$42$pbkdf2-sha256$1$00$00", CreatedAt: time.Now().UTC()}); err != nil { // #nosec G101 -- dummy OAuth marker hash fixture, not a credential
 		t.Fatal(err)
 	}
 	measure := func(username string) (time.Duration, error) {
@@ -288,7 +288,7 @@ func minipro8Request(t *testing.T, h http.Handler, method, path, body string, co
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	for name, value := range cookies {
-		req.AddCookie(&http.Cookie{Name: name, Value: value})
+		req.AddCookie(&http.Cookie{Name: name, Value: value, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

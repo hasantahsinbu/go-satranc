@@ -107,14 +107,13 @@ func (b *PolyglotBook) find(key uint64) []PolyglotEntry {
 }
 
 var (
-	bookConfigMu    sync.RWMutex
-	activeBook      *PolyglotBook
-	activeBookEnv   string
-	bookFeatureOn   = true
-	embeddedOnce    sync.Once
-	embeddedParsed  *PolyglotBook
-	embeddedErr     error
-	bookLoadFailure error
+	bookConfigMu   sync.RWMutex
+	activeBook     *PolyglotBook
+	activeBookEnv  string
+	bookFeatureOn  = true
+	embeddedOnce   sync.Once
+	embeddedParsed *PolyglotBook
+	embeddedErr    error
 )
 
 func embeddedBook() *PolyglotBook {
@@ -126,9 +125,6 @@ func embeddedBook() *PolyglotBook {
 
 func init() {
 	activeBook = embeddedBook()
-	if activeBook == nil {
-		bookLoadFailure = embeddedErr
-	}
 	if path := os.Getenv("GO_SATRANC_BOOK"); path != "" {
 		if err := SetOpeningBook(path); err != nil {
 			// Diagnostics only ever go to stderr, never stdout (UCI purity).
@@ -145,11 +141,6 @@ func SetOpeningBook(path string) error {
 		bookConfigMu.Lock()
 		activeBook = embeddedBook()
 		activeBookEnv = ""
-		if activeBook == nil {
-			bookLoadFailure = embeddedErr
-		} else {
-			bookLoadFailure = nil
-		}
 		bookConfigMu.Unlock()
 		return embeddedErr
 	}
@@ -158,14 +149,12 @@ func SetOpeningBook(path string) error {
 		bookConfigMu.Lock()
 		activeBook = embeddedBook()
 		activeBookEnv = ""
-		bookLoadFailure = err
 		bookConfigMu.Unlock()
 		return err
 	}
 	bookConfigMu.Lock()
 	activeBook = book
 	activeBookEnv = path
-	bookLoadFailure = nil
 	bookConfigMu.Unlock()
 	return nil
 }

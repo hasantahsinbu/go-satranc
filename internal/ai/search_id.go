@@ -165,12 +165,6 @@ func iterativeDeepening(pos chess.Position, cfg Level, deadline time.Time, cance
 	return iterativeDeepeningWithOptions(pos, cfg, deadline, cancel, excluded, history, NewTTSearch(), searchRunOptions{})
 }
 
-// iterativeDeepeningWithGen is the shared implementation with an explicit TT
-// generation so Lazy SMP workers can reuse each other's entries safely.
-func iterativeDeepeningWithGen(pos chess.Position, cfg Level, deadline time.Time, cancel <-chan struct{}, excluded map[chess.Move]bool, history map[uint64]int, gen uint32) SearchResult {
-	return iterativeDeepeningWithOptions(pos, cfg, deadline, cancel, excluded, history, gen, searchRunOptions{})
-}
-
 // iterativeDeepeningWithOptions is the options-aware implementation. A zero
 // searchRunOptions value is byte-for-byte equivalent to the legacy behaviour:
 // no node cap and no reporter.

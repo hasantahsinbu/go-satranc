@@ -71,7 +71,6 @@ type counters struct {
 }
 
 type player struct {
-	id     string
 	client *http.Client
 	gameID string
 	roomID string
@@ -128,12 +127,12 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 	if err != nil {
 		return sum, err
 	}
-	defer os.RemoveAll(dataDir)
+	defer func() { _ = os.RemoveAll(dataDir) }()
 	store, err := storage.Open(dataDir)
 	if err != nil {
 		return sum, err
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	mgr := server.NewManagerWithConfig("internal", "")
 	mgr.SetStore(store)
 	api := server.APIHandler(mgr)
@@ -192,7 +191,7 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 			}
 			return 0, nil
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		atomic.AddInt64(&c.requests, 1)
 		switch {
@@ -214,7 +213,7 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 		if err != nil {
 			return 0, nil
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		atomic.AddInt64(&c.requests, 1)
 		if resp.StatusCode >= 500 {
@@ -306,7 +305,7 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 		req, _ := http.NewRequestWithContext(reqCtx, http.MethodGet, srv.URL+"/api/rooms/"+roomClients[0].roomID+"/stream", nil)
 		if resp, err := roomClients[0].client.Do(req); err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}
 		reqCancel()
 	}
@@ -314,7 +313,7 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 	if cfg.CPUProfile != "" {
 		if f, err := os.OpenFile(cfg.CPUProfile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
 			_ = pprof.StartCPUProfile(f)
-			defer func() { pprof.StopCPUProfile(); f.Close() }()
+			defer func() { pprof.StopCPUProfile(); _ = f.Close() }()
 		}
 	}
 	var wg sync.WaitGroup
@@ -374,13 +373,13 @@ func Run(parent context.Context, cfg Config, stdout, stderr io.Writer) (Summary,
 		runtime.GC()
 		if f, err := os.OpenFile(cfg.HeapProfile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
 			_ = pprof.WriteHeapProfile(f)
-			f.Close()
+			_ = f.Close()
 		}
 	}
 	if cfg.GoroutineProfile != "" {
 		if f, err := os.OpenFile(cfg.GoroutineProfile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
 			_ = pprof.Lookup("goroutine").WriteTo(f, 2)
-			f.Close()
+			_ = f.Close()
 		}
 	}
 	// Bounded shutdown: cancel, close the server, flush and wait.

@@ -61,7 +61,7 @@ func validateCustomSolution(fen string, solution []string) error {
 		if !from.Valid() || !to.Valid() {
 			return ErrCustomPuzzleInvalid
 		}
-		var promo chess.Piece = chess.Empty
+		var promo = chess.Empty
 		if len(uci) == 5 {
 			switch strings.ToLower(uci[4:5]) {
 			case "q":

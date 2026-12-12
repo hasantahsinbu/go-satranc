@@ -14,7 +14,7 @@ func postMatchJSON(t *testing.T, h http.Handler, path, body, token string) *http
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

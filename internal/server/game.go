@@ -1000,7 +1000,7 @@ func (g *Game) stateForLocked(viewer chess.Color) GameState {
 }
 
 func (g *Game) pgnLocked() string {
-	white, black := "Engine", "Human"
+	var white, black string
 	if g.multiplayer {
 		white, black = "Host", "Guest"
 		if g.playerColor == chess.Black {
@@ -1009,7 +1009,7 @@ func (g *Game) pgnLocked() string {
 	} else if g.playerColor == chess.White {
 		white, black = "Human", "Engine ("+g.level.Name+")"
 	} else {
-		white = "Engine (" + g.level.Name + ")"
+		white, black = "Engine ("+g.level.Name+")", "Human"
 	}
 	start, blackFirst := 1, false
 	if pos, err := chess.FromFEN(g.initialFEN); err == nil {

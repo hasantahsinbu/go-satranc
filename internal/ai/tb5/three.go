@@ -78,97 +78,11 @@ func buildThree(kind chess.Piece) *threeTable {
 	return t
 }
 
-// childAfter resolves one successor. Capturing the strong piece reaches KVK
-// (draw); promotion reaches the promoted piece's exact table.
-func (t *threeTable) childAfter(p *chess.Position, m chess.Move) (int8, uint16) {
-	target := p.Board[m.To]
-	if target != chess.Empty && target > 0 && chess.PieceType(target) == t.kind {
-		return threeDraw, dtmNone
-	}
-	child := p.Clone()
-	chess.MakeMove(&child, m)
-	pk := t.kind
-	if t.kind == chess.Pawn && m.Flags.Has(chess.FlagPromotion) {
-		pk = chess.PieceType(m.Promo)
-	}
-	pieceSq := chess.NoSquare
-	for sq := chess.Square(0); sq < 128; sq++ {
-		if sq&0x88 != 0 {
-			continue
-		}
-		pc := child.Board[sq]
-		if pc > 0 && chess.PieceType(pc) == pk {
-			pieceSq = sq
-			break
-		}
-	}
-	if pieceSq == chess.NoSquare {
-		return threeDraw, dtmNone
-	}
-	table := t
-	if pk != t.kind {
-		table = buildThree(pk)
-	}
-	idx := threeIndex(sq64(child.KingSq[0]), sq64(child.KingSq[1]), sq64(pieceSq), boolToInt(child.STM == chess.Black))
-	return table.wdl[idx], table.dtm[idx]
-}
-
 func boolToInt(v bool) int {
 	if v {
 		return 1
 	}
 	return 0
-}
-
-func threePosition(kind chess.Piece, sk, wk, piece int, stm chess.Color) (*chess.Position, bool) {
-	if sk == wk || sk == piece || wk == piece {
-		return nil, false
-	}
-	p := &chess.Position{STM: stm}
-	for i := range p.Board {
-		p.Board[i] = chess.Empty
-	}
-	p.EP = chess.NoSquare
-	p.Board[square64(sk)] = chess.WK
-	p.Board[square64(wk)] = chess.BK
-	p.Board[square64(piece)] = chess.WP
-	if kind != chess.Pawn {
-		p.Board[square64(piece)] = kind
-	}
-	p.KingSq[0] = square64(sk)
-	p.KingSq[1] = square64(wk)
-	p.Hash = p.ComputeHash()
-	return p, true
-}
-
-func threeLegal(p *chess.Position, stm int) bool {
-	sk, wk := p.KingSq[0], p.KingSq[1]
-	if !sk.Valid() || !wk.Valid() {
-		return false
-	}
-	if abs(fileOf(sk)-fileOf(wk)) <= 1 && abs(rankOf(sk)-rankOf(wk)) <= 1 {
-		return false
-	}
-	for sq := chess.Square(0); sq < 128; sq++ {
-		if sq&0x88 != 0 {
-			continue
-		}
-		if p.Board[sq] == chess.WP || p.Board[sq] == chess.BP {
-			if rankOf(sq) == 0 || rankOf(sq) == 7 {
-				return false
-			}
-		}
-	}
-	// The side that just moved may not be in check.
-	sideNotToMove := chess.Color(2*stm - 1)
-	king := p.KingSq[0]
-	if sideNotToMove == chess.Black {
-		king = p.KingSq[1]
-	}
-	if chess.IsSquareAttacked(p, king, sideNotToMove.Opponent()) {
-		return false
-	}
-	return true
 }
 
 func fileOf(sq chess.Square) int { return int(sq) & 7 }

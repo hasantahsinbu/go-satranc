@@ -162,17 +162,6 @@ func wdlFromInt(v int8) WDL {
 	}
 }
 
-func wdlToInt(v WDL) int8 {
-	switch v {
-	case Win:
-		return threeWin
-	case Loss:
-		return threeLoss
-	default:
-		return threeDraw
-	}
-}
-
 // bestMove selects a move that preserves the exact WDL and follows DTM rules.
 func bestMove(p *chess.Position, t *loadedTable, m Material, target int8, targetDTM int) (chess.Move, bool) {
 	moves := chess.GenerateLegalMoves(p)

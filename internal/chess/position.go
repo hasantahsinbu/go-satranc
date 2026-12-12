@@ -230,7 +230,7 @@ func FromFEN(fen string) (Position, error) {
 				p.Pockets[colorIndex(Black)][t]++
 			}
 			if p.Pockets[0][t]+p.Pockets[1][t] > 16 {
-				return p, fmt.Errorf("Crazyhouse pocket is too large")
+				return p, fmt.Errorf("crazyhouse pocket is too large")
 			}
 		}
 	}
@@ -275,7 +275,7 @@ func FromFEN(fen string) (Position, error) {
 	}
 	p.Castling = 0
 	if antichessFEN && fields[2] != "-" {
-		return p, fmt.Errorf("Antichess does not allow castling rights")
+		return p, fmt.Errorf("antichess does not allow castling rights")
 	}
 	// Duplicate castling-right tracking as a bitmask instead of a heap map
 	// per parse (MINIPRO-9).

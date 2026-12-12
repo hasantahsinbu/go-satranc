@@ -258,7 +258,7 @@ func fairPlayVerdict(r FairPlayReport, plies int) (string, int) {
 	}
 }
 
-// TelemetryUpdate is the authenticated client visibility report.
+// FairPlayTelemetryUpdate is the authenticated client visibility report.
 type FairPlayTelemetryUpdate struct {
 	Blurs        int   `json:"blurs"`
 	HiddenMs     int64 `json:"hiddenMs"`
@@ -279,7 +279,7 @@ func (s *FairPlayService) RecordTelemetry(g *Game, upd FairPlayTelemetryUpdate) 
 	}
 }
 
-// ArenaReport aggregates finished pairings for one tournament.
+// ArenaFairPlayBoard is one board entry in an arena fair-play report aggregating finished pairings for one tournament.
 type ArenaFairPlayBoard struct {
 	RoomID  string          `json:"roomId"`
 	White   string          `json:"white"`
