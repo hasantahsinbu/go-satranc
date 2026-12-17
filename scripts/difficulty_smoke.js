@@ -17,6 +17,9 @@ for(const fn of ['pointerdown','pointermove','pointerup','pointercancel','lostpo
                  'setPointerCapture','ArrowRight','ArrowLeft','Home','End']){
   assert.ok(js.includes(fn),'slider missing '+fn);
 }
+assert.ok(js.includes("new Event('input'"),'live input event missing');
+assert.ok(js.includes("new Event('change'"),'final change event missing');
+assert.ok(js.includes('updateLobby,updateLobby'),'lobby value and readout must update on input');
 assert.ok(css.includes('touch-action:none'),'gesture suppression missing from slider surface');
 assert.ok(js.includes("method:'PATCH'"),'live difficulty PATCH not wired');
 assert.ok(shared.includes('window.GSDifficulty') && shared.includes('opts.method'),

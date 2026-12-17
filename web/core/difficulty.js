@@ -7,7 +7,7 @@
   const NAMES=['','Çok Kolay','Kolay','Öğrenci','Orta-altı','Orta','Güçlü','İyi','Usta','İleri','Maksimum'];
   const $=(id)=>document.getElementById(id);
 
-  function makeSlider(sliderId,trackId,thumbId,onCommit){
+  function makeSlider(sliderId,trackId,thumbId,onCommit,onInput){
     const slider=$(sliderId), track=$(trackId), thumb=$(thumbId);
     if(!slider||!track||!thumb) return {set(){},sync(){}};
     let value=1, pointer=null, busy=false;
@@ -29,35 +29,41 @@
       thumb.style.left=((value-1)/9*100)+'%';
       ticks.forEach((tick,i)=>tick.classList.toggle('selected',i<value));
     }
-    function set(next){
+    function set(next,notify){
       next=Math.max(1,Math.min(10,Math.round(next)));
       if(next===value) return;
       value=next;
       paint();
+      if(notify) slider.dispatchEvent(new Event('input',{bubbles:true}));
       return true;
     }
+    function commit(){
+      if(!busy) slider.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    slider.addEventListener('input',()=>{ if(onInput) onInput(value); });
+    slider.addEventListener('change',()=>onCommit(value));
     slider.addEventListener('pointerdown',(e)=>{
       if(busy || (e.pointerType==='mouse' && e.button!==0)) return;
       pointer=e.pointerId;
       try{ slider.setPointerCapture(e.pointerId); }catch(err){}
-      set(fromX(e.clientX));
+      set(fromX(e.clientX),true);
       e.preventDefault();
     });
     slider.addEventListener('pointermove',(e)=>{
       if(busy || e.pointerId!==pointer) return;
-      set(fromX(e.clientX));
+      set(fromX(e.clientX),true);
       e.preventDefault();
     });
     function release(e){
       if(e.pointerId!==pointer) return;
       pointer=null;
       try{ slider.releasePointerCapture(e.pointerId); }catch(err){}
-      if(!busy) onCommit(value);
+      commit();
     }
     slider.addEventListener('pointerup',release);
     slider.addEventListener('pointercancel',release);
     slider.addEventListener('lostpointercapture',(e)=>{
-      if(e.pointerId===pointer){ pointer=null; if(!busy) onCommit(value); }
+      if(e.pointerId===pointer){ pointer=null; commit(); }
     });
     slider.addEventListener('keydown',(e)=>{
       if(busy) return;
@@ -70,7 +76,7 @@
       else if(e.key==='PageDown') next=value-3;
       if(next===null) return;
       e.preventDefault();
-      if(set(next)) onCommit(value);
+      if(set(next,true)) commit();
     });
     paint();
     return {
@@ -84,10 +90,11 @@
   // Lobby: synchronise the hidden select that all existing creators read.
   const lobbySelect=$('difficulty');
   const lobbyReadout=$('difficultyReadout');
-  const lobby=makeSlider('difficultySlider','difficultyTrack','difficultyThumb',(value)=>{
+  function updateLobby(value){
     if(lobbySelect) lobbySelect.value=String(value);
     if(lobbyReadout) lobbyReadout.textContent='Seviye '+value+' — '+NAMES[value];
-  });
+  }
+  const lobby=makeSlider('difficultySlider','difficultyTrack','difficultyThumb',updateLobby,updateLobby);
   if(lobbySelect){
     lobbySelect.value='5';
     lobby.set(5);
@@ -123,6 +130,8 @@
       live.setBusy(false);
       if(liveReadout) delete liveReadout.dataset.busy;
     }
+  },(value)=>{
+    if(liveReadout) liveReadout.textContent='Seviye '+value+' — '+NAMES[value];
   });
 
   let lastVisible=false;
